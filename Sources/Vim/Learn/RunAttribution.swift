@@ -6,6 +6,9 @@ public struct RunAttribution: Equatable, Sendable {
     private var pending: Question?
     /// The selection write before the presses since the last settle, which a settle that `checksWrite` checks.
     private var finishing: Question?
+    /// `pending` and `finishing` returned an `AXError`.
+    private var pendingRefused = false
+    private var finishingRefused = false
     /// The field as the previous step read it, when that step was a settle that passed.
     private var settled: Read?
     /// `settled` as it stood at the text write just recorded.
@@ -27,12 +30,12 @@ public struct RunAttribution: Equatable, Sendable {
 
     public init() {}
 
-    /// `writeError` is what the write before a failed settle returned, as `Executor.SettleFailure` keeps it; `misfit`, that it
-    /// failed across text the page generates (LIN-2370).
+    /// `writeError` is what a write returned, or the write before a failed settle, as `Executor.SettleFailure` keeps it; `misfit`,
+    /// that it failed across text the page generates (LIN-2370).
     public mutating func record(
         _ step: PhysicalStep, passed: Bool = true,
         selection: Range<Int>? = nil, length: Int? = nil, selectedText: String? = nil, writeError: Int32? = nil,
-        misfit: Bool = false
+        misfit: Bool = false, converged: Bool? = nil
     ) {
         defer { index += 1 }
         let previous = settled
@@ -43,23 +46,36 @@ public struct RunAttribution: Equatable, Sendable {
         case .setSelection:
             pending = .write(.writeSelection)
             finishing = pending
+            pendingRefused = writeError != nil
+            finishingRefused = pendingRefused
         case .replaceSelection:
             pending = .write(.insertText)
             finishing = nil
+            pendingRefused = writeError != nil
             beforeWrite = previous
         case .press:
             pending = nil
         case .settle(let expectation):
+            let refused = judgesRefusedWrite(expectation)
             if expectation.checksWrite, pending == nil { pending = finishing }
             let read = Read(expectation, selection: selection, length: length)
             let unchanged = written != nil && read == written && writeError == nil
             let item = passed ? passing(expectation)
-                : misfit ? misfitting(expectation)
+                : misfit && !refused ? misfitting(expectation)
                 : failing(expectation, selection: selection, length: length, selectedText: selectedText, unchanged: unchanged)
             if let item { evidence.append(item) }
             // A read that went dark fails any plan alike.
             if !passed, selection != nil, let route = expectation.route { missedRoute = route }
             if passed { settled = read }
+            pending = nil
+            finishing = nil
+        case .softSettle(let expectation) where expectation.typedOverWrite:
+            // A soft miss passes the run, so only a read that met a predicted length supports the write.
+            if !passed {
+                evidence.append(Evidence(.write(.typeOver), .refutes, why: .kept, seen: .settle(index)))
+            } else if let expected = expectation.length, length == expected, converged ?? true {
+                evidence.append(Evidence(.write(.typeOver), .supports(nil), why: .settled, seen: .settle(index)))
+            }
             pending = nil
             finishing = nil
         default:
@@ -71,6 +87,12 @@ public struct RunAttribution: Equatable, Sendable {
     private func passing(_ expectation: Expectation) -> Evidence? {
         guard let question = expectation.checkedKey.map(Question.init) ?? pending else { return nil }
         return Evidence(question, .supports(nil), why: .settled, seen: .settle(index))
+    }
+
+    /// A failed settle of `expectation` would judge a write the field refused, which is that write's failure and no misfit.
+    func judgesRefusedWrite(_ expectation: Expectation) -> Bool {
+        guard expectation.blame == nil else { return false }
+        return pending != nil ? pendingRefused : expectation.checksWrite && finishing != nil && finishingRefused
     }
 
     /// The key or write the model's misfit would have struck, unblamed and never offsets evidence.

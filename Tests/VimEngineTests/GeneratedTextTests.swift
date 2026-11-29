@@ -89,7 +89,7 @@ func testGeneratedText() {
     func passing(_ check: Expectation, length: Int, selection: Range<Int>? = 0..<0, answered: Bool = true, generated: Bool,
                  scan: () -> Bool) -> Bool {
         check.passes(selection: selection, length: length, selectedText: nil, side: nil, answered: answered, generated: generated,
-                     showsOnlyGeneratedText: scan)
+                     value: nil, showsOnlyGeneratedText: scan)
     }
     for (check, generated, scans) in [(putCheck, true, [true, false, false]), (emptyingCheck, false, [false, true, true])] {
         var scanned = scans.makeIterator()
@@ -121,6 +121,22 @@ func testGeneratedText() {
     emptiedBox.type("dd")
     precondition(emptiedBox.text.isEmpty && emptiedBox.showsPlaceholder && emptiedBox.settleFailures == 0)
     precondition(emptiedBox.softMisses == 0, "the dd that empties the box misses no check")
+    // An emptied rich-text box keeps its one empty paragraph's `<br>` in `AXValue` (LIN-3329).
+    func emptied(_ value: String?) -> Bool {
+        emptyingCheck.passes(selection: 0..<0, length: 1, selectedText: nil, side: nil, answered: true, generated: false,
+                             value: value.map { v in { v } }, showsOnlyGeneratedText: { false })
+    }
+    precondition(emptied("\n") && !emptied("x") && !emptied(nil), "a lone break, not a character left or a plain text area's line")
+    for (text, keys, profile) in [("abc", "dd", keyProfile), ("abc", "dd", writeKeys), ("abc\ndef", "dddd", writeKeys), ("a", "x", writeKeys)] {
+        var box = Sim(text: text, caret: 0, profile: profile)
+        box.emptyParagraphs = true
+        box.emulatesKeys = true
+        box.readModel = .textContent
+        box.learn(with: Sim.Learner(chromium: true, probed: profile))
+        for key in keys { box.type(String(key)) }
+        precondition(box.text.isEmpty && box.shownValue == "\n" && box.settleFailures == 0 && box.softMisses == 0
+                     && box.learner!.evidence.allSatisfy { $0.outcome != .refutes }, "\(keys) empties \(text.debugDescription)")
+    }
     // A line as long as the placeholder, put into the empty box: a write Chromium ignores leaves the length a put would.
     var yanked = Sim(text: "abcdefghijk", caret: 0, profile: chatProfile)
     yanked.type("yy")

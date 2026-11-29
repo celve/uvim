@@ -58,10 +58,10 @@ public extension FieldReads {
 }
 
 public extension MarkerReads {
-    /// Whether aligning needs the marker text, which only a line in `value` makes worth reading.
+    /// Whether aligning needs the marker text: for a second line, or for a line, the only one too, the walk would confirm.
     static func takesText(_ value: String?) -> Bool {
         guard let value, !value.utf16.contains(0xFFFC) else { return false }
-        return value.contains("\n")
+        return value.contains("\n") || !UnreachableLines.candidates(text: value, breaks: ParagraphBreaks()).isEmpty
     }
 
     /// `text` is the raw marker text where `takesText` read it, returned for the restore.
@@ -73,11 +73,13 @@ public extension MarkerReads {
         var breaks = ParagraphBreaks()
         var raw: String?
         if takesText(value) {
-            guard let text, let aligned = ParagraphBreaks(value: value, fieldText: FieldReads.withoutAttachments(text)) else {
+            if let text, let aligned = ParagraphBreaks(value: value, fieldText: FieldReads.withoutAttachments(text)) {
+                breaks = aligned
+                raw = text
+            } else if value.contains("\n") {
                 return .done((MarkerReads(breaks: nil, value: nil), nil))
             }
-            breaks = aligned
-            raw = text
+            // One line needs no alignment, so an unread or unaligned marker text only leaves its markers unfolded.
         }
         switch FieldSnapshot.valueRange(range, in: breaks, sides: sides) {
         case .needs(let need):

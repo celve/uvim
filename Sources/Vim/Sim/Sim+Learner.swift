@@ -178,20 +178,18 @@ extension Sim {
     }
 
     mutating func learn(from observed: Learning.Observation) {
-        // The controller's: a run the focus left teaches nothing.
-        guard var learner, departure == nil else { return }
-        if observed.source.observes {
-            for item in attribution.evidence { learner.tally.count(item) }
-        }
-        if let route = attribution.missedRoute {
-            learner.strikes.miss(route, judgedUnder: observed.after, app: learner.versions.app)
-        }
-        let config = learner.config
-        let lesson = Learning.learn(
-            store: &learner.store, strikes: &learner.strikes, rung: learner.rung, versions: learner.versions,
-            model: learner.model, observed: observed, run: attribution.evidence,
-            overridden: { config[$0]?.override != nil }, provenance: Provenance(), tally: learner.tally
+        guard var learner else { return }
+        let command = Learning.Command(
+            observed: observed, run: attribution.evidence, missedRoute: attribution.missedRoute, departed: departure != nil,
+            snapshotCounted: true, model: learner.model, rung: learner.rung, versions: learner.versions
         )
+        var counts = Learning.Counts(tally: learner.tally, strikes: learner.strikes)
+        let config = learner.config
+        let outcome = Learning.learn(from: command, counts: &counts) { change in
+            change(&learner.store, Provenance()) { config[$0]?.override != nil }
+        }
+        guard case .learned(let lesson, _) = outcome else { return }
+        (learner.tally, learner.strikes) = (counts.tally, counts.strikes)
         learner.lessons.append(lesson)
         self.learner = learner
         if lesson.republish { resolveBeliefs() }

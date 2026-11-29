@@ -38,7 +38,7 @@ extension Sim {
         softMisses += run.misses.filter { !$0.failed && !$0.retried }.count
         if run.departure == nil, let miss = run.misses.last, miss.failed {
             settleFailures += 1
-            if !miss.soft, miss.misfit == nil, let key = miss.expectation.blamed(observed: miss.read.selection) { blamed.append(key) }
+            if !miss.soft, miss.misfit.isEmpty, let key = miss.expectation.blamed(observed: miss.read.selection) { blamed.append(key) }
         }
         return run.abortedAt
     }
@@ -53,16 +53,16 @@ extension Sim {
     /// A settle's verdict and what it read, judged as the executor judges it beside generated text (LIN-1930).
     func settles(
         _ expectation: Expectation, generated: Bool
-    ) -> (passed: Bool, selection: Range<Int>?, length: Int, misfit: Range<Int>?) {
+    ) -> (passed: Bool, selection: Range<Int>?, length: Int, misfit: [Range<Int>]) {
         // A non-answer satisfies nothing, exactly as `Expectation.matches` has it.
         let observed = unreadableSelection ? nil : readSelection
         let answered = observed != nil || expectation.landing == nil
         let (length, side) = (fieldLength - drawnLength, upperSide)
         let passed = expectation.passes(
             selection: observed, length: length, selectedText: readSelectedText, side: side, answered: answered,
-            generated: generated
+            generated: generated, value: emptyParagraphs ? { shownValue } : nil
         ) { showsPlaceholder }
-        let misfit = passed ? nil : expectation.misfit(selection: observed, length: length, selectedText: readSelectedText, side: side)
+        let misfit = passed ? [] : expectation.misfit(selection: observed, length: length, selectedText: readSelectedText, side: side)
         return (passed, observed, fieldLength, misfit)
     }
 
