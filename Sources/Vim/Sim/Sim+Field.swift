@@ -60,7 +60,7 @@ extension Sim {
         let (length, side) = (fieldLength - drawnLength, upperSide)
         let passed = expectation.passes(
             selection: observed, length: length, selectedText: readSelectedText, side: side, answered: answered,
-            generated: generated
+            generated: generated, value: emptyParagraphs ? { shownValue } : nil
         ) { showsPlaceholder }
         let misfit = passed ? nil : expectation.misfit(selection: observed, length: length, selectedText: readSelectedText, side: side)
         return (passed, observed, fieldLength, misfit)

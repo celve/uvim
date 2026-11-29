@@ -440,12 +440,17 @@ public struct Expectation: Equatable, Sendable {
         length == 0 && converged(selection: 0..<0, length: 0, selectedText: "", side: nil)
     }
 
-    /// The settle verdict the executor and the Sim share: `converged`, but a field showing only generated text holds none (LIN-1930).
+    /// The settle verdict the executor and the Sim share: `converged`, but a field showing only generated text holds none (LIN-1930),
+    /// nor does a rich-text field whose `value`, read only there, is the `<br>` of its one empty paragraph (LIN-3329).
     public func passes(
         selection observed: Range<Int>?, length observedLength: Int?, selectedText observedText: String?,
-        side: ParagraphBreaks.Side?, answered: Bool, generated: Bool, showsOnlyGeneratedText: () -> Bool
+        side: ParagraphBreaks.Side?, answered: Bool, generated: Bool, value: (() -> String?)?, showsOnlyGeneratedText: () -> Bool
     ) -> Bool {
-        let met = converged(selection: observed, length: observedLength, selectedText: observedText, side: side)
+        var met = converged(selection: observed, length: observedLength, selectedText: observedText, side: side)
+        if !met, observedLength == 1, metByEmptyField, let value,
+           converged(selection: observed, length: 0, selectedText: observedText, side: side) {
+            met = value() == "\n"
+        }
         let looks = met ? generated && !metByEmptyField : answered && metByEmptyField
         return looks && showsOnlyGeneratedText() ? metByEmptyField : met
     }
