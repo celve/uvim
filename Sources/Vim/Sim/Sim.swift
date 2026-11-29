@@ -29,6 +29,9 @@ public struct Sim {
 
     /// The same lie about `AXSelectedTextRange` — what a `writeSelection` demotion leaves.
     public var swallowsSelect = false
+
+    /// Refuses `AXSelectedTextRange` writes with this `AXError`, the selection left as it was.
+    public var rejectsSelect: Int32?
     /// Notion's table cells and code blocks: a selection write reads back as written, then the field's keys do nothing
     /// (softlash/LIN-2048).
     public var writesDeadenKeys = false
@@ -598,7 +601,7 @@ extension Sim: StepHost {
         let selection: Range<Int>?
         let length: Int?
         let selectedText: String?
-        let misfit: Range<Int>?
+        let misfit: [Range<Int>]
         var hidden = false
     }
 
@@ -606,6 +609,7 @@ extension Sim: StepHost {
 
     mutating func setSelection(_ range: Range<Int>) -> Int32? {
         landLateHistory()
+        if let rejectsSelect { return rejectsSelect }
         guard !swallowsSelect, !(landing && swallowsLandingSelect) else { return nil }
         let model = TextModel(text)
         var lower = model.clamp(landing(range.lowerBound))
@@ -711,12 +715,12 @@ extension Sim: StepHost {
         guard expectation.stop != nil, hidesSelectionAtStops, inListGap != nil else {
             return Read(passed: passed, selection: observed, length: length, selectedText: readSelectedText, misfit: misfit)
         }
-        return Read(passed: false, selection: observed, length: length, selectedText: readSelectedText, misfit: nil, hidden: true)
+        return Read(passed: false, selection: observed, length: length, selectedText: readSelectedText, misfit: [], hidden: true)
     }
 
     /// A read of the tree, not the field, so it lands no late ⌘Z.
-    func generates(_ run: Range<Int>) -> Bool {
-        generatesText(run)
+    func generates(_ runs: [Range<Int>]) -> Bool {
+        runs.allSatisfy(generatesText)
     }
 
     mutating func departure(fresh: Bool) -> KeyDestination.Departure? {

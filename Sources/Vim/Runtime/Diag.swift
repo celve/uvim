@@ -170,8 +170,8 @@ enum Diag {
         if let error = failure.writeError {
             line += " axerror=\(error)"
         }
-        if let misfit = failure.misfit {
-            line += " misfit=\(misfit.lowerBound)..\(misfit.upperBound)"
+        if !failure.misfit.isEmpty {
+            line += " misfit=" + failure.misfit.map { "\($0.lowerBound)..\($0.upperBound)" }.joined(separator: ",")
         }
         if failure.retried { line += " hidden retried" }
         settle.log("\(line, privacy: .public)")

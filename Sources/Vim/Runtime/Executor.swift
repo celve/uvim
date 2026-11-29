@@ -56,7 +56,7 @@ public final class Executor {
         /// Told a refused write apart from one that landed and then read back wrong.
         public let writeError: Int32?
         /// The generated text it failed across, which the model counted as the field's.
-        public let misfit: Range<Int>?
+        public let misfit: [Range<Int>]
         /// The field hid a node or gap selection, and the arrow was pressed once more.
         public var retried = false
     }
@@ -121,7 +121,7 @@ public final class Executor {
         let answered: Bool
         let polls: Int
         let milliseconds: Int
-        var misfit: Range<Int>?
+        var misfit: [Range<Int>] = []
         /// The field held `ProseMirror-hideselection` at the last poll of a probed settle.
         var hidden = false
     }
@@ -427,8 +427,8 @@ extension Executor {
             NSSound.beep()
         }
 
-        func generates(_ run: Range<Int>) -> Bool {
-            paragraphs && adapter.generates(run, in: element)
+        func generates(_ runs: [Range<Int>]) -> Bool {
+            paragraphs && adapter.generates(runs, in: element)
         }
 
         /// Reads `AX.until`'s deadline refused fail a settle without saying anything of this field.

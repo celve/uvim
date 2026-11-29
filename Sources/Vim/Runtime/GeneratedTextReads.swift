@@ -20,12 +20,14 @@ extension ChromiumAdapter {
 }
 
 extension EngineAdapter {
-    /// The page generates all of `run`, in plain offsets, as a fresh read of the tree there finds; a failed read says no (LIN-2370).
-    func generates(_ run: Range<Int>, in field: AXUIElement) -> Bool {
+    /// The page generates all of each run, in plain offsets, as one fresh read of the tree finds; a failed read says no (LIN-2370).
+    func generates(_ runs: [Range<Int>], in field: AXUIElement) -> Bool {
         guard let markers = AX.markerText(of: field), let tree = FieldTree(field, markers: markers, adapter: self) else {
             return false
         }
-        var scan = GeneratedTextScan<AXUIElement>(budget: GeneratedText.runBudget, read: textNode)
-        return scan.generates(run, in: tree.blocks, offset: tree.offset)
+        return runs.allSatisfy { run in
+            var scan = GeneratedTextScan<AXUIElement>(budget: GeneratedText.runBudget, read: textNode)
+            return scan.generates(run, in: tree.blocks, offset: tree.offset)
+        }
     }
 }
