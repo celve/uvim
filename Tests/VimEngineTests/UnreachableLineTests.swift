@@ -576,6 +576,24 @@ func testUnreachableLines() {
             precondition(quill.settleFailures == 0 && quill.bells == 0, "Quill \(keys) \(doc.map(\.0)) \(quill.settleFailures) \(quill.bells)")
         }
     }
+    // A one-line message that is a list item: its marker is read and folded as on any other line (LIN-3329).
+    let oneLine = ["1.", "\u{2022}", "\u{E506}"].flatMap { m in [keyProfile, writeKeys].flatMap { p in ["dd", "x", "D"].map { (m, p, $0) } } }
+    for (marker, profile, keys) in oneLine {
+        var quill = Sim(text: "abc", caret: 0, profile: profile)
+        quill.emptyParagraphs = true
+        quill.quill = true
+        quill.listLines = [Sim.ListLine(marker: marker, inline: true)]
+        quill.emulatesKeys = true
+        quill.readModel = .textContent
+        var plain = Sim(text: "abc", caret: 0, profile: profile)
+        plain.emulatesKeys = true
+        for key in keys {
+            quill.type(String(key))
+            plain.type(String(key))
+        }
+        precondition(quill.text == plain.text && quill.caret == plain.caret && quill.settleFailures == 0, "one-line \(marker) \(keys)")
+    }
+    precondition(MarkerReads.takesText("1.abc") && !MarkerReads.takesText("abc"), "a one-line field without a marker's shape reads nothing more")
     precondition(UnreachableLines.markerShape(Array("\u{2022}one".utf16)) == 1 && UnreachableLines.markerShape(Array("10.ten".utf16)) == 3
                  && UnreachableLines.markerShape(Array("\u{25B8} one".utf16)) == 1 && UnreachableLines.markerShape(Array("a)two".utf16)) == 2)
     precondition(UnreachableLines.markerShape(Array("+1".utf16)) == 1 && UnreachableLines.markerShape(Array("\u{1F600}x".utf16)) == 2

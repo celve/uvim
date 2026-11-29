@@ -58,10 +58,10 @@ public extension FieldReads {
 }
 
 public extension MarkerReads {
-    /// Whether aligning needs the marker text, which only a line in `value` makes worth reading.
+    /// Whether aligning needs the marker text: for a second line, or for a line, the only one too, the walk would confirm.
     static func takesText(_ value: String?) -> Bool {
         guard let value, !value.utf16.contains(0xFFFC) else { return false }
-        return value.contains("\n")
+        return value.contains("\n") || !UnreachableLines.candidates(text: value, breaks: ParagraphBreaks()).isEmpty
     }
 
     /// `text` is the raw marker text where `takesText` read it, returned for the restore.
