@@ -55,13 +55,12 @@ func testLearningStep() {
     guard case .learned(let kept, _) = learn(command([miss]), &counts, overridden: true) else { preconditionFailure() }
     precondition(kept.skip == .userOverride && counts.strikes[learnRung] == nil && store == BeliefStore())
 
-    // A missed route is kept though nothing else was learned, under the answer the snapshot moved to.
+    // A missed route is kept though nothing else was learned.
     opened = 0
     var routed = command([])
     routed.missedRoute = Route.allCases[0]
     precondition(learn(routed, &counts) == .learned(Learning.Lesson(), rung: learnRung) && opened == 0)
     precondition(counts.strikes[learnRung]?.missed(judgedUnder: .value, app: learnVersions.app) == [Route.allCases[0]])
-    precondition(counts.strikes[learnRung]?.missed(judgedUnder: .textContent, app: learnVersions.app) == [])
 
     // A snapshot under another answer than the bind's republishes, with nothing taught.
     var bound = command([])
@@ -69,14 +68,17 @@ func testLearningStep() {
     guard case .learned(let republished, _) = learn(bound, &counts) else { preconditionFailure() }
     precondition(republished == Learning.Lesson(republish: true) && opened == 1 && store == BeliefStore())
 
-    // The snapshot's evidence and the run's are tallied where the reads teach the rung.
+    // The snapshot's evidence and the run's are tallied where the reads teach the rung, and a miss is judged under its answer.
     counts = Learning.Counts()
     var pinned = command([textCheck], observed: Learning.Observation(before: .value, source: .user))
     _ = learn(pinned, &counts)
     precondition(counts.tallies.isEmpty)
     pinned.observed = Learning.Observation(before: .value, source: .start, evidence: supportsTextContent, after: .textContent)
+    pinned.missedRoute = Route.allCases[0]
     _ = learn(pinned, &counts)
     precondition(counts.tallies[learnRung]?.textContent == 1 && counts.tallies[learnRung]?.misfit == 1)
+    precondition(counts.strikes[learnRung]?.missed(judgedUnder: .textContent, app: learnVersions.app) == [Route.allCases[0]])
+    precondition(counts.strikes[learnRung]?.missed(judgedUnder: .value, app: learnVersions.app) == [])
 
     // A change applied again to a newer store counts its strike and its evidence once.
     counts = Learning.Counts()
