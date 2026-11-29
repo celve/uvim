@@ -181,7 +181,7 @@ func testMisfits() {
 
     // A selection's ends misfit as a caret does, each across the marker before it (LIN-3329).
     let line = Expectation(landing: .exact(0..<5), length: 5)
-    _ = 0
+    precondition(line.misfit(selection: 2..<5, length: 5, selectedText: nil, side: .end) == [0..<2], "Slack's one-line `1.abc`")
     precondition(line.misfit(selection: 2..<5, length: 4, selectedText: nil, side: .end) == [] && line.misfit(selection: 2..<2, length: 5, selectedText: nil, side: .end) == [],
                  "a wrong length, or a caret")
     var heldLine = line
@@ -219,6 +219,18 @@ func testMisfits() {
                          "\(keys) at \(caret) in \(doc), writes \(swallows ? "swallowed" : "landing"): \(writes)")
         }
     }
+    // A write the field refuses still refutes, though the selection it left would misfit (sol, round 1).
+    var refused = Sim(text: "abc", caret: 0, profile: writeKeys)
+    refused.emptyParagraphs = true
+    refused.quill = true
+    refused.listLines = [Sim.ListLine(marker: "1.", inline: true)]
+    refused.findsUnreachable = false
+    refused.readModel = .textContent
+    refused.selection = 0..<3
+    refused.rejectsSelect = -25205
+    _ = refused.execute([.setSelection(0..<5), .settle(line)])
+    precondition(refused.attribution.evidence == [Evidence(.write(.writeSelection), .refutes, why: .moved, seen: .settle(1))],
+                 "\(refused.attribution.evidence)")
 
     // With the model right and ⌃A really dead, `k` from mid-line still strikes it.
     var dead = Sim(text: "one\ntwo\nthree", caret: 10, profile: keyProfile)

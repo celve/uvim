@@ -187,7 +187,8 @@ struct StepRunner<Host: StepHost> {
         let length = expectation.length == nil ? nil : read.length
         let failed = !soft || expectation.kept(length: length)
             || expectation.ignored(selection: expectation.landing == nil ? nil : read.selection, length: length)
-        if failed, !probedMisfit, !read.misfit.isEmpty {
+        // A write the field refused is its own failure, whatever the model holds.
+        if failed, !probedMisfit, writeError == nil, !read.misfit.isEmpty {
             probedMisfit = true
             if host.generates(read.misfit) { misfit = read.misfit }
         }
