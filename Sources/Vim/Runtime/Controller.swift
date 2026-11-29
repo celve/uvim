@@ -51,11 +51,7 @@ public final class Controller {
     /// The bound field's document walk, walked again or replayed when its text changes.
     private var document: FieldDocument.Memo?
 
-    /// Per-rung evidence this process, stored with the read model.
-    private var tallies: [String: Tally] = [:]
-
-    /// Per-rung refuted runs in a row this process; not stored, so a relaunch starts each count over.
-    private var strikes: [String: Strikes] = [:]
+    private var counts = Learning.Counts()
 
     /// Mirror of the tracker's binding, held for unbind hygiene.
     private var binding: FocusTracker.Binding?
@@ -375,7 +371,7 @@ public final class Controller {
     /// The optional routes to plan without: those that missed at the rung, or all where no rung remembers a miss.
     private func missedRoutes(on binding: FocusTracker.Binding, under offsets: OffsetsAnswer) -> Set<Route> {
         guard binding.beliefs != nil, let rung = binding.surface.roleRung else { return Set(Route.allCases) }
-        return strikes[rung]?.missed(judgedUnder: offsets, app: binding.versions.app) ?? []
+        return counts.strikes[rung]?.missed(judgedUnder: offsets, app: binding.versions.app) ?? []
     }
 
     /// A change applies at once, keeping the session (`.sameElement`), so the next command routes around it.
@@ -383,60 +379,35 @@ public final class Controller {
         from evidence: Executor.RunEvidence, observed: Learning.Observation, on binding: FocusTracker.Binding,
         epoch: UInt64, seq: UInt64
     ) {
-        let run = evidence.attribution.evidence
-        let items = (observed.evidence.map { [$0] } ?? []) + run
-        Diag.evidence(epoch, seq, items)
-        // Checks made after the focus left judged keys it may have taken elsewhere in the app.
-        guard evidence.departure == nil else {
-            Diag.notLearned(epoch, seq, reason: "left", items.filter(Learning.teaches))
-            return
-        }
-        // A forced binding resolves nothing to learn against.
-        guard let beliefs = binding.beliefs else { return }
-        let model = beliefs.readModel
-        let teaching = items.filter(Learning.teaches)
-        // No role means no stable key to accumulate against.
-        guard let rung = binding.surface.roleRung else {
-            Diag.notLearned(epoch, seq, reason: "no-rung", teaching)
-            return
-        }
-        if observed.source.observes {
-            for item in items { tallies[rung, default: Tally()].count(item) }
-        }
-        strikes[rung]?.pass(run)
-        if let route = evidence.attribution.missedRoute {
-            strikes[rung, default: Strikes()].miss(route, judgedUnder: observed.after, app: binding.versions.app)
-        }
-        guard !teaching.isEmpty || observed.after != model.answer else { return }
-        var lesson = Learning.Lesson()
-        let before = strikes[rung] ?? Strikes()
-        var after = before
+        let command = Learning.Command(
+            observed: observed, run: evidence.attribution.evidence, missedRoute: evidence.attribution.missedRoute,
+            departed: evidence.departure != nil, model: binding.beliefs?.readModel, rung: binding.surface.roleRung,
+            editor: binding.surface.editor, versions: binding.versions
+        )
+        Diag.evidence(epoch, seq, command.items)
         do {
-            try Beliefs.shared.update { contents in
-                var store = contents.store
-                let overrides = contents.overrides
-                // `update` reapplies this to a file saved meanwhile, so each try counts from the same strikes.
-                after = before
-                lesson = Learning.learn(
-                    store: &store, strikes: &after, rung: rung, editor: binding.surface.editor, versions: binding.versions,
-                    model: model,
-                    observed: observed, run: run,
+            let outcome = try counts.learn(from: command) { change in
+                try Beliefs.shared.update { contents in
+                    let overrides = contents.overrides
                     // The user has the last word: once they set an atom, stop inferring about it.
-                    overridden: {
+                    change(&contents.store, Beliefs.provenance(tag: "e\(epoch).c\(seq)")) {
                         CapabilityConfig.resolve(binding.surface, capability: $0.rawValue, overrides: overrides).override != nil
-                    },
-                    provenance: Beliefs.provenance(tag: "e\(epoch).c\(seq)"), tally: tallies[rung] ?? Tally()
-                )
-                contents.store = store
+                    }
+                }
+            }
+            switch outcome {
+            case .learned(let lesson, let rung):
+                Diag.learned(epoch, seq, lesson, rung: rung, versions: binding.versions)
+                if lesson.republish { tracker.reresolveCapabilities() }
+            case .skipped(.unbound):
+                break
+            case .skipped(let reason):
+                Diag.notLearned(epoch, seq, reason: reason.rawValue, command.teaching)
             }
         } catch {
             Diag.beliefsFile(error)
-            Diag.notLearned(epoch, seq, reason: "beliefs-file", teaching)
-            return
+            Diag.notLearned(epoch, seq, reason: "beliefs-file", command.teaching)
         }
-        strikes[rung] = after.isEmpty ? nil : after
-        Diag.learned(epoch, seq, lesson, rung: rung, versions: binding.versions)
-        if lesson.republish { tracker.reresolveCapabilities() }
     }
 }
 
