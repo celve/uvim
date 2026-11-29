@@ -598,7 +598,7 @@ extension Sim: StepHost {
         let selection: Range<Int>?
         let length: Int?
         let selectedText: String?
-        let misfit: Range<Int>?
+        let misfit: [Range<Int>]
         var hidden = false
     }
 
@@ -711,12 +711,12 @@ extension Sim: StepHost {
         guard expectation.stop != nil, hidesSelectionAtStops, inListGap != nil else {
             return Read(passed: passed, selection: observed, length: length, selectedText: readSelectedText, misfit: misfit)
         }
-        return Read(passed: false, selection: observed, length: length, selectedText: readSelectedText, misfit: nil, hidden: true)
+        return Read(passed: false, selection: observed, length: length, selectedText: readSelectedText, misfit: [], hidden: true)
     }
 
     /// A read of the tree, not the field, so it lands no late ⌘Z.
-    func generates(_ run: Range<Int>) -> Bool {
-        generatesText(run)
+    func generates(_ runs: [Range<Int>]) -> Bool {
+        runs.allSatisfy(generatesText)
     }
 
     mutating func departure(fresh: Bool) -> KeyDestination.Departure? {

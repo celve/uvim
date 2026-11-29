@@ -245,7 +245,7 @@ public struct Expectation: Equatable, Sendable {
     /// Runs of field text the model holds as unreachable, either end of which is the same place (LIN-2370).
     public var equivalences: [Equivalence] = []
 
-    /// The exact caret touches a generated paragraph break and has no `edge` to say which paragraph's it is.
+    /// The exact landing's upper end touches a generated paragraph break and has no `edge` to say which paragraph's it is.
     public var onBreak = false
 
     /// The arrow that crossed one line boundary just before, where a ProseMirror stop the tree does not show may hold the caret.
@@ -414,24 +414,36 @@ public struct Expectation: Equatable, Sendable {
         return offset > held.run.lowerBound || !held.afterBreak || onStart ? held.run.upperBound : offset
     }
 
-    /// The field text, none of it held, between a failed settle's caret and the exact caret it predicted, which would pass were
-    /// that text unreachable: nil unless all else converges there (LIN-2370).
+    /// The field text, none of it held, between each end of a failed settle's read and the exact landing it predicted, which
+    /// would pass were that text unreachable: empty unless all else converges there (LIN-2370).
     public func misfit(
         selection observed: Range<Int>?, length observedLength: Int?, selectedText observedText: String?,
         side: ParagraphBreaks.Side?
-    ) -> Range<Int>? {
-        guard case .exact(let predicted)? = landing, predicted.isEmpty, let observed, observed.isEmpty else { return nil }
-        let (caret, place) = (observed.lowerBound, predicted.lowerBound)
-        // Before the prediction only at the field's start: elsewhere the caret may be on the paragraph before's end.
-        guard place < caret || caret == 0 && place > 0, abs(caret - place) <= Self.misfitReach else { return nil }
-        let across = min(caret, place)..<max(caret, place)
-        // A prediction on a break may be the paragraph before's end, unless `edge` says the start.
-        guard edge.map({ $0 == .paragraphStart }) ?? !onBreak, !equivalences.contains(where: { $0.run.overlaps(across) }) else {
-            return nil
+    ) -> [Range<Int>] {
+        guard case .exact(let predicted)? = landing, let observed, observed.isEmpty == predicted.isEmpty else { return [] }
+        let ends = predicted.isEmpty
+            ? [(predicted.lowerBound, observed.lowerBound)]
+            : [(predicted.lowerBound, observed.lowerBound), (predicted.upperBound, observed.upperBound)]
+        var across: [Range<Int>] = []
+        for (place, read) in ends where read != place {
+            // Before the prediction only at the field's start: elsewhere the end may be on the paragraph before's end.
+            guard place < read || read == 0 && place > 0, abs(read - place) <= Self.misfitReach else { return [] }
+            across.append(min(read, place)..<max(read, place))
         }
+        let upperMoved = observed.upperBound != predicted.upperBound
+        // A prediction on a break may be the paragraph before's end, unless `edge` says the start.
+        guard !across.isEmpty, !upperMoved || edge.map({ $0 == .paragraphStart }) ?? !onBreak,
+              !across.contains(where: { gap in equivalences.contains { $0.run.overlaps(gap) } }) else { return [] }
         // Past its marker, an empty item's caret is its paragraph's end too.
-        let read = edge == .paragraphStart && place < caret && side == .end ? .start(skipping: 0) : side
-        guard converged(selection: predicted, length: observedLength, selectedText: observedText, side: read) else { return nil }
+        let read = edge == .paragraphStart && predicted.upperBound < observed.upperBound && side == .end ? .start(skipping: 0) : side
+        var text = observedText
+        if !predicted.isEmpty, let expected = selectedText {
+            // A selection's text is checked less its lower end's gap; past its upper end, it holds text no prediction has.
+            let dropped = observed.lowerBound - predicted.lowerBound
+            guard !upperMoved, dropped > 0 else { return [] }
+            text = Self.sameText(String(decoding: expected.utf16.dropFirst(dropped), as: UTF16.self), observedText) ? expected : nil
+        }
+        guard converged(selection: predicted, length: observedLength, selectedText: text, side: read) else { return [] }
         return across
     }
 

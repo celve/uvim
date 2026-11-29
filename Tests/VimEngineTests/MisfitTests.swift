@@ -87,32 +87,32 @@ func testMisfits() {
     precondition(ownHeld == [.init(run: 0..<2, afterBreak: false), .init(run: 5..<7, afterBreak: true)], "\(String(describing: ownHeld))")
     var oneEnd = Expectation(landing: .exact(5..<5), length: 9)
     oneEnd.equivalences = ownHeld ?? []
-    precondition(!oneEnd.matches(selection: 7..<7, length: 9) && oneEnd.misfit(selection: 7..<7, length: 9, selectedText: nil, side: nil) == nil,
+    precondition(!oneEnd.matches(selection: 7..<7, length: 9) && oneEnd.misfit(selection: 7..<7, length: 9, selectedText: nil, side: nil) == [],
                  "a held marker, already judged, is no misfit")
 
     // The pre-#81 Slack `k`: ⌃A expected at 8, the start of `•three` as text, lands after the `•` it cannot reach.
     let unmoved = Expectation.Blame(capability: .lineStartKey, unmoved: [9..<9])
     let k = Expectation(landing: .exact(8..<8), length: 16, edge: .paragraphStart, blame: unmoved)
-    precondition(k.misfit(selection: 9..<9, length: 16, selectedText: nil, side: start) == 8..<9)
-    precondition(k.misfit(selection: 9..<9, length: 15, selectedText: nil, side: start) == nil, "a wrong length is no misfit")
-    precondition(k.misfit(selection: 9..<9, length: 16, selectedText: nil, side: .end) == 8..<9, "an empty item's caret ends its paragraph too")
-    precondition(k.misfit(selection: 9..<9, length: 16, selectedText: nil, side: nil) == nil, "an unread side is no side")
-    precondition(Expectation(landing: .exact(9..<9), length: 16, edge: .paragraphStart).misfit(selection: 8..<8, length: 16, selectedText: nil, side: .end) == nil,
+    precondition(k.misfit(selection: 9..<9, length: 16, selectedText: nil, side: start) == [8..<9])
+    precondition(k.misfit(selection: 9..<9, length: 15, selectedText: nil, side: start) == [], "a wrong length is no misfit")
+    precondition(k.misfit(selection: 9..<9, length: 16, selectedText: nil, side: .end) == [8..<9], "an empty item's caret ends its paragraph too")
+    precondition(k.misfit(selection: 9..<9, length: 16, selectedText: nil, side: nil) == [], "an unread side is no side")
+    precondition(Expectation(landing: .exact(9..<9), length: 16, edge: .paragraphStart).misfit(selection: 8..<8, length: 16, selectedText: nil, side: .end) == [],
                  "nor, before the prediction, the line above's end")
-    precondition(k.misfit(selection: 15..<15, length: 16, selectedText: nil, side: start) == nil, "nor beyond a marker's reach")
-    precondition(k.misfit(selection: 9..<10, length: 16, selectedText: nil, side: start) == nil, "nor a selection")
-    precondition(k.misfit(selection: nil, length: 16, selectedText: nil, side: start) == nil, "nor a non-answer")
+    precondition(k.misfit(selection: 15..<15, length: 16, selectedText: nil, side: start) == [], "nor beyond a marker's reach")
+    precondition(k.misfit(selection: 9..<10, length: 16, selectedText: nil, side: start) == [], "nor a selection")
+    precondition(k.misfit(selection: nil, length: 16, selectedText: nil, side: start) == [], "nor a non-answer")
     var lineAboveEnd = Expectation(landing: .exact(8..<8), length: 16)
     lineAboveEnd.onBreak = true
-    precondition(lineAboveEnd.misfit(selection: 9..<9, length: 16, selectedText: nil, side: start) == nil, "a caret short of the line above's end")
-    precondition(Expectation(landing: .exact(8..<8), length: 16, edge: .paragraphEnd).misfit(selection: 9..<9, length: 16, selectedText: nil, side: start) == nil)
+    precondition(lineAboveEnd.misfit(selection: 9..<9, length: 16, selectedText: nil, side: start) == [], "a caret short of the line above's end")
+    precondition(Expectation(landing: .exact(8..<8), length: 16, edge: .paragraphEnd).misfit(selection: 9..<9, length: 16, selectedText: nil, side: start) == [])
     let afterNewline = Expectation(landing: .exact(6..<6), length: 13, blame: unmoved)
-    precondition(afterNewline.misfit(selection: 7..<7, length: 13, selectedText: nil, side: nil) == 6..<7, "no break, so no side to tell")
-    precondition(Expectation(landing: .caretBefore(9, strict: true), length: 16).misfit(selection: 9..<9, length: 16, selectedText: nil, side: start) == nil,
+    precondition(afterNewline.misfit(selection: 7..<7, length: 13, selectedText: nil, side: nil) == [6..<7], "no break, so no side to tell")
+    precondition(Expectation(landing: .caretBefore(9, strict: true), length: 16).misfit(selection: 9..<9, length: 16, selectedText: nil, side: start) == [],
                  "a relative landing is no misfit")
-    precondition(Expectation(landing: .exact(9..<9), length: 16).misfit(selection: 8..<8, length: 16, selectedText: nil, side: start) == nil,
+    precondition(Expectation(landing: .exact(9..<9), length: 16).misfit(selection: 8..<8, length: 16, selectedText: nil, side: start) == [],
                  "a caret before the prediction may be the line above's end")
-    precondition(Expectation(landing: .exact(1..<1), length: 16).misfit(selection: 0..<0, length: 16, selectedText: nil, side: nil) == 0..<1)
+    precondition(Expectation(landing: .exact(1..<1), length: 16).misfit(selection: 0..<0, length: 16, selectedText: nil, side: nil) == [0..<1])
 
     var misfitting = RunAttribution()
     misfitting.record(.settle(k), passed: false, selection: 9..<9, length: 16, misfit: true)
@@ -177,6 +177,47 @@ func testMisfits() {
             misfits += slack.attribution.evidence.filter { $0.why == .misfit }.count
         }
         precondition(misfits > 0 && slack.blamed.isEmpty && slack.learner!.strikes.runs(.lineStartKey) == 0, "Slack's \(keys) in \(text)")
+    }
+
+    // A selection's ends misfit as a caret does, each across the marker before it (LIN-3329).
+    let line = Expectation(landing: .exact(0..<5), length: 5)
+    _ = 0
+    precondition(line.misfit(selection: 2..<5, length: 4, selectedText: nil, side: .end) == [] && line.misfit(selection: 2..<2, length: 5, selectedText: nil, side: .end) == [],
+                 "a wrong length, or a caret")
+    var heldLine = line
+    heldLine.equivalences = [Expectation.Equivalence(run: 0..<2, afterBreak: false)]
+    precondition(heldLine.misfit(selection: 1..<5, length: 5, selectedText: nil, side: .end) == [], "across a held run")
+    var texted = Expectation(landing: .exact(0..<5), length: 5, selectedText: "1.abc")
+    precondition(texted.misfit(selection: 2..<5, length: 5, selectedText: "abc", side: .end) == [0..<2]
+                 && texted.misfit(selection: 2..<5, length: 5, selectedText: "xyz", side: .end) == [], "its text checked less the gap")
+    let firstItem = Expectation(landing: .exact(0..<5), length: 11, edge: .paragraphStart)
+    precondition(firstItem.misfit(selection: 2..<7, length: 11, selectedText: nil, side: start) == [0..<2, 5..<7], "both ends past markers")
+    precondition(firstItem.misfit(selection: 2..<7, length: 11, selectedText: nil, side: .end) == [0..<2, 5..<7], "an empty item's end too")
+    precondition(Expectation(landing: .exact(0..<5), length: 11, edge: .paragraphEnd).misfit(selection: 0..<7, length: 11, selectedText: nil, side: start) == [],
+                 "an upper end the edge puts before the break")
+    var brokenUpper = Expectation(landing: .exact(0..<5), length: 11)
+    brokenUpper.onBreak = true
+    precondition(brokenUpper.misfit(selection: 0..<7, length: 11, selectedText: nil, side: nil) == [], "nor, with no edge, one on a break")
+    texted = Expectation(landing: .exact(0..<5), length: 11, edge: .paragraphStart, selectedText: "1.one")
+    precondition(texted.misfit(selection: 0..<7, length: 11, selectedText: "1.one2.", side: start) == [], "nor text past the prediction")
+
+    // Slack's list before discovery: a line's selection write lands past its marker and strikes nothing.
+    for (doc, caret, keys) in [(["abc"], 0, "dd"), (["abc"], 0, "D"), (["one", "two"], 0, "dd"), (["one", "two"], 4, "dd"), (["one", "two"], 0, "yy")] {
+        for swallows in [false, true] {
+            var slack = Sim(text: doc.joined(separator: "\n"), caret: caret, profile: writeKeys)
+            slack.emptyParagraphs = true
+            slack.quill = true
+            slack.listLines = doc.indices.map { Sim.ListLine(marker: "\($0 + 1).", inline: true) }
+            slack.emulatesKeys = true
+            slack.readModel = .textContent
+            slack.findsUnreachable = false
+            slack.swallowsSelect = swallows
+            slack.learn(with: Sim.Learner(chromium: true, probed: writeKeys))
+            for key in keys { slack.type(String(key)) }
+            let writes = slack.attribution.evidence.filter { $0.question == .write(.writeSelection) }.map(\.outcome)
+            precondition(swallows ? writes.contains(.refutes) : writes == [.neutral] && slack.learner!.strikes.runs(.writeSelection) == 0,
+                         "\(keys) at \(caret) in \(doc), writes \(swallows ? "swallowed" : "landing"): \(writes)")
+        }
     }
 
     // With the model right and ⌃A really dead, `k` from mid-line still strikes it.

@@ -14,7 +14,7 @@ struct StepRunner<Host: StepHost> {
         /// What the writes just before it returned.
         let writeError: Int32?
         /// The generated text it failed across, which the model counted as the field's.
-        let misfit: Range<Int>?
+        let misfit: [Range<Int>]
         /// The arrow was pressed once more after it, from a stop the field hid.
         var retried = false
     }
@@ -40,7 +40,7 @@ struct StepRunner<Host: StepHost> {
     private var writeError: Int32?
     /// A misfit's tree read, which a run spends once.
     private var probedMisfit = false
-    private var misfit: Range<Int>?
+    private var misfit: [Range<Int>] = []
 
     private init(generated: Bool, keys: Int?) {
         self.generated = generated
@@ -58,13 +58,13 @@ struct StepRunner<Host: StepHost> {
         for (index, planned) in steps.enumerated() {
             var step = planned
             if case .settle(let expectation) = planned { step = .settle(expectation.resolving(kept)) }
-            misfit = nil
+            misfit = []
             let (passed, read) = perform(step, at: index, host: &host)
             // A step the focus left judged nothing of this field.
             if passed || departure == nil {
                 attribution.record(
                     step, passed: passed, selection: read?.selection, length: read?.length, selectedText: read?.selectedText,
-                    writeError: passed ? nil : writeError, misfit: misfit != nil, converged: read?.passed
+                    writeError: passed ? nil : writeError, misfit: !misfit.isEmpty, converged: read?.passed
                 )
             }
             switch step {
@@ -170,7 +170,7 @@ struct StepRunner<Host: StepHost> {
         // The arrow landed on a stop the field hides: once more, and only once (LIN-1686, LIN-2050).
         if !read.passed, read.hidden, !soft, let stop = expectation.stop {
             misses.append(Miss(
-                index: index, expectation: expectation, soft: soft, failed: false, read: read, writeError: nil, misfit: nil,
+                index: index, expectation: expectation, soft: soft, failed: false, read: read, writeError: nil, misfit: [],
                 retried: true
             ))
             if pressAgain(stop.chord, host: &host) {
@@ -187,9 +187,9 @@ struct StepRunner<Host: StepHost> {
         let length = expectation.length == nil ? nil : read.length
         let failed = !soft || expectation.kept(length: length)
             || expectation.ignored(selection: expectation.landing == nil ? nil : read.selection, length: length)
-        if failed, !probedMisfit, let across = read.misfit {
+        if failed, !probedMisfit, !read.misfit.isEmpty {
             probedMisfit = true
-            if host.generates(across) { misfit = across }
+            if host.generates(read.misfit) { misfit = read.misfit }
         }
         misses.append(Miss(
             index: index, expectation: expectation, soft: soft, failed: failed, read: read, writeError: writeError,
@@ -264,8 +264,8 @@ protocol StepHost {
     mutating func bell()
     /// A settle failed the run with the focus still on the field.
     mutating func refused(_ expectation: Expectation, _ read: Read, soft: Bool)
-    /// A fresh read of the field's tree finds text its page generates over all of `run`, in field offsets.
-    mutating func generates(_ run: Range<Int>) -> Bool
+    /// A fresh read of the field's tree finds text its page generates over all of each run, in field offsets.
+    mutating func generates(_ runs: [Range<Int>]) -> Bool
 }
 
 /// What a settle read, and whether that met its expectation.
@@ -275,7 +275,7 @@ protocol SettleRead {
     var length: Int? { get }
     var selectedText: String? { get }
     /// What `Expectation.misfit` made of the read the verdict failed.
-    var misfit: Range<Int>? { get }
+    var misfit: [Range<Int>] { get }
     /// A probed settle ended with the field holding a hidden node or gap selection.
     var hidden: Bool { get }
 }
