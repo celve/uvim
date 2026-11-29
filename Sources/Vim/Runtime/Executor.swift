@@ -214,7 +214,8 @@ public final class Executor {
             // A field showing only text its page generates, as an empty editor shows its placeholder, holds none (LIN-1930).
             if !hidden, expectation.passes(
                 selection: selection, length: checkedLength, selectedText: text, side: side, answered: answered,
-                generated: generated, showsOnlyGeneratedText: { adapter.showsOnlyGeneratedText(element, roots: nil, value: nil) }
+                generated: generated, value: paragraphs ? { AX.value(of: element) } : nil,
+                showsOnlyGeneratedText: { adapter.showsOnlyGeneratedText(element, roots: nil, value: nil) }
             ) {
                 return outcome(true)
             }
