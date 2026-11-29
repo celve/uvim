@@ -10,7 +10,8 @@ public extension Sim {
         public var probed: CapabilityProfile
         public var config: [Capability: ConfigChoice] = [:]
         public var sampling = OffsetsSampling()
-        var counts = Learning.Counts()
+        public var tally = Tally()
+        public var strikes = Strikes()
         public internal(set) var resolved: ResolvedBeliefs?
         /// What each snapshot's reads said.
         public internal(set) var evidence: [Evidence] = []
@@ -33,10 +34,6 @@ public extension Sim {
 
         /// The offsets the Sim's engine starts a field with children at, as `EngineAdapter.startingOffsets` gives uvim's.
         public var start: OffsetsAnswer { chromium ? .textContent : .value }
-
-        public var tally: Tally { counts.tallies[rung] ?? Tally() }
-
-        public var strikes: Strikes { counts.strikes[rung] ?? Strikes() }
 
         public var model: ReadModel { resolved?.readModel ?? ReadModel(answer: start) }
     }
@@ -82,7 +79,10 @@ extension Sim {
         if var learner {
             observed = Learning.observe(field, before: current, source: source, newEngine: learner.model.newEngine)
             if sampled { learner.sampling.sampled(markers: markers, evidence: observed.evidence, text: text, plain: plain) }
-            if let evidence = observed.evidence { learner.evidence.append(evidence) }
+            if let evidence = observed.evidence {
+                learner.tally.count(evidence)
+                learner.evidence.append(evidence)
+            }
             self.learner = learner
         }
         return (reads, observed)
@@ -181,15 +181,15 @@ extension Sim {
         guard var learner else { return }
         let command = Learning.Command(
             observed: observed, run: attribution.evidence, missedRoute: attribution.missedRoute, departed: departure != nil,
-            model: learner.model, rung: learner.rung, versions: learner.versions
+            snapshotCounted: true, model: learner.model, rung: learner.rung, versions: learner.versions
         )
-        var store = learner.store
+        var counts = Learning.Counts(tally: learner.tally, strikes: learner.strikes)
         let config = learner.config
-        let outcome = learner.counts.learn(from: command) { change in
-            change(&store, Provenance()) { config[$0]?.override != nil }
+        let outcome = Learning.learn(from: command, counts: &counts) { change in
+            change(&learner.store, Provenance()) { config[$0]?.override != nil }
         }
         guard case .learned(let lesson, _) = outcome else { return }
-        learner.store = store
+        (learner.tally, learner.strikes) = (counts.tally, counts.strikes)
         learner.lessons.append(lesson)
         self.learner = learner
         if lesson.republish { resolveBeliefs() }

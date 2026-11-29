@@ -51,7 +51,8 @@ public final class Controller {
     /// The bound field's document walk, walked again or replayed when its text changes.
     private var document: FieldDocument.Memo?
 
-    private var counts = Learning.Counts()
+    /// What this process has counted at each rung.
+    private var counts: [String: Learning.Counts] = [:]
 
     /// Mirror of the tracker's binding, held for unbind hygiene.
     private var binding: FocusTracker.Binding?
@@ -371,7 +372,7 @@ public final class Controller {
     /// The optional routes to plan without: those that missed at the rung, or all where no rung remembers a miss.
     private func missedRoutes(on binding: FocusTracker.Binding, under offsets: OffsetsAnswer) -> Set<Route> {
         guard binding.beliefs != nil, let rung = binding.surface.roleRung else { return Set(Route.allCases) }
-        return counts.strikes[rung]?.missed(judgedUnder: offsets, app: binding.versions.app) ?? []
+        return counts[at: rung].strikes.missed(judgedUnder: offsets, app: binding.versions.app)
     }
 
     /// A change applies at once, keeping the session (`.sameElement`), so the next command routes around it.
@@ -386,7 +387,7 @@ public final class Controller {
         )
         Diag.evidence(epoch, seq, command.items)
         do {
-            let outcome = try counts.learn(from: command) { change in
+            let outcome = try Learning.learn(from: command, counts: &counts[at: command.rung]) { change in
                 try Beliefs.shared.update { contents in
                     let overrides = contents.overrides
                     // The user has the last word: once they set an atom, stop inferring about it.

@@ -7,6 +7,8 @@ public extension Learning {
         public var missedRoute: Route?
         /// The focus left during the run, so its checks may have judged keys another field took.
         public var departed = false
+        /// The host counted the snapshot's evidence as it read it, as the Sim does.
+        public var snapshotCounted = false
         /// Nil for a forced binding, which resolves nothing to learn against.
         public var model: ReadModel?
         /// Nil for a field with no role: no stable key to accumulate against.
@@ -32,44 +34,51 @@ public extension Learning {
     /// Learns into a store, under the provenance and the user's overrides that go with it.
     typealias Change = (inout BeliefStore, Provenance, _ overridden: (Capability) -> Bool) -> Void
 
-    /// What this process has counted at each rung; a relaunch starts over.
+    /// What a host has counted, at one rung in the Controller; a relaunch starts over.
     struct Counts: Equatable, Sendable {
         /// Offsets evidence, stored with the read model.
-        public internal(set) var tallies: [String: Tally] = [:]
+        public var tally = Tally()
         /// Refuted runs in a row and missed routes, which are not stored.
-        public internal(set) var strikes: [String: Strikes] = [:]
+        public var strikes = Strikes()
+    }
 
-        public init() {}
-
-        /// `update` applies the change to the host's store, again if that changed meanwhile; one that throws adds no strike.
-        public mutating func learn(from command: Command, update: (Change) throws -> Void) rethrows -> Outcome {
-            guard !command.departed else { return .skipped(.left) }
-            guard let model = command.model else { return .skipped(.unbound) }
-            guard let rung = command.rung else { return .skipped(.noRung) }
-            let observed = command.observed
-            if observed.source.observes {
-                for item in command.items { tallies[rung, default: Tally()].count(item) }
-            }
-            // A run that only passes teaches nothing, so it clears its strikes here or nowhere.
-            strikes[rung]?.pass(command.run)
-            if let route = command.missedRoute {
-                strikes[rung, default: Strikes()].miss(route, judgedUnder: observed.after, app: command.versions.app)
-            }
-            var lesson = Lesson()
-            guard !command.teaching.isEmpty || observed.after != model.answer else { return .learned(lesson, rung: rung) }
-            let before = strikes[rung] ?? Strikes()
-            let tally = tallies[rung] ?? Tally()
-            var after = before
-            try update { store, provenance, overridden in
-                // Each try counts from the same strikes.
-                after = before
-                lesson = Learning.learn(
-                    store: &store, strikes: &after, rung: rung, editor: command.editor, versions: command.versions,
-                    model: model, observed: observed, run: command.run, overridden: overridden, provenance: provenance, tally: tally
-                )
-            }
-            strikes[rung] = after.isEmpty ? nil : after
-            return .learned(lesson, rung: rung)
+    /// `update` applies the change to the host's store, again if that changed meanwhile; one that throws adds no strike.
+    static func learn(
+        from command: Command, counts: inout Counts, update: (Change) throws -> Void
+    ) rethrows -> Outcome {
+        guard !command.departed else { return .skipped(.left) }
+        guard let model = command.model else { return .skipped(.unbound) }
+        guard let rung = command.rung else { return .skipped(.noRung) }
+        let observed = command.observed
+        if observed.source.observes {
+            for item in command.snapshotCounted ? command.run : command.items { counts.tally.count(item) }
         }
+        // A run that only passes teaches nothing, so it clears its strikes here or nowhere.
+        counts.strikes.pass(command.run)
+        if let route = command.missedRoute {
+            counts.strikes.miss(route, judgedUnder: observed.after, app: command.versions.app)
+        }
+        var lesson = Lesson()
+        guard !command.teaching.isEmpty || observed.after != model.answer else { return .learned(lesson, rung: rung) }
+        let before = counts
+        var after = before.strikes
+        try update { store, provenance, overridden in
+            // Each try counts from the same strikes.
+            after = before.strikes
+            lesson = learn(
+                store: &store, strikes: &after, rung: rung, editor: command.editor, versions: command.versions, model: model,
+                observed: observed, run: command.run, overridden: overridden, provenance: provenance, tally: before.tally
+            )
+        }
+        counts.strikes = after
+        return .learned(lesson, rung: rung)
+    }
+}
+
+public extension [String: Learning.Counts] {
+    /// The counts at `rung`; a field with none keeps none.
+    subscript(at rung: String?) -> Learning.Counts {
+        get { rung.flatMap { self[$0] } ?? Learning.Counts() }
+        set { if let rung { self[rung] = newValue } }
     }
 }

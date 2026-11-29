@@ -90,7 +90,7 @@ func learn(_ file: Beliefs, _ capability: Capability, at surface: Surface = surf
         observed: observed, run: [Evidence(Question(capability), .refutes, why: .unmoved, seen: .settle(1))],
         model: ReadModel(answer: .value), rung: surface.roleRung, editor: surface.editor, versions: versions
     )
-    let outcome = try! counts.learn(from: command) { change in
+    let outcome = try! Learning.learn(from: command, counts: &counts) { change in
         try file.update { contents in
             let overrides = contents.overrides
             change(&contents.store, Beliefs.provenance(tag: "e1.c1")) {
@@ -183,8 +183,8 @@ let contested = learn(contended, .lineStartKey, &counts, observed: .init(
 }
 let contestedFile = try! contended.load()
 precondition(applied == 2 && contested.recorded && contestedFile.overrides == ["other.app": ["wordKeys": "off"]])
-precondition(contested.strikes == 1 && counts.strikes[rung]?.runs(.lineStartKey) == 1, "a step applied again strikes once")
-precondition(counts.tallies[rung]?.textContent == 1 && contestedFile.store.offsetsBelief(at: rung)?.tally?.textContent == 1,
+precondition(contested.strikes == 1 && counts.strikes.runs(.lineStartKey) == 1, "a step applied again strikes once")
+precondition(counts.tally.textContent == 1 && contestedFile.store.offsetsBelief(at: rung)?.tally?.textContent == 1,
              "and tallies once")
 
 let menu = fresh()
