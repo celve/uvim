@@ -82,23 +82,33 @@ precondition(entry(try! edited.load(), .writeSelection) == .init(status: .unavai
 write(file(belief("fromLaterBuild", "anything"), overrides: #""\#(rung)": {"fromLaterBuild": "off"}"#), to: edited)
 precondition((try? edited.load()) != nil, "names this build does not know are kept")
 
-/// The Controller's learning step, run until it commits or stops striking.
+/// The learning step on a refuted run of `capability`, over the file as the Controller runs it.
+func learn(_ file: Beliefs, _ capability: Capability, at surface: Surface = surface, _ counts: inout Learning.Counts,
+           observed: Learning.Observation = Learning.Observation(before: .value, source: .start),
+           meanwhile: () -> Void = {}) -> Learning.Lesson {
+    let command = Learning.Command(
+        observed: observed, run: [Evidence(Question(capability), .refutes, why: .unmoved, seen: .settle(1))],
+        model: ReadModel(answer: .value), rung: surface.roleRung, editor: surface.editor, versions: versions
+    )
+    let outcome = try! Learning.learn(from: command, counts: &counts) { change in
+        try file.update { contents in
+            let overrides = contents.overrides
+            change(&contents.store, Beliefs.provenance(tag: "e1.c1")) {
+                CapabilityConfig.resolve(surface, capability: $0.rawValue, overrides: overrides).override != nil
+            }
+            meanwhile()
+        }
+    }
+    guard case .learned(let lesson, surface.roleRung!) = outcome else { preconditionFailure("\(outcome)") }
+    return lesson
+}
+
+/// Until it commits or stops striking.
 func relearn(_ file: Beliefs, _ capability: Capability) -> Learning.Lesson {
-    let miss = Evidence(Question(capability), .refutes, why: .unmoved, seen: .settle(1))
-    var strikes = Strikes()
+    var counts = Learning.Counts()
     var lesson = Learning.Lesson()
     for _ in 0..<Strikes.limit(for: capability, why: .unmoved) {
-        try! file.update { contents in
-            var store = contents.store
-            let overrides = contents.overrides
-            lesson = Learning.learn(
-                store: &store, strikes: &strikes, rung: rung, versions: versions, model: ReadModel(answer: .value),
-                observed: Learning.Observation(before: .value, source: .start), run: [miss],
-                overridden: { CapabilityConfig.resolve(surface, capability: $0.rawValue, overrides: overrides).override != nil },
-                provenance: Beliefs.provenance(tag: "e1.c1"), tally: Tally()
-            )
-            contents.store = store
-        }
+        lesson = learn(file, capability, &counts)
         if lesson.skip != .strike { break }
     }
     return lesson
@@ -160,6 +170,22 @@ precondition((try? saved.update {
     write(file(overrides: #""app\#(tries)": {"wordKeys": "off"}"#), to: saved)
     $0.overrides[rung] = ["insertText": "on"]
 }) == nil && (try! saved.load()).overrides == ["app\(tries)": ["wordKeys": "off"]], "a file that keeps changing is left to its writer")
+
+let contended = fresh()
+var counts = Learning.Counts()
+var applied = 0
+let recounted = Evidence.offsets(.supports(.textContent), .plainIsTextContent)
+let contested = learn(contended, .lineStartKey, &counts, observed: .init(
+    before: .value, source: .start, evidence: recounted, after: .textContent
+)) {
+    if applied == 0 { write(file(overrides: #""other.app": {"wordKeys": "off"}"#), to: contended) }
+    applied += 1
+}
+let contestedFile = try! contended.load()
+precondition(applied == 2 && contested.recorded && contestedFile.overrides == ["other.app": ["wordKeys": "off"]])
+precondition(contested.strikes == 1 && counts.strikes.runs(.lineStartKey) == 1, "a step applied again strikes once")
+precondition(counts.tally.textContent == 1 && contestedFile.store.offsetsBelief(at: rung)?.tally?.textContent == 1,
+             "and tallies once")
 
 let menu = fresh()
 try! menu.update { $0 = full }
@@ -270,19 +296,8 @@ let quill = (
     third: Surface(bundleID: "com.example.notes", origin: "notes.example", role: "AXTextArea", editor: "quill", engine: .chromium)
 )
 func strike(_ file: Beliefs, at surface: Surface) -> Learning.Lesson {
-    let miss = Evidence(.key(.wordKeys), .refutes, why: .unmoved, seen: .settle(1))
-    var strikes = Strikes()
-    var lesson = Learning.Lesson()
-    try! file.update { contents in
-        var store = contents.store
-        lesson = Learning.learn(
-            store: &store, strikes: &strikes, rung: surface.roleRung!, editor: surface.editor, versions: versions,
-            model: ReadModel(answer: .value), observed: Learning.Observation(before: .value, source: .start), run: [miss],
-            overridden: { _ in false }, provenance: Beliefs.provenance(tag: "e1.c1"), tally: Tally()
-        )
-        contents.store = store
-    }
-    return lesson
+    var counts = Learning.Counts()
+    return learn(file, .wordKeys, at: surface, &counts)
 }
 func inForce(_ contents: Beliefs.Contents, at field: Surface, app: String = "9.0") -> [Belief] {
     resolved(contents, at: field, app: app).inForce
