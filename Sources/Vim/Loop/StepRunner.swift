@@ -64,7 +64,7 @@ struct StepRunner<Host: StepHost> {
             if passed || departure == nil {
                 attribution.record(
                     step, passed: passed, selection: read?.selection, length: read?.length, selectedText: read?.selectedText,
-                    writeError: passed ? nil : writeError, misfit: !misfit.isEmpty, converged: read?.passed
+                    writeError: PhysicalPlanner.isWrite(step) || !passed ? writeError : nil, misfit: !misfit.isEmpty, converged: read?.passed
                 )
             }
             switch step {
@@ -187,8 +187,7 @@ struct StepRunner<Host: StepHost> {
         let length = expectation.length == nil ? nil : read.length
         let failed = !soft || expectation.kept(length: length)
             || expectation.ignored(selection: expectation.landing == nil ? nil : read.selection, length: length)
-        // A write the field refused is its own failure, whatever the model holds.
-        if failed, !probedMisfit, writeError == nil, !read.misfit.isEmpty {
+        if failed, !probedMisfit, !read.misfit.isEmpty, !attribution.judgesRefusedWrite(expectation) {
             probedMisfit = true
             if host.generates(read.misfit) { misfit = read.misfit }
         }

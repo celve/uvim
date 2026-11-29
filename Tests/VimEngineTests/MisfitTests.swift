@@ -231,6 +231,20 @@ func testMisfits() {
     _ = refused.execute([.setSelection(0..<5), .settle(line)])
     precondition(refused.attribution.evidence == [Evidence(.write(.writeSelection), .refutes, why: .moved, seen: .settle(1))],
                  "\(refused.attribution.evidence)")
+    // And after the keys that finish it, where the settle checks the write (sol, round 2).
+    var finished = Sim(text: "abc\ndef", caret: 0, profile: writeKeys)
+    finished.emptyParagraphs = true
+    finished.quill = true
+    finished.listLines = [Sim.ListLine(marker: "1.", inline: true), Sim.ListLine()]
+    finished.findsUnreachable = false
+    finished.emulatesKeys = true
+    finished.readModel = .textContent
+    finished.selection = 0..<4
+    finished.rejectsSelect = -25205
+    finished.type("c")
+    finished.type("c")
+    let finishedWrites = finished.attribution.evidence.filter { $0.question == .write(.writeSelection) }.map(\.outcome)
+    precondition(finishedWrites == [.refutes], "cc: \(finished.attribution.evidence)")
 
     // With the model right and ⌃A really dead, `k` from mid-line still strikes it.
     var dead = Sim(text: "one\ntwo\nthree", caret: 10, profile: keyProfile)
