@@ -594,6 +594,11 @@ func testUnreachableLines() {
         precondition(quill.text == plain.text && quill.caret == plain.caret && quill.settleFailures == 0, "one-line \(marker) \(keys)")
     }
     precondition(MarkerReads.takesText("1.abc") && !MarkerReads.takesText("abc"), "a one-line field without a marker's shape reads nothing more")
+    for text in [nil, "1.abc\n\n"] {
+        guard case .done(let aligned) = MarkerReads.aligning(value: "1.abc", range: 3..<3, text: text, sides: [:]) else { preconditionFailure() }
+        precondition(aligned.reads.value == 3..<3 && aligned.reads.breaks == ParagraphBreaks() && aligned.text == nil,
+                     "a marker text unread or unaligned keeps one line's caret (sol, round 1)")
+    }
     precondition(UnreachableLines.markerShape(Array("\u{2022}one".utf16)) == 1 && UnreachableLines.markerShape(Array("10.ten".utf16)) == 3
                  && UnreachableLines.markerShape(Array("\u{25B8} one".utf16)) == 1 && UnreachableLines.markerShape(Array("a)two".utf16)) == 2)
     precondition(UnreachableLines.markerShape(Array("+1".utf16)) == 1 && UnreachableLines.markerShape(Array("\u{1F600}x".utf16)) == 2

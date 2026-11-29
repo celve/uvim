@@ -73,11 +73,13 @@ public extension MarkerReads {
         var breaks = ParagraphBreaks()
         var raw: String?
         if takesText(value) {
-            guard let text, let aligned = ParagraphBreaks(value: value, fieldText: FieldReads.withoutAttachments(text)) else {
+            if let text, let aligned = ParagraphBreaks(value: value, fieldText: FieldReads.withoutAttachments(text)) {
+                breaks = aligned
+                raw = text
+            } else if value.contains("\n") {
                 return .done((MarkerReads(breaks: nil, value: nil), nil))
             }
-            breaks = aligned
-            raw = text
+            // One line needs no alignment, so an unread or unaligned marker text only leaves its markers unfolded.
         }
         switch FieldSnapshot.valueRange(range, in: breaks, sides: sides) {
         case .needs(let need):
