@@ -315,7 +315,7 @@ public final class FocusTracker {
             && NSRunningApplication(processIdentifier: pid)?.activationPolicy == .accessory
         let identity = Self.appIdentity(for: pid)
         let (surface, walk) = Self.surface(for: element, gate: gate, bundleID: identity.bundleID)
-        let resolved = FieldProber.resolve(element, surface: surface, versions: identity.versions)
+        let resolved = FieldProber.resolve(element, surface: surface, versions: identity.versions, walk: walk)
         publish(Binding(
             element: element,
             pid: pid,

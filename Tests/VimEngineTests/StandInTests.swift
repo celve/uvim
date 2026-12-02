@@ -9,7 +9,7 @@ func testStandInFields() {
     var walks = 0
     func standIn(_ role: String? = "AXTextArea", value: String? = "\u{200B}\u{200B}", frame: CGRect? = docsFrame,
                  displays: [CGRect] = [display], blank: Bool = true) -> Bool {
-        StandInField.matches(role: role, value: value, frame: frame, displays: displays) {
+        StandInField.matches(role: role, value: value, frame: frame, displays: { displays }) {
             walks += 1
             return blank
         }
@@ -35,12 +35,19 @@ func testStandInFields() {
     precondition(walks == 0, "the walk is asked only after every read agrees")
     precondition(!standIn(blank: false) && walks == 1)
 
-    // No read or write answers for the document, and no menu On revives one: commands take the keys-only lane.
+    // Docs' field answers every read and claims both writes, all for itself; the probe grants none of them, and no menu On revives one.
+    func docsProbe(_ value: String) -> CapabilityProfile {
+        CapabilityProfile.probed(
+            text: true, caret: true, length: true, selectedText: true, standIn: standIn(value: value), settable: { (true, true) }
+        )
+    }
+    precondition(docsProbe("Hello world\nSecond line").has(.writeSelection), "braille support mirrors the document")
     let config = Dictionary(uniqueKeysWithValues: Capability.allCases.map { ($0, ConfigChoice(override: .on)) })
-    let resolved = CapabilityResolver.resolve(probed: CapabilityProfile(available: []), config: config, learned: [])
+    let resolved = CapabilityResolver.resolve(probed: docsProbe("\u{200B}\u{200B}"), config: config, learned: [])
     for capability in [Capability.readText, .readCaret, .readLength, .writeSelection, .insertText, .lineStartKey] {
         precondition(!resolved.profile.has(capability), "\(capability)")
     }
+    // The Sim's field holds the document Docs draws, which the stand-in never shows; the keys still reach it.
     var docs = Sim(text: "one two\nthree", caret: 0, profile: resolved.profile)
     docs.emulatesKeys = true
     // ⌥→ stops at the word's end, as Cocoa's does, so the space stays.
