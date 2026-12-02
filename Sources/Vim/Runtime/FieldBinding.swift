@@ -14,7 +14,20 @@ public enum FieldProber {
             kAXNumberOfCharactersAttribute,  // 2
             kAXSelectedTextAttribute,        // 3
             "AXHighestEditableAncestor",     // 4: a browser's outermost editable field around a web field
+            kAXRoleAttribute,                // 5
+            kAXPositionAttribute,            // 6
+            kAXSizeAttribute,                // 7
         ], of: element)
+        let standIn = StandInField.matches(
+            role: reads.string(5), value: reads.string(0), frame: reads.frame(position: 6, size: 7), displays: AX.displayBounds()
+        ) {
+            let walk = AX.enclosingWebArea(of: element)
+            guard walk.blank != nil else { return false }
+            Diag.standIn(walk)
+            return true
+        }
+        // Its reads and writes answer for the hidden field alone, so only keys reach the document.
+        if standIn { return (CapabilityProfile(available: []), nil) }
         if reads.string(0) != nil { available.insert(.readText) }
         if reads.range(1) != nil { available.insert(.readCaret) }
         if reads.int(2) != nil { available.insert(.readLength) }

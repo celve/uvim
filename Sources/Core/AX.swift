@@ -222,6 +222,17 @@ public enum AX {
             return slot
         }
 
+        /// An element's frame from its `AXPosition` and `AXSize` slots; nil unless both read.
+        public func frame(position: Int, size: Int) -> CGRect? {
+            guard let position = slot(position), CFGetTypeID(position) == AXValueGetTypeID(),
+                  let size = slot(size), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+            var origin = CGPoint.zero
+            var extent = CGSize.zero
+            guard AXValueGetValue((position as! AXValue), .cgPoint, &origin),
+                  AXValueGetValue((size as! AXValue), .cgSize, &extent) else { return nil }
+            return CGRect(origin: origin, size: extent)
+        }
+
         /// `AXURL` answers an `NSURL`, which `string(_:)` would read as nil.
         public func url(_ index: Int) -> URL? {
             (slot(index) as? NSURL) as URL?
@@ -626,15 +637,19 @@ public enum AX {
     /// top-left space (`CGDisplayBounds`) — never `NSScreen.frame`, which is
     /// flipped.
     public static func coversFullScreen(_ bounds: CGRect) -> Bool {
-        var count: UInt32 = 0
-        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return false }
-        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        guard CGGetActiveDisplayList(count, &displays, &count) == .success else { return false }
-        return displays.contains { display in
-            let frame = CGDisplayBounds(display)
-            return abs(frame.minX - bounds.minX) <= 1 && abs(frame.minY - bounds.minY) <= 1
+        displayBounds().contains { frame in
+            abs(frame.minX - bounds.minX) <= 1 && abs(frame.minY - bounds.minY) <= 1
                 && abs(frame.width - bounds.width) <= 1 && abs(frame.height - bounds.height) <= 1
         }
+    }
+
+    /// Every active display's bounds, in the global CG top-left space AX frames use; empty when the list cannot be read.
+    public static func displayBounds() -> [CGRect] {
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetActiveDisplayList(count, &displays, &count) == .success else { return [] }
+        return displays.prefix(Int(count)).map(CGDisplayBounds)
     }
 
     /// The window containing `element` — one AX round trip, compared with

@@ -15,6 +15,11 @@ public enum WebAreaWalk {
             self.scheme = scheme
             self.host = host
         }
+
+        /// A frame's `about:blank` or `about:srcdoc`, which names no site of its own.
+        public var isBlank: Bool {
+            scheme?.lowercased() == "about" && (host ?? "").isEmpty
+        }
     }
 
     /// One hop's batched read.
@@ -48,6 +53,8 @@ public enum WebAreaWalk {
         /// The element it stopped at (0 is the field); for `hopCap` and `budget`, the first unread.
         public let hops: Int
         public let milliseconds: Int
+        /// The first blank page it climbed past, as a hop; nil when it met none.
+        public let blank: Int?
 
         public var origin: String? {
             guard case .webArea(let address?) = stop else { return nil }
@@ -63,14 +70,18 @@ public enum WebAreaWalk {
         read: (Node) -> Reading<Node>
     ) -> Result {
         let start = clock()
+        var blank: Int?
         func stopped(_ stop: Stop, at hops: Int) -> Result {
-            Result(stop: stop, hops: hops, milliseconds: Int(((clock() - start) * 1000).rounded()))
+            Result(stop: stop, hops: hops, milliseconds: Int(((clock() - start) * 1000).rounded()), blank: blank)
         }
         var current = field
         for hop in 0..<maxHops {
             if hop > 0, clock() - start >= budget { return stopped(.budget, at: hop) }
             let reading = read(current)
             switch reading.role {
+            // A frame's blank page sits inside the page that made it, as Google Docs' typing field does (LIN-3459).
+            case "AXWebArea" where reading.address?.isBlank == true && reading.parent != nil:
+                blank = blank ?? hop
             case "AXWebArea": return stopped(.webArea(reading.address), at: hop)
             // Nothing above a window is web content.
             case "AXWindow": return stopped(.window, at: hop)
@@ -92,6 +103,7 @@ extension WebAreaWalk.Result {
     /// Why the walk stopped; it carries a URL's scheme at most, never the page.
     public var traceFields: String {
         var fields = "stop=\(reason)@\(hops)"
+        if let blank { fields += " blank@\(blank)" }
         switch stop {
         case .orphan(let error):
             fields += " axerror=\(error.map(String.init) ?? "nil")"
