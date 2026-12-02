@@ -232,7 +232,24 @@ func testWebAreaWalk() {
     let localPage = walked(page("file", nil, at: 4))
     precondition(localPage.origin == nil)
     precondition(localPage.traceFields == "stop=hostless@4 scheme=file ms=0")
-    precondition(walked(page("about", nil, at: 2)).traceFields == "stop=hostless@2 scheme=about ms=0")
+    // Google Docs in Chrome 158, as walked on macm4: its typing field's blank frame, then the page that made it.
+    var docs = page("about", nil, at: 1)
+    docs.merge(page("https", "docs.google.com", at: 4)) { $1 }
+    let docsWalk = walked(docs)
+    precondition(docsWalk.origin == "docs.google.com" && docsWalk.blank == 1)
+    precondition(docsWalk.traceFields == "stop=site@4 blank@1 ms=0")
+    var srcdoc = page("about", nil, at: 1)
+    srcdoc.merge(page("ABOUT", "", at: 2)) { $1 }
+    srcdoc.merge(page("file", nil, at: 3)) { $1 }
+    precondition(walked(srcdoc).traceFields == "stop=hostless@3 blank@1 scheme=file ms=0")
+    var blankWindow = page("about", nil, at: 2)
+    blankWindow[5] = WebAreaWalk.Reading(role: "AXWindow", parent: 6)
+    precondition(walked(blankWindow).origin == nil && walked(blankWindow).traceFields == "stop=window@5 blank@2 ms=0")
+    let blankOrphan = walked([2: WebAreaWalk.Reading(
+        role: "AXWebArea", address: WebAreaWalk.Address(scheme: "about", host: nil), parent: nil
+    )])
+    precondition(blankOrphan.traceFields == "stop=hostless@2 scheme=about ms=0" && blankOrphan.blank == nil)
+    precondition(walked(page("https", "linear.app", at: 3)).blank == nil)
     precondition(walked(page("https", "", at: 2)).origin == nil)
 
     let noURL = walked([4: WebAreaWalk.Reading(role: "AXWebArea", parent: 5)])

@@ -280,6 +280,11 @@ enum Diag {
         gate.debug("e\(epoch, privacy: .public) short-circuit same-element revalidate=0")
     }
 
+    /// A hidden field standing in for a document AX cannot read, which uvim drives by keys alone (LIN-3459).
+    static func standIn(_ walk: WebAreaWalk.Result) {
+        gate.log("stand-in field: keys only \(walk.traceFields, privacy: .public)")
+    }
+
     /// A web field's walk to its site; a miss keys the page with the app's own chrome.
     static func origin(_ epoch: UInt64, role: String?, walk: WebAreaWalk.Result) {
         let found = walk.origin != nil

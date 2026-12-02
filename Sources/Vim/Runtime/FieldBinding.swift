@@ -6,33 +6,42 @@ public enum FieldProber {
     /// Three IPCs, not seven: the four read trials and the enclosing field ride
     /// one batch, and the two settable flags use a different API
     /// (`AXUIElementIsAttributeSettable`) that has no multi-attribute form.
-    public static func probe(_ element: AXUIElement) -> (profile: CapabilityProfile, enclosing: AXUIElement?) {
-        var available: Set<Capability> = []
+    public static func probe(
+        _ element: AXUIElement, walk known: WebAreaWalk.Result? = nil
+    ) -> (profile: CapabilityProfile, enclosing: AXUIElement?) {
         let reads = AX.attributes([
             kAXValueAttribute,               // 0
             kAXSelectedTextRangeAttribute,   // 1
             kAXNumberOfCharactersAttribute,  // 2
             kAXSelectedTextAttribute,        // 3
             "AXHighestEditableAncestor",     // 4: a browser's outermost editable field around a web field
+            kAXRoleAttribute,                // 5
+            kAXPositionAttribute,            // 6
+            kAXSizeAttribute,                // 7
         ], of: element)
-        if reads.string(0) != nil { available.insert(.readText) }
-        if reads.range(1) != nil { available.insert(.readCaret) }
-        if reads.int(2) != nil { available.insert(.readLength) }
-        if reads.string(3) != nil { available.insert(.readSelectedText) }
-        if AX.rangeSettable(element) { available.insert(.writeSelection) }
-        if AX.isInsertable(element) { available.insert(.insertText) }
-        // No read can try a key; the settle after one is its trial.
-        if available.contains(.readText), available.contains(.readCaret) { available.formUnion(Capability.nativeKeys) }
+        let standIn = StandInField.matches(
+            role: reads.string(5), value: reads.string(0), frame: reads.frame(position: 6, size: 7), displays: AX.displayBounds
+        ) {
+            let walk = known ?? AX.enclosingWebArea(of: element)
+            guard walk.blank != nil else { return false }
+            Diag.standIn(walk)
+            return true
+        }
+        let profile = CapabilityProfile.probed(
+            text: reads.string(0) != nil, caret: reads.range(1) != nil, length: reads.int(2) != nil,
+            selectedText: reads.string(3) != nil, standIn: standIn,
+            settable: { (AX.rangeSettable(element), AX.isInsertable(element)) }
+        )
         // Chromium names a field with nothing editable around it as itself, and WebKit names nothing.
-        let enclosing = reads.element(4).flatMap { CFEqual($0, element) ? nil : $0 }
-        return (CapabilityProfile(available: available), enclosing)
+        let enclosing = standIn ? nil : reads.element(4).flatMap { CFEqual($0, element) ? nil : $0 }
+        return (profile, enclosing)
     }
 
     /// Config and beliefs key on the field's surface, not its app: a browser's search box and a page `<input>` differ.
     public static func resolve(
-        _ element: AXUIElement, surface: Surface, versions: Versions
+        _ element: AXUIElement, surface: Surface, versions: Versions, walk: WebAreaWalk.Result? = nil
     ) -> (profile: CapabilityProfile, report: CapabilityReport, beliefs: ResolvedBeliefs, enclosing: AXUIElement?) {
-        let probed = probe(element)
+        let probed = probe(element, walk: walk)
         let current = Beliefs.shared.current()
         if let problem = current.problem { Diag.beliefsFile(problem) }
         let contents = current.contents
