@@ -48,11 +48,35 @@ func testAudit() {
     precondition(verdict(fromBlock, after: field("hello world", 4..<4), before: block) == .noEffect, "the block cursor's gap")
     precondition(verdict(fromBlock, after: field("hell world", 4..<5), before: block) == .met)
 
+    let same = Goal(text: "hello world", selection: 6..<7, acted: 6..<7)
+    precondition(verdict(same, after: field("hello world", 6..<7)) == .met, "`r` over the same letter")
+    precondition(verdict(same, after: field("hello world", 6..<6)) == .noEffect)
+    precondition(verdict(Goal(text: "hello world", selection: 7..<7, acted: 6..<7), after: field("hello world", 6..<7)) == .caretOff,
+                 "a caret moved onto the operand is no unchanged caret")
+
     let motion = Goal(text: "hello world", selection: 8..<8)
     precondition(verdict(motion, after: field("hello world", 8..<8)) == .met)
     precondition(verdict(motion, after: field("hello world", 6..<6)) == .noEffect)
     precondition(verdict(motion, after: field("hello world", 7..<7)) == .caretOff)
     precondition(verdict(motion, after: field("hello word", 8..<8)) == .textOff)
+
+    // Both reads through the field model: the walk failing after the edit leaves the markers' lines in the text.
+    let dia1Full = dia1Build(caret: 68, memo: nil)
+    let dia1Unfolded = dia1Build(caret: 68, memo: FieldDocument.Memo(
+        request: dia1Full.memo!.request, blocks: dia1Tree.count,
+        document: FieldDocument(markers: dia1Raw, emptyParagraphs: dia1Full.memo!.document.emptyParagraphs,
+                                candidates: dia1Full.memo!.document.candidates, found: nil)
+    )).snapshot
+    precondition(!dia1Full.snapshot.incomplete && dia1Unfolded.incomplete && dia1Unfolded.text != dia1Full.snapshot.text)
+    let unchanged = Goal(text: dia1Full.snapshot.text, selection: 66..<66)
+    precondition(Audit.classify(before: dia1Full.snapshot, goal: unchanged, after: dia1Unfolded)
+        == Audit(.unreadable, want: 66..<66, got: dia1Unfolded.selection, unread: .model))
+    precondition(Audit.classify(before: dia1Unfolded, goal: Goal(text: dia1Unfolded.text, selection: nil), after: dia1Full.snapshot)
+        .unread == .model, "nor a goal planned on the markers' lines")
+    precondition(verdict(unchanged, after: dia1Build(caret: 67, memo: dia1Full.memo).snapshot, before: dia1Full.snapshot) == .met,
+                 "a caret inside or after the marker `2.` is one place")
+    precondition(verdict(unchanged, after: dia1Build(caret: 66, memo: dia1Full.memo).snapshot, before: dia1Full.snapshot) == .caretOff,
+                 "the line above's end, before it, is another")
 
     precondition(Audit.shape(from: "hello orld", to: "hello rld") == Audit.Shape(at: 6, removed: 1, inserted: 0))
     precondition(Audit.shape(from: "abc", to: "abcd") == Audit.Shape(at: 3, removed: 0, inserted: 1))
@@ -76,6 +100,18 @@ func testAudit() {
     var drawn = Sim(text: "hello world", caret: 6, profile: axProfile)
     drawn.type("xl")
     precondition(drawn.audits.map(\.verdict) == [.met], "the block cursor is the goal's, and a motion that ran is not audited")
+
+    var undone = Sim(text: "hello world", caret: 6, profile: noCursorProfile)
+    undone.type("xu")
+    undone.feed("<C-r>")
+    precondition(undone.text == "hello orld")
+    precondition(undone.audits == [Audit(.met, want: 6..<6, got: 6..<6), Audit(.unreadable, unread: .goal), Audit(.unreadable, unread: .goal)],
+                 "undo and redo change text by ⌘Z, and predict none")
+
+    var redrawn = Sim(text: "hello world", caret: 6, profile: removing([.insertText], from: axProfile))
+    redrawn.selectsAfterDelete = true
+    redrawn.type("x")
+    precondition(redrawn.audits.last == Audit(.met, want: 6..<7, got: 6..<7), "the block cursor's redraw covers the selected character")
 
     var selects = Sim(text: "hello world", caret: 6, profile: deleteBackTyping)
     selects.selectsAfterDelete = true

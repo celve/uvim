@@ -594,7 +594,7 @@ extension Sim: CommandHost {
         let snapshot = FieldSnapshot.Step.run(taking: { take($0, into: &reads, memo: &memo) }) {
             FieldSnapshot.build(reads, capabilities: profile, answer: observed.after, anchor: nil, cursor: state.field.cursor, memo: memo)
         }.snapshot
-        return CommandLoop.AuditRead(snapshot: snapshot, milliseconds: 0, walked: memo != foundDocument)
+        return CommandLoop.AuditRead(snapshot: snapshot, milliseconds: 0, document: memo == foundDocument ? nil : memo?.origin)
     }
 
     mutating func audited(_ audit: Audit, goal: Goal?, read: CommandLoop<Sim>.AuditRead?, executed: Bool) {

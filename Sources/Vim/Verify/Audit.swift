@@ -21,6 +21,8 @@ public struct Audit: Equatable, Sendable {
         case goal
         /// The read after the command went unanswered or ran out of time.
         case read
+        /// The field model failed to build for the read before or after, so their texts are not in the same offsets.
+        case model
     }
 
     /// Where the text read differs from the goal's, in UTF-16 units: removed from the goal's and inserted in their place.
@@ -45,20 +47,21 @@ public struct Audit: Equatable, Sendable {
         let want = goal.selection
         guard let after, let now = after.text else { return Audit(.unreadable, want: want, unread: .read) }
         let caret = after.selection
+        guard !before.incomplete, !after.incomplete else { return Audit(.unreadable, want: want, got: caret, unread: .model) }
         func audit(_ verdict: Verdict) -> Audit { Audit(verdict, want: want, got: caret) }
         let unread = Audit(.unreadable, want: want, unread: .read)
-        let started = [before.selection, before.cursor.map { $0.lowerBound..<$0.lowerBound }, goal.acted].compactMap { $0 }
+        let started = [before.selection, before.cursor.map { $0.lowerBound..<$0.lowerBound }].compactMap { $0 }
         if now != predicted, now != start {
             return Audit(.textOff, want: want, got: caret, shape: shape(from: predicted, to: now))
         }
         if predicted != start, now == start {
             guard let caret else { return unread }
-            return audit(started.contains(caret) ? .noEffect : .selectionOff)
+            // An edit the field ignored can leave the caret on the range it was to replace.
+            return audit(started.contains(caret) || caret == goal.acted ? .noEffect : .selectionOff)
         }
         guard let want else { return audit(.met) }
         guard let caret else { return unread }
         if caret == want { return audit(.met) }
-        // A plan that keeps the text and leaves the caret where it started did nothing at all.
         return audit(predicted == start && started.contains(caret) ? .noEffect : .caretOff)
     }
 

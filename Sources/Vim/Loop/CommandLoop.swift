@@ -41,8 +41,8 @@ struct CommandLoop<Host: CommandHost> {
     struct AuditRead {
         let snapshot: FieldSnapshot?
         let milliseconds: Int
-        /// The read walked the document again, as the memo did not carry.
-        let walked: Bool
+        /// How the read came by its document where the last command's memo did not hold: walked again, or replayed across an edit.
+        let document: Discovery.Origin?
     }
 
     /// A selection read outside a plan, through the markers where `marked` holds them.
@@ -207,7 +207,9 @@ extension CommandLoop {
         let ran = host.execute(physical, paragraphs: paragraphs, generated: reading.generated)
         host.learnedStops.learn(ran.learned, in: snapshot.text)
         // Before any cleanup touches the field, and observing only: nothing below reads what it found.
-        if planned.rejection == nil, physical.mutatesText || !ran.executed {
+        // Undo and redo post ⌘Z and ⇧⌘Z, which `mutatesText` leaves out for `.`.
+        let history = logical.steps.contains { if case .history = $0 { return true } else { return false } }
+        if planned.rejection == nil, physical.mutatesText || history || !ran.executed {
             let read = planned.goal?.text == nil ? nil : host.readForAudit()
             let audit = Audit.classify(before: snapshot, goal: planned.goal, after: read?.snapshot)
             host.audited(audit, goal: planned.goal, read: read, executed: ran.executed)

@@ -594,13 +594,13 @@ extension Controller {
             return CommandLoop.AuditRead(
                 snapshot: late ? nil : reading.snapshot,
                 milliseconds: Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000),
-                walked: reading.document != controller.document
+                document: reading.document == controller.document ? nil : reading.document?.origin
             )
         }
 
         func audited(_ audit: Audit, goal: Goal?, read: CommandLoop<Host>.AuditRead?, executed: Bool) {
             Diag.audit(
-                controller.tracker.epoch, seq, audit, goal: goal, milliseconds: read?.milliseconds, walked: read?.walked == true,
+                controller.tracker.epoch, seq, audit, goal: goal, milliseconds: read?.milliseconds, document: read?.document,
                 executed: executed
             )
         }
