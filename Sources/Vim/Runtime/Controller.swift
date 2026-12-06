@@ -381,12 +381,14 @@ public final class Controller {
     /// A change applies at once, keeping the session (`.sameElement`), so the next command routes around it.
     private func learn(
         from evidence: Executor.RunEvidence, observed: Learning.Observation, on binding: FocusTracker.Binding,
-        audit: Audit.Verdict?, compared: Bool, passed: Set<Capability>, epoch: UInt64, seq: UInt64
+        audit: Audit.Verdict?, compared: Bool, result: String?, passed: Set<Capability>, unrestored: Bool, epoch: UInt64,
+        seq: UInt64
     ) {
         let command = Learning.Command(
             observed: observed, run: evidence.stopped, passed: passed, missedRoute: evidence.missedRoute,
             departed: evidence.departure != nil, model: binding.beliefs?.readModel, rung: binding.surface.roleRung,
-            editor: binding.surface.editor, versions: binding.versions, audit: audit, compared: compared
+            editor: binding.surface.editor, versions: binding.versions, audit: audit, compared: compared, result: result,
+            unrestored: unrestored
         )
         Diag.evidence(epoch, seq, command.items)
         do {
@@ -575,9 +577,9 @@ extension Controller {
             )
         }
 
-        mutating func putOff(_ way: Capability, after audit: Audit) -> Bool {
+        mutating func putOff(_ way: Capability, after audit: Audit, result: String?) -> Bool {
             guard binding.beliefs != nil, let rung = binding.surface.roleRung,
-                  let table = controller.counts[at: rung].verdicts.putting(way, offAfter: audit) else { return false }
+                  let table = controller.counts[at: rung].verdicts.putting(way, offAfter: audit, result: result) else { return false }
             // The learner's own test for the user's say, which the report cannot give: an On over a probed atom reads `probed` there.
             let overrides = Beliefs.shared.current().contents.overrides
             let reduced = CapabilityResolver.putting(off: table.putOff, from: binding.capabilities) {
@@ -608,7 +610,7 @@ extension Controller {
         func record(
             _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning,
             from before: VimState.Mode, reading: CommandLoop<Host>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool,
-            passed: Set<Capability>, blamed: Evidence?
+            result: String?, passed: Set<Capability>, blamed: Evidence?, unrestored: Bool
         ) {
             var evidence = evidence
             if let blamed { evidence.stopped.append(blamed) }
@@ -628,8 +630,8 @@ extension Controller {
             )
             // After the record, as the republish a lesson causes re-enters the tracker.
             controller.learn(
-                from: evidence, observed: reading.observed, on: binding, audit: audit, compared: compared, passed: passed,
-                epoch: epoch, seq: seq
+                from: evidence, observed: reading.observed, on: binding, audit: audit, compared: compared, result: result,
+                passed: passed, unrestored: unrestored, epoch: epoch, seq: seq
             )
         }
 
@@ -676,13 +678,13 @@ extension Controller {
             return true
         }
 
-        /// Up to 250 ms, as `awaitUndo` waits for the `u` command's undo, within what is left of the command's time.
-        func awaitValue(_ want: String) -> String? {
+        /// Up to 250 ms, as `awaitUndo` waits for the `u` command's undo, within any deadline around it.
+        func awaitValue(_ want: String, from: String) -> String? {
             let until = Date().addingTimeInterval(0.25)
-            var shown = AX.value(of: binding.element)
-            while shown != want, Date() < until, !AX.pastDeadline {
+            var (shown, last) = (AX.value(of: binding.element), String?.none)
+            while shown != want, shown == from || shown != last, Date() < until, !AX.pastDeadline {
                 Thread.sleep(forTimeInterval: 0.01)
-                shown = AX.value(of: binding.element)
+                (last, shown) = (shown, AX.value(of: binding.element))
             }
             return shown
         }

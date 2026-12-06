@@ -285,6 +285,8 @@ public struct Sim {
     public var retryDeadlinePassed = false
     /// It passes while a retry's paste readies the pasteboard, after the step began.
     public var retryDeadlinePassesInPaste = false
+    /// It passes as a `textOff`'s ⌘Z lands.
+    public var retryDeadlinePassesInUndo = false
     var inRetry = false
     public internal(set) var settleFailures = 0
     /// Waits that missed, which ring nothing and abort nothing, as the executor logs them.
@@ -539,11 +541,11 @@ extension Sim: CommandHost {
 
     mutating func record(
         _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning, from before: VimState.Mode,
-        reading: CommandLoop<Sim>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool, passed: Set<Capability>,
-        blamed: Evidence?
+        reading: CommandLoop<Sim>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool, result: String?,
+        passed: Set<Capability>, blamed: Evidence?, unrestored: Bool
     ) {
         if let blamed { stopped.append(blamed) }
-        learn(from: reading.observed, audit: audit, compared: compared, passed: passed)
+        learn(from: reading.observed, audit: audit, compared: compared, result: result, passed: passed, unrestored: unrestored)
     }
 
     mutating func recordAttempt(
@@ -553,8 +555,8 @@ extension Sim: CommandHost {
         retries += 1
     }
 
-    mutating func putOff(_ way: Capability, after audit: Audit) -> Bool {
-        guard var learner, let table = learner.verdicts.putting(way, offAfter: audit) else { return false }
+    mutating func putOff(_ way: Capability, after audit: Audit, result: String?) -> Bool {
+        guard var learner, let table = learner.verdicts.putting(way, offAfter: audit, result: result) else { return false }
         let config = learner.config
         let reduced = CapabilityResolver.putting(off: table.putOff, from: commandProfile ?? profile) { config[$0]?.override != nil }
         guard reduced != profile else { return false }
@@ -584,8 +586,9 @@ extension Sim: CommandHost {
 
     /// The Sim's time is its counted asks of the budget, and `retryDeadlinePassed` within a retry.
     mutating func retrying<T>(_ body: (inout Sim) -> T) -> T {
+        let outer = inRetry
         inRetry = true
-        defer { inRetry = false }
+        defer { inRetry = outer }
         return body(&self)
     }
 
@@ -690,7 +693,7 @@ extension Sim: CommandHost {
     func holdsStill(_ value: String) -> Bool { true }
 
     /// A ⌘Z the field holds past the Controller's wait shows only at the next command.
-    func awaitValue(_ want: String) -> String? { shownValue }
+    func awaitValue(_ want: String, from: String) -> String? { shownValue }
 
     /// The Sim rings for no failed settle, so the runtime's quiet run is its plain one.
     @discardableResult

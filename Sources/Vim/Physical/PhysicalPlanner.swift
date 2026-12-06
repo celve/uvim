@@ -67,6 +67,12 @@ public enum PhysicalPlanner {
         }
     }
 
+    /// Writes `range` as the selection again, from the field as `now` reads it; nil where the field takes no selection write.
+    public static func reselect(_ range: Range<Int>, in now: FieldSnapshot) -> PhysicalPlan? {
+        guard now.capabilities.has(.writeSelection), !range.isEmpty else { return nil }
+        return PhysicalPlan(steps: write(range, context: Context(snapshot: now)))
+    }
+
     /// Deletes the one run `now` holds beyond `before`, selected by ⇧→ from a caret written at its start; nil where `now` is not
     /// `before` with one run inserted.
     public static func removeInsertion(from now: FieldSnapshot, leaving before: FieldSnapshot) -> PhysicalPlan? {

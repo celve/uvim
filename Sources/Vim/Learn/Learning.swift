@@ -37,6 +37,8 @@ public enum Learning {
         case alreadyCommitted = "already-committed"
         /// Fewer refuted runs in a row than `Strikes.limit` asks for.
         case strike
+        /// The undo did not restore the text, so the failure stays in the session until another way is compared with it.
+        case unrestored
     }
 
     public struct Lesson: Equatable, Sendable {
@@ -83,7 +85,7 @@ public enum Learning {
         store: inout BeliefStore, strikes: inout Strikes, rung: String, editor: String? = nil, versions: Versions, model: ReadModel,
         observed snapshot: Observation, run: [Evidence], passed: Set<Capability> = [], audit: Audit.Verdict? = nil,
         putOff: [Verdicts.Way] = [],
-        reach: Verdicts.Reach? = nil,
+        reach: Verdicts.Reach? = nil, unrestored: Bool = false,
         overridden: (Capability) -> Bool, provenance: Provenance, tally: Tally
     ) -> Lesson {
         var lesson = Lesson()
@@ -116,6 +118,10 @@ public enum Learning {
             }
             if reach == .session {
                 settled.strikes = strikes.strike(way.capability, judgedUnder: snapshot.after, app: versions.app)
+                guard !unrestored else {
+                    settled.skip = .unrestored
+                    return settled
+                }
                 guard settled.strikes >= Strikes.limit(for: way.capability, why: Evidence.Why(way.failure)) else {
                     settled.skip = .strike
                     return settled

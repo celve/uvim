@@ -184,20 +184,22 @@ protocol CommandHost {
     /// Runs a command's plan, holding back its bell where `quiet`.
     mutating func execute(_ plan: PhysicalPlan, paragraphs: Bool, generated: Bool, quiet: Bool) -> CommandLoop<Self>.Ran
     /// Records the command and learns from its last attempt's run and audit, once the loop is done with it; `compared` where that
-    /// attempt ran with every way the command put off off, `passed` the ways of an attempt that met its goal, and `blamed` the
-    /// audit's charge on the way a failed attempt the loop did not go round from failed by, where no guard refuted it.
+    /// attempt ran with every way the command put off off and `result` the text it left, `passed` the ways of an attempt that met
+    /// its goal, `blamed` the audit's charge on the way a failed attempt the loop did not go round from failed by, where no guard
+    /// refuted it, and `unrestored` where an undo did not bring the text back.
     mutating func record(
         _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning, from before: VimState.Mode,
-        reading: CommandLoop<Self>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool, passed: Set<Capability>,
-        blamed: Evidence?
+        reading: CommandLoop<Self>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool, result: String?,
+        passed: Set<Capability>, blamed: Evidence?, unrestored: Bool
     )
     /// Records an attempt the loop goes round after, which teaches nothing: `Learn` judged its way already.
     mutating func recordAttempt(
         _ completed: RawMonitor.Completed, planned: PhysicalPlanner.Planning, from before: VimState.Mode, to after: VimState.Mode,
         executed: Bool
     )
-    /// Puts `way` off for the rest of the command, where `Learn` judges it may after `audit`: whether the profile changed.
-    mutating func putOff(_ way: Capability, after audit: Audit) -> Bool
+    /// Puts `way` off for the rest of the command, where `Learn` judges it may after `audit`, whose attempt left `result`: whether
+    /// the profile changed.
+    mutating func putOff(_ way: Capability, after audit: Audit, result: String?) -> Bool
     /// Puts uvim's state back to the command's checkpoint.
     mutating func restore(_ state: VimState)
     /// The command has spent the time its attempts may take.
@@ -218,8 +220,9 @@ protocol CommandHost {
     )
     /// Whether `AXValue` reads `value` for about 60 ms, a sign the field has shown all of an edit before it is undone.
     mutating func holdsStill(_ value: String) -> Bool
-    /// The `AXValue` once it reads `want`, or once waiting for it is over; nil where it went unanswered.
-    mutating func awaitValue(_ want: String) -> String?
+    /// The `AXValue` once it reads `want`, or reads the same other text than `from` twice running, or once waiting for it is over;
+    /// nil where it went unanswered.
+    mutating func awaitValue(_ want: String, from: String) -> String?
     /// Runs a caret move after a command, ringing nothing where it fails: whether every step ran.
     @discardableResult mutating func runRepair(_ plan: PhysicalPlan, paragraphs: Bool) -> Bool
 
@@ -376,22 +379,24 @@ extension CommandLoop {
         defer {
             host.record(
                 completed, logical: logical, planned: planned, from: before, reading: reading, executed: ran.executed,
-                audit: outcome, compared: compared,
-                passed: outcome == .met || attempt.audit == nil && ran.executed ? physical.ways : [], blamed: blamed
+                audit: outcome, compared: compared, result: attempt.read?.snapshot?.text,
+                passed: outcome == .met || attempt.audit == nil && ran.executed ? physical.ways : [], blamed: blamed,
+                unrestored: undo == .unrestored
             )
         }
+        // Two ways that left the same text are the field's own behaviour, kept without a beep.
         let agreed = compared && outcome == .textOff && putOff == .textOff && attempt.read?.snapshot?.text == putOffText
         let failed = undo != nil || outcome.map(Audit.failures.contains) == true
         guard ran.executed, !failed else {
             let asBefore = takeAsIs(attempt, checkpoint: checkpoint, undo: undo, host: &host)
             // A failure rings once: the bell a guard held, or else the one a failure the loop could not go round has.
-            if ran.heldBell || asBefore != nil && !agreed { host.ring() }
+            if !agreed, ran.heldBell || asBefore != nil { host.ring() }
             // `RawMonitor` drained the payload it will never offer again.
             if let payload = completed.insertPayload, !host.state.field.mode.isInserting {
                 closeInsertSession(payload, lossless: completed.insertPayloadIsLossless, host: &host)
             }
             recordChange(
-                for: command, from: before, mutated: physical.mutatesText, aborted: !ran.executed || asBefore == true, host: &host
+                for: command, from: before, mutated: physical.mutatesText, aborted: !ran.executed || asBefore != nil, host: &host
             )
             return true
         }
@@ -454,33 +459,38 @@ extension CommandLoop {
         let caret = field.cursor?.lowerBound ?? field.selection.flatMap { $0.isEmpty ? $0.lowerBound : nil }
         // Step 2's rule: an unconfirmed web field's offsets past a break are not acted on, so only counts along a line are.
         let unconfirmed = field.webContent && field.breaks == nil && attempt.reading.observed.source == .start
+        let result = attempt.read?.snapshot?.text
         if audit.verdict == .textOff {
             // Only text read before the command says an undo brought it back, and only a field that holds still is undone.
             guard caret != nil || visual, let value = start.value, let shown = host.value(), host.holdsStill(shown),
-                  host.putOff(way, after: audit) else { return .stays }
+                  host.putOff(way, after: audit, result: result) else { return .stays }
+            undo = undoAttempt(to: value, from: shown, start: field, host: &host)
+            guard undo != .unrestored else { return .putOff }
             return host.retrying { host in
-                undo = undoAttempt(to: value, from: shown, start: field, host: &host)
-                guard undo != .unrestored else { return .putOff }
                 host.restore(checkpoint)
-                guard let now = host.snapshotAside().selection else { return .putOff }
-                let along = now == field.selection
-                    ? PhysicalPlan(steps: []) : caret.flatMap { putBack(from: now, to: $0, in: field.text) }
-                guard along != nil || !unconfirmed else { return .putOff }
+                let now = host.snapshotAside()
+                guard let selection = now.selection else { return .putOff }
+                // A Visual selection the undo did not give back is written again, where its offsets are confirmed.
+                let along = selection == field.selection ? PhysicalPlan(steps: [])
+                    : caret.map { putBack(from: selection, to: $0, in: field.text) }
+                        ?? (unconfirmed ? nil : field.selection.flatMap { PhysicalPlanner.reselect($0, in: now) })
+                guard along != nil || caret != nil && !unconfirmed else { return .putOff }
                 return placeBack(
-                    from: now, along: along, caret: caret, way: way, start: field, attempt: attempt, anchor: anchor, host: &host
+                    from: selection, along: along, caret: caret, way: way, start: field, attempt: attempt, anchor: anchor,
+                    host: &host
                 )
             }
         }
         let along = got == field.selection ? PhysicalPlan(steps: []) : caret.flatMap { putBack(from: got, to: $0, in: field.text) }
-        guard along != nil || (caret != nil && !unconfirmed), host.putOff(way, after: audit) else { return .stays }
+        guard along != nil || (caret != nil && !unconfirmed), host.putOff(way, after: audit, result: result) else { return .stays }
         host.restore(checkpoint)
         return host.retrying { host in
             placeBack(from: got, along: along, caret: caret, way: way, start: field, attempt: attempt, anchor: anchor, host: &host)
         }
     }
 
-    /// Moves the caret from `got` back to `caret`, where the command began, by `along` or else a planned move, and reads the field
-    /// for the next attempt, which runs where the read shows it back and the budget lasts.
+    /// Moves the caret from `got` back to `caret`, where the command began, by `along` or else a planned move, or for a selection
+    /// start by `along` alone, and reads the field for the next attempt, which runs where the read shows it back and the budget lasts.
     static func placeBack(
         from got: Range<Int>, along: PhysicalPlan?, caret: Int?, way: Capability, start: FieldSnapshot, attempt: Attempt,
         anchor: Int?, host: inout Host
@@ -492,6 +502,9 @@ extension CommandLoop {
             guard let back = along ?? move(to: caret, from: attempt.reading, host: &host) else { return .putOff }
             host.runRepair(back, paragraphs: start.breaks != nil)
             at = caret..<caret
+        } else if got != start.selection {
+            guard let along else { return .putOff }
+            host.runRepair(along, paragraphs: start.breaks != nil)
         }
         let reading = host.snapshot(anchor: anchor)
         // Putting the field back spends time too, so the budget is asked again before the next attempt.
@@ -499,20 +512,23 @@ extension CommandLoop {
         return .again(way, reading)
     }
 
-    /// ⌘Z, then a wait for `value`, the text the command began with; where the undo took more or less, ⇧⌘Z and a wait for
-    /// `shown`, the attempt's text, then that attempt's one inserted run deleted by keys and the same wait (LIN-3277).
+    /// ⌘Z within the command's deadline, then a wait for `value`, the text the command began with; where the undo took more or
+    /// less, ⇧⌘Z and a wait for `shown`, the attempt's text, then that attempt's one inserted run deleted by keys and the same wait
+    /// (LIN-3277), on their own bounds, since a deadline that stopped them would leave the user's earlier edits undone.
     static func undoAttempt(to value: String, from shown: String, start: FieldSnapshot, host: inout Host) -> Undo {
         let paragraphs = start.breaks != nil
-        host.runRepair(PhysicalPlan(steps: [.press(.undo, count: 1)]), paragraphs: paragraphs)
-        let undone = host.awaitValue(value)
+        let undone = host.retrying { host in
+            host.runRepair(PhysicalPlan(steps: [.press(.undo, count: 1)]), paragraphs: paragraphs)
+            return host.awaitValue(value, from: shown)
+        }
         if undone == value { return .restored }
         // An undo that did nothing, or no answer, leaves text no step after it could account for.
         guard let undone, undone != shown else { return .unrestored }
         host.runRepair(PhysicalPlan(steps: [.press(.redo, count: 1)]), paragraphs: paragraphs)
-        guard host.awaitValue(shown) == shown,
+        guard host.awaitValue(shown, from: undone) == shown,
               let removal = PhysicalPlanner.removeInsertion(from: host.snapshotAside(), leaving: start) else { return .unrestored }
         host.runRepair(removal, paragraphs: paragraphs)
-        return host.awaitValue(value) == value ? .redone : .unrestored
+        return host.awaitValue(value, from: shown) == value ? .redone : .unrestored
     }
 
     /// A move to `caret` across lines, planned on the field as it reads now without the ways put off; nil where none plans within
@@ -619,11 +635,11 @@ extension CommandLoop {
         repair.leftInsert = true
     }
 
-    /// Takes the field as the last attempt left it, where the loop did not go round from a failure or the run stopped. Where the
-    /// text reads as the command began, uvim's state is the checkpoint's with only the plan's mode changes, as after a run that
-    /// stopped before its edit; a selection the field shows is collapsed, Insert mode staying only where typing would replace the
-    /// operand still selected; where the text is off, uvim's caret follows the one read. Whether the text read as before, nil
-    /// where only a guard stopped the run.
+    /// Takes the field as the last attempt left it, where the loop did not go round from a failure or the run stopped. After a
+    /// failure, uvim's state is the checkpoint's with only the plan's mode changes, as after a run that stopped before its edit,
+    /// since the plan's registers and `.` say what the audit found did not happen; a selection the field shows is collapsed,
+    /// Insert mode staying only where typing would replace the operand still selected; where the text is off, uvim's caret follows
+    /// the one read. Whether the text read as before, nil where only a guard stopped the run.
     @discardableResult
     static func takeAsIs(_ attempt: Attempt, checkpoint: VimState, undo: Undo?, host: inout Host) -> Bool? {
         let (planned, ran, reading) = (attempt.planned, attempt.ran, attempt.reading)
@@ -631,7 +647,7 @@ extension CommandLoop {
         let outcome = attempt.outcome
         let asBefore = undo == .restored || undo == .redone || outcome == .noEffect || outcome == .selectionOff
         let textOff = !asBefore && (undo == .unrestored || outcome == .textOff)
-        if asBefore {
+        if asBefore || textOff {
             host.restore(checkpoint)
             for case .commit(let effect) in planned.plan.steps where effect.survivesAbort { host.commit(effect) }
         }

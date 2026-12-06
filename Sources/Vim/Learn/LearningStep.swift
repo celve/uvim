@@ -21,6 +21,10 @@ public extension Learning {
         /// The audit's class for the attempt the run is from, and whether that attempt ran with every way the command put off off.
         public var audit: Audit.Verdict?
         public var compared = false
+        /// The text that attempt left, which tells two `textOff` results apart.
+        public var result: String?
+        /// The undo of an attempt that put a way off did not bring the text back, so nothing compared that way with another.
+        public var unrestored = false
 
         public var items: [Evidence] { (observed.evidence.map { [$0] } ?? []) + run }
         public var teaching: [Evidence] { items.filter(Learning.teaches) }
@@ -58,7 +62,7 @@ public extension Learning {
         from command: Command, counts: inout Counts, update: (Change) throws -> Void
     ) rethrows -> Outcome {
         // The command's ways close whatever it learns: a lesson outlasts the command only through the store or the strikes.
-        let (putOff, reach) = counts.verdicts.close(after: command.compared ? command.audit : nil)
+        let (putOff, reach) = counts.verdicts.close(after: command.compared ? command.audit : nil, result: command.result)
         guard !command.departed else { return .skipped(.left) }
         guard let model = command.model else { return .skipped(.unbound) }
         guard let rung = command.rung else { return .skipped(.noRung) }
@@ -87,7 +91,7 @@ public extension Learning {
             lesson = learn(
                 store: &store, strikes: &after, rung: rung, editor: command.editor, versions: command.versions, model: model,
                 observed: observed, run: command.run, passed: command.passed, audit: command.audit, putOff: putOff, reach: reach,
-                overridden: overridden,
+                unrestored: command.unrestored, overridden: overridden,
                 provenance: provenance, tally: before.tally
             )
         }
