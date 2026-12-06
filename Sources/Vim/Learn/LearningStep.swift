@@ -15,8 +15,9 @@ public extension Learning {
         public var rung: String?
         public var editor: String?
         public var versions: Versions
-        /// The audit's class for the attempt that ran with every way the command put off off; nil where none ran.
-        public var lastAttempt: Audit.Verdict?
+        /// The audit's class for the attempt the run is from, and whether that attempt ran with every way the command put off off.
+        public var audit: Audit.Verdict?
+        public var compared = false
 
         public var items: [Evidence] { (observed.evidence.map { [$0] } ?? []) + run }
         public var teaching: [Evidence] { items.filter(Learning.teaches) }
@@ -54,7 +55,7 @@ public extension Learning {
         from command: Command, counts: inout Counts, update: (Change) throws -> Void
     ) rethrows -> Outcome {
         // The command's ways close whatever it learns: a lesson outlasts the command only through the store or the strikes.
-        let (putOff, reach) = counts.verdicts.close(after: command.lastAttempt)
+        let (putOff, reach) = counts.verdicts.close(after: command.compared ? command.audit : nil)
         guard !command.departed else { return .skipped(.left) }
         guard let model = command.model else { return .skipped(.unbound) }
         guard let rung = command.rung else { return .skipped(.noRung) }
@@ -79,7 +80,7 @@ public extension Learning {
             after = before.verdicts.session
             lesson = learn(
                 store: &store, strikes: &after, rung: rung, editor: command.editor, versions: command.versions, model: model,
-                observed: observed, run: command.run, putOff: putOff, reach: reach, overridden: overridden,
+                observed: observed, run: command.run, audit: command.audit, putOff: putOff, reach: reach, overridden: overridden,
                 provenance: provenance, tally: before.tally
             )
         }

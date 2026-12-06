@@ -26,7 +26,8 @@ func testVerdicts() {
     precondition(Verdicts.blame(noEffect, plan: written, refuted: .writeSelection, abortedAt: 1) == .writeSelection)
     precondition(Verdicts.blame(noEffect, plan: written, refuted: nil, abortedAt: nil) == .insertText, "the text write it reached")
     precondition(Verdicts.blame(noEffect, plan: written, refuted: nil, abortedAt: 1) == nil, "a run that stopped before it")
-    precondition(Verdicts.blame(noEffect, plan: written, refuted: nil, abortedAt: 3) == nil, "a check that blamed nothing stopped it")
+    let checked = PhysicalPlan(steps: written.steps + [.settle(Expectation(selection: 6..<6, length: 14))])
+    precondition(Verdicts.blame(noEffect, plan: checked, refuted: nil, abortedAt: 3) == nil, "a check after the write that blamed nothing")
     precondition(Verdicts.blame(Audit(.textOff, want: 6..<6, got: 6..<6), plan: written, refuted: .insertText, abortedAt: nil) == nil,
                  "only an undo could go round after text it changed")
     precondition(Verdicts.blame(Audit(.selectionOff, want: 6..<6, got: 8..<8), plan: written, refuted: nil, abortedAt: nil) == .insertText)
@@ -36,7 +37,8 @@ func testVerdicts() {
     table = table.putting(.insertText, offAfter: noEffect)!
     precondition(table.putOff == [.insertText] && table.putting(.insertText, offAfter: Audit(.selectionOff)) == nil)
     precondition(table.putting(.writeSelection, offAfter: noEffect) == nil, "a second way that failed alike puts nothing off")
-    for (last, reach) in [(Audit.Verdict.met, Verdicts.Reach.kept), (.noEffect, .withdrawn), (.textOff, .session), (nil, .session)] {
+    for (last, reach) in [(Audit.Verdict.met, Verdicts.Reach.kept), (.caretOff, .kept), (.noEffect, .withdrawn), (.textOff, .session),
+                          (nil, .session)] {
         var closing = table
         precondition(closing.close(after: last) == ([Verdicts.Way(.insertText, failure: .noEffect)], reach) && closing.command.isEmpty)
     }
@@ -54,7 +56,7 @@ func testVerdicts() {
         var store = BeliefStore()
         let command = Learning.Command(
             observed: Learning.Observation(before: .value, source: .start), run: [], model: ReadModel(answer: .value),
-            rung: learnRung, versions: learnVersions, lastAttempt: last
+            rung: learnRung, versions: learnVersions, audit: last, compared: true
         )
         guard case .learned(let lesson, _) = Learning.learn(from: command, counts: &counts, update: { change in
             change(&store, Provenance()) { _ in overridden }
@@ -79,7 +81,7 @@ func testVerdicts() {
     precondition(bothIgnored.text == "say hello world" && bothIgnored.retries == 1 && bothIgnored.audits.map(\.verdict) == [.noEffect, .noEffect])
     precondition(bothIgnored.learner!.store == BeliefStore() && bothIgnored.learner!.tally.misfit == 1)
     precondition(bothIgnored.profile.has(.insertText), "the profile is the binding's again once the command is done")
-    precondition(bothIgnored.state.field.mode == .normal)
+    precondition(bothIgnored.state.field.mode == .normal && bothIgnored.bells == 1, "the bell the last attempt held, once")
 
     // A user's On keeps the way, so the profile does not change and the loop does not go round.
     var userOn = verdictSim(fault: swallowsReplace)
@@ -118,6 +120,16 @@ func testVerdicts() {
         == ["withdraw q=insertText why=no-effect model-gap rung=r tried ver=2 → republish"])
     bothAtTwo.type("x")
     precondition(bothAtTwo.retries == 1, "and no second one")
+    // sol, round 2: with no time to go round, the strikes' verdict keeps the failure's class, so the next version tries again.
+    var noTime = verdictSim(store: keptAtOne, app: "2", fault: swallowsReplace)
+    noTime.retryBudget = 0
+    noTime.type("x")
+    precondition(noTime.retries == 0 && noTime.learner!.store.beliefs.map(\.failure) == ["no-effect"])
+    precondition(noTime.learner!.store.beliefs.map(\.appVersion) == ["2"])
+    var three = verdictSim(store: noTime.learner!.store, app: "3")
+    precondition(three.profile.has(.insertText))
+    three.type("x")
+    precondition(three.text == "say helo world" && three.retries == 0)
     var strikesKept = BeliefStore()
     _ = strikesKept.commit(broken: .insertText, at: "sim|role:AXTextArea", judgedUnder: .value, versions: Versions(app: "1"),
                            provenance: Provenance())
@@ -148,6 +160,19 @@ func testVerdicts() {
     precondition(third.text == "say he\nnext line" && third.retries == 2 && third.audits.map(\.verdict) == [.noEffect, .selectionOff, .met])
     precondition(third.learner!.lessons.last!.kept == [.writeSelection, .lineEndKey])
 
+    // sol, round 2: whichever way the caret is put right after it, a retry that left the goal's text keeps the first way.
+    var collapsed = verdictSim("abc\nsay hello world", caret: 8, profile: windowed, fault: swallowsReplace)
+    collapsed.selectsAfterDelete = true
+    collapsed.type("x")
+    precondition(collapsed.text == "abc\nsay ello world" && collapsed.selection == 8..<8 && collapsed.retries == 1)
+    precondition(collapsed.learner!.lessons.last!.settled.map(\.reach) == [.kept] && collapsed.bells == 0)
+
+    // sol, round 2: below a break in a web field whose offsets are unconfirmed, the put-back counts on the line alone.
+    var below = verdictSim("abc\nhello world", caret: 8, fault: swallowsReplace)
+    below.webContent = true
+    below.type("x")
+    precondition(below.text == "abc\nhell world" && below.retries == 1 && below.bells == 0)
+
     // sol, round 1: a retry whose caret Step 2's repair puts on the goal met it, so the first way is kept, not struck.
     var repaired = verdictSim(profile: noCursorProfile, fault: swallowsReplace)
     repaired.selectsAfterDelete = true
@@ -175,7 +200,6 @@ func testVerdicts() {
     // the store it filled it ends the same without retrying.
     let commands = ["x", "dw", "dd", "D", "ciwbye<Esc>", "cwbye<Esc>", "s!<Esc>", "rx", "~", "J", "l", "w", "hlx", "viwd", "vllc!<Esc>"]
     let faults: [(String, (inout Sim) -> Void)] = [("swallowsReplace", swallowsReplace), ("swallowsSelect", swallowsSelect)]
-    var unrestored: [String] = []
     for profile in [axProfile, noCursorProfile, windowed] {
       for (name, fault) in faults {
         for keys in commands {
@@ -192,16 +216,10 @@ func testVerdicts() {
             var full = verdictSim("say hello world\nnext line", caret: 6, profile: profile, store: empty.learner!.store, fault: fault)
             run(&full)
             let label = "\(name) \(keys): vim \(end(vim)) empty \(end(empty)) full \(end(full))"
-            if empty.retries == 0, end(empty) != end(vim) {
-                unrestored.append("\(name) \(keys)")
-                precondition(profile == windowed && empty.text == "say hello world\nnext line", label)
-            } else {
-                precondition(end(empty) == end(vim) && empty.bells == vim.bells && empty.retries <= 1, label)
-            }
+            precondition(end(empty) == end(vim) && empty.bells == vim.bells && empty.retries <= 1, label)
             precondition(end(full) == end(vim) && full.retries == 0 && full.bells == vim.bells, label)
         }
       }
     }
-    // A field read only around the caret plans no move back to an offset the operand does not start at; the strikes still learn.
-    precondition(unrestored == ["swallowsReplace dd", "swallowsReplace ciwbye<Esc>"], "\(unrestored)")
+
 }

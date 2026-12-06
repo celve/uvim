@@ -167,11 +167,11 @@ protocol CommandHost {
     var learnedStops: LearnedStops { get set }
     /// Runs a command's plan, holding back its bell where `quiet`.
     mutating func execute(_ plan: PhysicalPlan, paragraphs: Bool, generated: Bool, quiet: Bool) -> CommandLoop<Self>.Ran
-    /// Records the command and learns from its last attempt's run, once the loop is done with it; `lastAttempt` is the audit's
-    /// class for the attempt that ran with every way the command put off off.
+    /// Records the command and learns from its last attempt's run and audit, once the loop is done with it; `compared` where that
+    /// attempt ran with every way the command put off off.
     mutating func record(
         _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning, from before: VimState.Mode,
-        reading: CommandLoop<Self>.Reading, executed: Bool, lastAttempt: Audit.Verdict?
+        reading: CommandLoop<Self>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool
     )
     /// Records an attempt the loop goes round after, which teaches nothing: `Learn` judged its way already.
     mutating func recordAttempt(
@@ -186,6 +186,8 @@ protocol CommandHost {
     var pastRetryBudget: Bool { mutating get }
     /// The bell a quiet last attempt held back.
     mutating func ring()
+    /// Runs the work a retry adds, putting the field back and the attempt after, within what is left of the command's time.
+    mutating func retrying<T>(_ body: (inout Self) -> T) -> T
 
     /// The field as it reads after a command, for its audit: it teaches nothing, and keeps its document for the next command
     /// only where `keeping`.
@@ -307,12 +309,11 @@ extension CommandLoop {
         let (checkpoint, start) = (host.state, reading.snapshot)
         var count = 1
         var attempt = Self.attempt(logical, reading: reading, visual: visual, quiet: true, comparing: false, host: &host)
-        // The audit's class for the attempt that ran with every way put off so far off; nil until one has.
-        var lastAttempt: Audit.Verdict?
+        // Whether the last attempt ran with every way put off so far off.
+        var compared = false
         var putOff = false
         while let audit = attempt.audit {
-            // A caret repair the audit after it found on the goal shows the way reached it.
-            if putOff { lastAttempt = attempt.repair?.audit?.verdict == .met ? .met : audit.verdict }
+            if putOff { compared = true }
             let ended = host.state.field.mode
             let round = count < Verdicts.attempts
                 ? goRound(after: audit, attempt: attempt, start: start, checkpoint: checkpoint, anchor: anchor, host: &host)
@@ -324,13 +325,13 @@ extension CommandLoop {
                 retry: retry?.way
             )
             if case .stays = round { break }
-            (putOff, lastAttempt) = (true, nil)
+            (putOff, compared) = (true, false)
             guard let retry else { break }
             host.recordAttempt(completed, planned: attempt.planned, from: before, to: ended, executed: attempt.ran.executed)
             count += 1
-            attempt = Self.attempt(
-                logical, reading: retry.reading, visual: visual, quiet: count < Verdicts.attempts, comparing: true, host: &host
-            )
+            attempt = host.retrying { host in
+                Self.attempt(logical, reading: retry.reading, visual: visual, quiet: true, comparing: true, host: &host)
+            }
         }
         if attempt.ran.heldBell { host.ring() }
         reading = attempt.reading
@@ -341,7 +342,7 @@ extension CommandLoop {
         defer {
             host.record(
                 completed, logical: logical, planned: planned, from: before, reading: reading, executed: ran.executed,
-                lastAttempt: lastAttempt
+                audit: attempt.audit?.verdict, compared: compared
             )
         }
         guard ran.executed else {
@@ -423,8 +424,8 @@ extension CommandLoop {
     }
 
     /// After an attempt that changed no text, puts its way off where `Learn` judges it may and that changes the profile, then
-    /// puts uvim's state back and the caret where the command began, by a move planned without that way, so the command plans
-    /// again. A start that was a selection the user made is put back only where the attempt left it as it was.
+    /// puts uvim's state back and the caret where the command began, under the command's deadline, so the command plans again.
+    /// A start that was a selection the user made is put back only where the attempt left it as it was.
     static func goRound(
         after audit: Audit, attempt: Attempt, start: FieldSnapshot, checkpoint: VimState, anchor: Int?, host: inout Host
     ) -> Round {
@@ -434,30 +435,35 @@ extension CommandLoop {
             return .stays
         }
         let caret = start.cursor?.lowerBound ?? start.selection.flatMap { $0.isEmpty ? $0.lowerBound : nil }
-        guard got == start.selection || caret != nil, host.putOff(way, after: audit) else { return .stays }
+        let back = got == start.selection ? PhysicalPlan(steps: []) : caret.flatMap { putBack(from: got, to: $0, in: start.text) }
+        guard let back, host.putOff(way, after: audit) else { return .stays }
         host.restore(checkpoint)
-        var back: Range<Int>? = start.selection
-        if got != start.selection, let caret {
-            // The block cursor is drawn again by the next attempt's plan, from the caret.
-            if host.state.field.cursor != nil { host.commit(.setCursor(nil)) }
-            let field = host.snapshotAside()
-            var move = PhysicalPlanner.planning(
-                LogicalPlan(steps: [.moveCaret(.offset(caret))]), snapshot: field,
-                missed: host.missedRoutes(under: attempt.reading.observed.after), learned: host.learnedStops
-            ).plan
-            // A field read only around the caret plans no move to an offset; ← collapses a selection starting there all the same.
-            if move.steps == [.bell], !got.isEmpty, got.lowerBound == caret {
-                move = PhysicalPlanner.collapse(got, misread: true, profile: host.profile)
+        return host.retrying { host in
+            var at = start.selection
+            if let caret, got != start.selection {
+                // The block cursor is drawn again by the next attempt's plan, from the caret.
+                if host.state.field.cursor != nil { host.commit(.setCursor(nil)) }
+                host.runRepair(back, paragraphs: start.breaks != nil)
+                at = caret..<caret
             }
-            let presses = move.steps.reduce(0) { if case .press(_, let count) = $1 { $0 + count } else { $0 } }
-            guard move.steps != [.bell], presses <= PhysicalPlanner.undoKeys else { return .putOff }
-            host.runRepair(move, paragraphs: field.breaks != nil)
-            back = caret..<caret
+            let reading = host.snapshot(anchor: anchor)
+            // Putting the field back spends time too, so the budget is asked again before the next attempt.
+            guard reading.snapshot.selection == at, !host.pastRetryBudget else { return .putOff }
+            return .again(way, reading)
         }
-        let reading = host.snapshot(anchor: anchor)
-        // Putting the field back spends time too, so the budget is asked again before the next attempt.
-        guard reading.snapshot.selection == back, !host.pastRetryBudget else { return .putOff }
-        return .again(way, reading)
+    }
+
+    /// ← to the start of the selection an attempt left, then an arrow per character to `caret`: counts on one line, which need no
+    /// offset a web field's breaks could have moved (LIN-1533); nil where a line break lies between or it takes too many keys.
+    static func putBack(from got: Range<Int>, to caret: Int, in text: String?) -> PhysicalPlan? {
+        guard let units = text.map({ Array($0.utf16) }) else { return nil }
+        let span = min(got.lowerBound, caret)..<max(got.lowerBound, caret)
+        guard span.upperBound <= units.count, !units[span].contains(10) else { return nil }
+        let characters = String(decoding: units[span], as: UTF16.self).count
+        guard characters < PhysicalPlanner.undoKeys else { return nil }
+        var steps: [PhysicalStep] = got.isEmpty ? [] : [.press(.left, count: 1)]
+        if characters > 0 { steps.append(.press(caret > got.lowerBound ? .right : .left, count: characters)) }
+        return PhysicalPlan(steps: steps)
     }
 
     /// Moves a caret the field put off the goal's to the goal's and audits once; where it still reads elsewhere, uvim's cursor

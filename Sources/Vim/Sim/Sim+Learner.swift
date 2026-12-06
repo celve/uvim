@@ -178,11 +178,12 @@ extension Sim {
         )
     }
 
-    mutating func learn(from observed: Learning.Observation, lastAttempt: Audit.Verdict? = nil) {
+    mutating func learn(from observed: Learning.Observation, audit: Audit.Verdict? = nil, compared: Bool = false) {
         guard var learner else { return }
         let command = Learning.Command(
             observed: observed, run: attribution.evidence, missedRoute: attribution.missedRoute, departed: departure != nil,
-            snapshotCounted: true, model: learner.model, rung: learner.rung, versions: learner.versions, lastAttempt: lastAttempt
+            snapshotCounted: true, model: learner.model, rung: learner.rung, versions: learner.versions, audit: audit,
+            compared: compared
         )
         var counts = Learning.Counts(tally: learner.tally, verdicts: learner.verdicts)
         let config = learner.config

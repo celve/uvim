@@ -81,7 +81,8 @@ public enum Learning {
     /// The snapshot's offsets evidence already moved its answer, so `run` holds the command's settles alone.
     public static func learn(
         store: inout BeliefStore, strikes: inout Strikes, rung: String, editor: String? = nil, versions: Versions, model: ReadModel,
-        observed snapshot: Observation, run: [Evidence], putOff: [Verdicts.Way] = [], reach: Verdicts.Reach? = nil,
+        observed snapshot: Observation, run: [Evidence], audit: Audit.Verdict? = nil, putOff: [Verdicts.Way] = [],
+        reach: Verdicts.Reach? = nil,
         overridden: (Capability) -> Bool, provenance: Provenance, tally: Tally
     ) -> Lesson {
         var lesson = Lesson()
@@ -158,8 +159,11 @@ public enum Learning {
                 return lesson
             }
             strikes.clear(capability)
+            // A run the audit found changed no text was harmless, so a later app version tries its way again.
+            let harmless = audit == .noEffect || audit == .selectionOff ? audit : nil
             if store.commit(
-                broken: capability, at: rung, editor: editor, judgedUnder: snapshot.after, versions: versions, provenance: provenance
+                broken: capability, at: rung, editor: editor, judgedUnder: snapshot.after, failure: harmless, versions: versions,
+                provenance: provenance
             ) {
                 lesson.republish = true
                 lesson.promoted = store.promote(

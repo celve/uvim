@@ -525,9 +525,9 @@ extension Sim: CommandHost {
 
     mutating func record(
         _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning, from before: VimState.Mode,
-        reading: CommandLoop<Sim>.Reading, executed: Bool, lastAttempt: Audit.Verdict?
+        reading: CommandLoop<Sim>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool
     ) {
-        learn(from: reading.observed, lastAttempt: lastAttempt)
+        learn(from: reading.observed, audit: audit, compared: compared)
     }
 
     mutating func recordAttempt(
@@ -564,6 +564,11 @@ extension Sim: CommandHost {
 
     mutating func ring() {
         bells += 1
+    }
+
+    /// The Sim's time is its counted asks of the budget.
+    mutating func retrying<T>(_ body: (inout Sim) -> T) -> T {
+        body(&self)
     }
 
     // MARK: The cleanup after a failed command
@@ -845,6 +850,8 @@ extension Sim: StepHost {
         if quiet { heldBell = true } else { bells += 1 }
     }
 
-    /// The executor beeps here; the Sim counts the failure from the run.
-    func refused(_ expectation: Expectation, _ read: Read, soft: Bool) {}
+    /// The executor beeps here; the Sim counts the failure from the run, and holds the bell of a quiet attempt as the executor does.
+    mutating func refused(_ expectation: Expectation, _ read: Read, soft: Bool) {
+        if quiet { heldBell = true }
+    }
 }

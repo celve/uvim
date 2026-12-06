@@ -381,12 +381,12 @@ public final class Controller {
     /// A change applies at once, keeping the session (`.sameElement`), so the next command routes around it.
     private func learn(
         from evidence: Executor.RunEvidence, observed: Learning.Observation, on binding: FocusTracker.Binding,
-        lastAttempt: Audit.Verdict?, epoch: UInt64, seq: UInt64
+        audit: Audit.Verdict?, compared: Bool, epoch: UInt64, seq: UInt64
     ) {
         let command = Learning.Command(
             observed: observed, run: evidence.attribution.evidence, missedRoute: evidence.attribution.missedRoute,
             departed: evidence.departure != nil, model: binding.beliefs?.readModel, rung: binding.surface.roleRung,
-            editor: binding.surface.editor, versions: binding.versions, lastAttempt: lastAttempt
+            editor: binding.surface.editor, versions: binding.versions, audit: audit, compared: compared
         )
         Diag.evidence(epoch, seq, command.items)
         do {
@@ -441,6 +441,7 @@ extension Controller {
         /// The binding's profile less the ways `Learn` put off for this command.
         private var putOffProfile: CapabilityProfile?
         private let started = DispatchTime.now().uptimeNanoseconds
+        private let startedAt = Date()
 
         init(controller: Controller, binding: FocusTracker.Binding, seq: UInt64, destination: KeyDestination? = nil) {
             self.controller = controller
@@ -595,13 +596,18 @@ extension Controller {
         /// About 600 ms from the command's start, as keys typed meanwhile wait behind it (LIN-2104).
         var pastRetryBudget: Bool { DispatchTime.now().uptimeNanoseconds - started > 600_000_000 }
 
+        /// Under `AX.until`, so a step after the deadline is not run and a read is not answered; one already sent finishes.
+        mutating func retrying<T>(_ body: (inout Host) -> T) -> T {
+            AX.until(startedAt.addingTimeInterval(0.6)) { body(&self) }
+        }
+
         func ring() {
             NSSound.beep()
         }
 
         func record(
             _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning,
-            from before: VimState.Mode, reading: CommandLoop<Host>.Reading, executed: Bool, lastAttempt: Audit.Verdict?
+            from before: VimState.Mode, reading: CommandLoop<Host>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool
         ) {
             Diag.command(
                 epoch, seq,
@@ -619,7 +625,7 @@ extension Controller {
             )
             // After the record, as the republish a lesson causes re-enters the tracker.
             controller.learn(
-                from: evidence, observed: reading.observed, on: binding, lastAttempt: lastAttempt, epoch: epoch, seq: seq
+                from: evidence, observed: reading.observed, on: binding, audit: audit, compared: compared, epoch: epoch, seq: seq
             )
         }
 
