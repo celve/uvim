@@ -329,14 +329,16 @@ extension CommandLoop {
         guard !visual, let want = goal.selection, want.isEmpty, let read = after.selection else {
             return CaretRepair(held: .selection, audit: nil, read: nil, followed: nil)
         }
-        var held: CaretRepair.Held?
-        // Chromium counts a caret without the breaks before it (LIN-1533), so a web field whose answer is unconfirmed gives
-        // offsets uvim can act on only where no break comes before the carets the command started, planned and ended with.
+        // Chromium counts a caret without the breaks before it (LIN-1533), so a web field whose answer is unconfirmed gives an
+        // offset uvim can act on only where no break comes before it, nor before the carets the command started and planned.
+        // Every read used here holds the goal's text.
+        let unconfirmed = after.webContent && after.breaks == nil && reading.observed.source == .start
         func breaks(_ text: String?, _ offset: Int?) -> Int? { offset.flatMap { at in text.map { $0.utf16.prefix(at).count { $0 == 10 } } } }
-        let counts = [breaks(before.text, before.selection?.lowerBound), breaks(goal.text, want.lowerBound), breaks(after.text, read.lowerBound)]
-        if after.webContent, after.breaks == nil, reading.observed.source == .start, counts.contains(where: { $0 != 0 }) {
-            held = .offsets
+        let started = [breaks(before.text, before.selection?.lowerBound), breaks(goal.text, want.lowerBound)]
+        func actsOn(_ range: Range<Int>) -> Bool {
+            !unconfirmed || (started + [breaks(goal.text, range.upperBound)]).allSatisfy { $0 == 0 }
         }
+        var held: CaretRepair.Held? = actsOn(read) ? nil : .offsets
         var moved: (audit: Audit, read: AuditRead)?
         if held == nil {
             let move = LogicalPlan(steps: [.moveCaret(.offset(want.lowerBound))] + (goal.cursor == nil ? [] : [.renderCursor]))
@@ -376,12 +378,12 @@ extension CommandLoop {
                 if inserting { leaveInsert(&repair, host: &host) }
                 if let text = goal.text { host.loop.stranded = (caret, text) }
                 // Where its offsets hold, the next command collapses it as it does the block cursor, if its own read shows it.
-                guard held != .offsets else { return repair }
+                guard actsOn(caret) else { return repair }
                 host.commit(.setCursor(caret))
                 return CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: caret, leftInsert: repair.leftInsert)
             }
         }
-        guard held != .offsets else { return repair }
+        guard actsOn(caret) else { return repair }
         host.commit(inserting ? .setInsertStart(caret.lowerBound) : .setCursor(nil))
         return CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: caret)
     }

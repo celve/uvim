@@ -84,6 +84,35 @@ func testCaretRepair() {
     stranded.type("iZ")
     precondition(stranded.text == "Zello world")
 
+    // sol, round 6: a read after the ← is checked for itself, and here the ← landed past the break.
+    var landed = Sim(text: "hello\nworld", caret: 0, profile: deleteBackTyping)
+    landed.emulatesKeys = true
+    landed.selectsAfterDelete = true
+    landed.reads = omitsBreaks
+    landed.learn(with: Sim.Learner(probed: deleteBackTyping))
+    landed.type("vl")
+    landed.swallowsSelect = true
+    landed.reboundChords = [.left: .documentEnd]
+    landed.type("c")
+    precondition(landed.selection == 10..<10 && landed.state.field.insertStart == 0 && landed.repairs.last?.followed == nil)
+
+    // sol, round 6: a collapse no read confirms keeps the selection it was pressed on.
+    var unread = keyed("ab\ncd", caret: 3)
+    unread.reads = omitsBreaks
+    unread.type("i")
+    unread.selection = 3..<4
+    let unreadReading = unread.snapshot(anchor: nil)
+    unread.reads = { _, _ in 500 }
+    unread.ignoredChords = [.left, .right]
+    let unreadRepair = CommandLoop<Sim>.repairCaret(
+        goal: Goal(text: "ab\ncd", selection: 3..<3), before: FieldSnapshot(capabilities: keyProfile, text: "ab\ncd", selection: 1..<1),
+        after: unreadReading.snapshot, reading: unreadReading, host: &unread
+    )
+    precondition(unreadRepair.leftInsert && unread.loop.stranded?.selection == 2..<3)
+    unread.reads = omitsBreaks
+    unread.type("i")
+    precondition(unread.state.field.mode == .normal && unread.bells == 1)
+
     // sol, round 5: another field's selection is its own.
     var elsewhere = Sim(text: "hello world", caret: 0, profile: deleteBackTyping)
     elsewhere.emulatesKeys = true
