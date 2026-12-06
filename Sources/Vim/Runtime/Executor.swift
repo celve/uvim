@@ -369,7 +369,7 @@ extension Executor {
             Synth.key(8, .maskCommand, to: target)   // kVK_ANSI_C
         }
 
-        mutating func paste(_ content: String?, at index: Int) -> KeyDestination.Departure? {
+        mutating func paste(_ content: String?, at index: Int) -> Paste {
             if let content {
                 // No sleep before ⌘V: the app reads the pasteboard only as it handles the ⌘V, queued after the write.
                 PasteboardLoan.shared.put(content)
@@ -385,15 +385,14 @@ extension Executor {
             // The loan and the reads above take long enough for the focus to move.
             if let left = departure(fresh: false) {
                 if content != nil { PasteboardLoan.shared.restore() }
-                return left
+                return .left(left)
             }
-            // Past a retry's deadline no ⌘V goes, and the settle after it, whose reads go unanswered, fails the run.
             guard !AX.pastDeadline else {
                 if content != nil { PasteboardLoan.shared.restore() }
-                return nil
+                return .late
             }
             Synth.commandV(to: target)
-            return nil
+            return .posted
         }
 
         func selectedText() -> String? {

@@ -207,6 +207,22 @@ func testVerdicts() {
     putBackLate.type("rx")
     precondition(putBackLate.text == "say hello world" && putBackLate.retries == 0, "nor a put-back key")
 
+    // sol, round 4: a put whose retry pastes, where the deadline passes as the pasteboard is readied, fails and leaves `.` alone.
+    var yanked = Sim(text: "say hello world", caret: 4, profile: axProfile)
+    yanked.type("yiw")
+    var dotted = yanked.state
+    dotted.session.lastChange = VimState.ChangeMemory(body: "x")
+    for late in [false, true] {
+        var put = Sim(text: "say hello world", caret: 0, state: dotted, profile: axProfile)
+        put.emulatesKeys = true
+        put.swallowsReplace = true
+        put.learn(with: Sim.Learner(probed: axProfile))
+        put.retryDeadlinePassesInPaste = late
+        put.type("P")
+        precondition(put.retries == 1 && put.text == (late ? "say hello world" : "hellosay hello world"), "late \(late)")
+        precondition(put.state.session.lastChange?.body == (late ? "x" : "P"), "late \(late)")
+    }
+
     // sol, round 1: a retry whose caret Step 2's repair puts on the goal met it, so the first way is kept, not struck.
     var repaired = verdictSim(profile: noCursorProfile, fault: swallowsReplace)
     repaired.selectsAfterDelete = true

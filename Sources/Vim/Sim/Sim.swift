@@ -275,6 +275,8 @@ public struct Sim {
     public var retryBudget: Int?
     /// The command's deadline passes once a retry is under way, so its keys, typing and pastes stop.
     public var retryDeadlinePassed = false
+    /// It passes while a retry's paste readies the pasteboard, after the step began.
+    public var retryDeadlinePassesInPaste = false
     var inRetry = false
     public internal(set) var settleFailures = 0
     /// Soft settles that missed, which ring nothing and abort nothing, as the executor logs them.
@@ -800,10 +802,11 @@ extension Sim: StepHost {
         if takesKey { pasteboard = TextModel(text).substring(selection) }
     }
 
-    mutating func paste(_ content: String?, at index: Int) -> KeyDestination.Departure? {
+    mutating func paste(_ content: String?, at index: Int) -> Paste {
         landLateHistory()
+        if inRetry, retryDeadlinePassesInPaste { return .late }
         if takesKey { applyReplace(content ?? pasteboard ?? "") }
-        return nil
+        return .posted
     }
 
     mutating func selectedText() -> String? {
