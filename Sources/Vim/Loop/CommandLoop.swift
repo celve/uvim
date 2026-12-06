@@ -236,14 +236,21 @@ extension CommandLoop {
                 host.loop.stranded = nil
             } else if logical.steps.contains(where: { $0 == .setMode(.insert) || $0 == .setMode(.replace) }) {
                 let paragraphs = reading.snapshot.breaks != nil
-                host.runRepair(PhysicalPlanner.collapse(stranded.selection, misread: true, profile: host.profile), paragraphs: paragraphs)
-                guard host.becomesCaret(paragraphs: paragraphs) else {
+                // ← only on a selection a read shows now, since one placed since would move.
+                guard let now = host.selectionRead(paragraphs: paragraphs) else {
                     host.refuse(.stranded(completed))
                     return false
                 }
+                if !now.caret {
+                    host.runRepair(PhysicalPlanner.collapse(stranded.selection, misread: true, profile: host.profile), paragraphs: paragraphs)
+                    guard host.becomesCaret(paragraphs: paragraphs) else {
+                        host.refuse(.stranded(completed))
+                        return false
+                    }
+                    host.commit(.setCursor(nil))
+                    reading = host.snapshot(anchor: anchor)
+                }
                 host.loop.stranded = nil
-                host.commit(.setCursor(nil))
-                reading = host.snapshot(anchor: anchor)
             }
         }
         let snapshot = reading.snapshot

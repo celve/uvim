@@ -142,6 +142,22 @@ func testCaretRepair() {
     )
     precondition(blindRepair.audit?.verdict == .unreadable && blindRepair.leftInsert && blind.state.field.mode == .normal)
     precondition(blind.loop.stranded?.selection == 6..<7 && blind.presses == 0)
+    blind.type("i")
+    precondition(blind.state.field.mode == .normal && blind.bells == 1)
+    blind.unreadableSelection = true
+    blind.ignoredChords = []
+    blind.type("i")
+    precondition(blind.state.field.mode == .normal && blind.bells == 2 && blind.selection == 6..<7, "no read, no ←")
+    blind.unreadableSelection = false
+    // sol, round 10: a caret placed since takes no ← at the next Insert, though the command's read still answers no range.
+    blind.refocus(.sameElement, text: "hello world", caret: 6)
+    blind.ignoredChords = []
+    let pressed = blind.presses
+    blind.type("i")
+    precondition(blind.state.field.mode == .insert && blind.presses == pressed && blind.loop.stranded == nil)
+    blind.reads = nil
+    blind.type("Z")
+    precondition(blind.text == "hello Zworld", blind.text)
 
     // sol, round 9: where the move did collapse it, no ← moves the caret it placed.
     var placed = Sim(text: "hello world", caret: 6, profile: deleteBackTyping)
