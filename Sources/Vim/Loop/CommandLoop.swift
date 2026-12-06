@@ -230,18 +230,21 @@ extension CommandLoop {
         }
         var reading = host.snapshot(anchor: anchor)
         if let stranded = host.loop.stranded {
-            let shown = reading.snapshot.selection == stranded.selection && reading.snapshot.text == stranded.text
-            if shown, logical.steps.contains(where: { $0 == .setMode(.insert) || $0 == .setMode(.replace) }) {
+            // Only a read that answers shows the selection gone; one that does not still may have it.
+            if let selection = reading.snapshot.selection, let text = reading.snapshot.text,
+               selection != stranded.selection || text != stranded.text {
+                host.loop.stranded = nil
+            } else if logical.steps.contains(where: { $0 == .setMode(.insert) || $0 == .setMode(.replace) }) {
                 let paragraphs = reading.snapshot.breaks != nil
                 host.runRepair(PhysicalPlanner.collapse(stranded.selection, misread: true, profile: host.profile), paragraphs: paragraphs)
                 guard host.becomesCaret(paragraphs: paragraphs) else {
                     host.refuse(.stranded(completed))
                     return false
                 }
+                host.loop.stranded = nil
                 host.commit(.setCursor(nil))
                 reading = host.snapshot(anchor: anchor)
             }
-            host.loop.stranded = shown && reading.snapshot.selection == stranded.selection ? stranded : nil
         }
         let snapshot = reading.snapshot
         let paragraphs = snapshot.breaks != nil
@@ -362,7 +365,10 @@ extension CommandLoop {
             let collapsed = host.becomesCaret(paragraphs: paragraphs)
             let now = host.readForAudit(keeping: true).snapshot
             guard let selection = now?.selection, now?.text == goal.text else {
+                // A caret shown but not placed teaches nothing; a selection not shown gone is still the one read before.
+                guard !collapsed else { return repair }
                 if inserting { leaveInsert(&repair, host: &host) }
+                if let text = goal.text { host.loop.stranded = (caret, text) }
                 return repair
             }
             caret = selection

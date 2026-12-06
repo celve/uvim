@@ -322,6 +322,7 @@ public final class Controller {
         if !transition.preservesDrawnCursor { fieldBreaks = nil }
         if transition != .sameElement {
             loop.pendingUndo = nil
+            loop.stranded = nil
             sampling = OffsetsSampling()
             document = nil
             learnedStops = LearnedStops()

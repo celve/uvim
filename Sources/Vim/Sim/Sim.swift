@@ -395,6 +395,7 @@ public struct Sim {
         }
         if transition != .sameElement {
             foundDocument = nil
+            loop.stranded = nil
         }
         if let text {
             self.text = text

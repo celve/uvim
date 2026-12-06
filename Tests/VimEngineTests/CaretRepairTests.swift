@@ -75,9 +75,27 @@ func testCaretRepair() {
     precondition(stranded.state.field.mode == .normal && stranded.selection == 0..<1 && stranded.bells == 0)
     stranded.type("i")
     precondition(stranded.state.field.mode == .normal && stranded.bells == 1)
+    // sol, round 5: a read that answers no range does not show the selection gone.
+    stranded.reads = { _, _ in 500 }
+    stranded.type("i")
+    precondition(stranded.state.field.mode == .normal && stranded.bells == 2 && stranded.text == "ello world")
+    stranded.reads = nil
     stranded.ignoredChords = []
     stranded.type("iZ")
     precondition(stranded.text == "Zello world")
+
+    // sol, round 5: another field's selection is its own.
+    var elsewhere = Sim(text: "hello world", caret: 0, profile: deleteBackTyping)
+    elsewhere.emulatesKeys = true
+    elsewhere.selectsAfterDelete = true
+    elsewhere.type("vl")
+    elsewhere.swallowsSelect = true
+    elsewhere.ignoredChords = [.left]
+    elsewhere.type("c")
+    elsewhere.refocus(.sameDocument, text: "ello world", caret: 0)
+    elsewhere.selection = 0..<1
+    elsewhere.type("i")
+    precondition(elsewhere.state.field.mode == .insert && elsewhere.bells == 0)
 
     // The field ignores the move: uvim takes the selection as its cursor.
     var stuck = keyed("hello world", caret: 6)
