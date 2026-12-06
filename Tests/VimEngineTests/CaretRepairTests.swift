@@ -96,6 +96,20 @@ func testCaretRepair() {
     landed.type("c")
     precondition(landed.selection == 10..<10 && landed.state.field.insertStart == 0 && landed.repairs.last?.followed == nil)
 
+    // sol, round 7: a read at the first break's own offset is also the caret just past it.
+    for text in ["hello\n", "hello\n\n"] {
+        var edge = Sim(text: text, caret: 0, profile: deleteBackTyping)
+        edge.emulatesKeys = true
+        edge.selectsAfterDelete = true
+        edge.reads = omitsBreaks
+        edge.learn(with: Sim.Learner(probed: deleteBackTyping))
+        edge.type("vl")
+        edge.swallowsSelect = true
+        edge.reboundChords = [.left: .documentEnd]
+        edge.type("c")
+        precondition(edge.state.field.insertStart == 0 && edge.repairs.last?.followed == nil, text.debugDescription)
+    }
+
     // sol, round 6: a collapse no read confirms keeps the selection it was pressed on.
     var unread = keyed("ab\ncd", caret: 3)
     unread.reads = omitsBreaks

@@ -330,10 +330,10 @@ extension CommandLoop {
             return CaretRepair(held: .selection, audit: nil, read: nil, followed: nil)
         }
         // Chromium counts a caret without the breaks before it (LIN-1533), so a web field whose answer is unconfirmed gives an
-        // offset uvim can act on only where no break comes before it, nor before the carets the command started and planned.
-        // Every read used here holds the goal's text.
+        // offset uvim can act on only before its first break, where the caret just past that break cannot read the same, and
+        // only with the carets the command started and planned at there too. Every read used here holds the goal's text.
         let unconfirmed = after.webContent && after.breaks == nil && reading.observed.source == .start
-        func breaks(_ text: String?, _ offset: Int?) -> Int? { offset.flatMap { at in text.map { $0.utf16.prefix(at).count { $0 == 10 } } } }
+        func breaks(_ text: String?, _ offset: Int?) -> Int? { offset.flatMap { at in text.map { $0.utf16.prefix(at + 1).count { $0 == 10 } } } }
         let started = [breaks(before.text, before.selection?.lowerBound), breaks(goal.text, want.lowerBound)]
         func actsOn(_ range: Range<Int>) -> Bool {
             !unconfirmed || (started + [breaks(goal.text, range.upperBound)]).allSatisfy { $0 == 0 }
