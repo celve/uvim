@@ -53,11 +53,7 @@ public enum Guards {
             return (pending.map { Evidence($0, .refutes, why: why, seen: seen) }, route)
         }
         guard let selection else { return (nil, route) }
-        if let why = expectation.strike(selection) {
-            return (Evidence(Question(blame.capability), .refutes, why: why, seen: seen), route)
-        }
-        let exempt = expectation.exemption(selection).map { Evidence(Question(blame.capability), .neutral, why: $0, seen: seen) }
-        return (exempt, route)
+        return (expectation.strike(selection).map { Evidence(Question(blame.capability), .refutes, why: $0, seen: seen) }, route)
     }
 }
 
@@ -106,19 +102,9 @@ extension Expectation {
         return blame?.capability
     }
 
-    /// The rule a failed settle's read broke, which strikes its key; nil when exempt.
+    /// The rule a failed settle's read broke, which strikes its key.
     public func strike(_ observed: Range<Int>) -> Evidence.Why? {
-        guard let blame, !blame.exempt else { return nil }
-        return broken(blame, observed)
-    }
-
-    /// The exemption that leaves a failed settle's key unblamed.
-    public func exemption(_ observed: Range<Int>) -> Evidence.Why? {
-        guard let blame, strike(observed) == nil else { return nil }
-        return blame.exemptions.first { exemption in
-            exemption.all ? broken(blame, observed) != nil
-                : exemption.offTarget && landing?.matches(observed) == false || exemption.unmoved.contains(observed)
-        }.map { Evidence.Why($0.reason) }
+        blame.flatMap { broken($0, observed) }
     }
 
     /// Why a failed settle after a write missed, when its selected text is not the reason.
@@ -130,9 +116,7 @@ extension Expectation {
         return .edge
     }
 
-    public var checkedKey: Capability? {
-        blame.flatMap { $0.exempt ? nil : $0.capability }
-    }
+    public var checkedKey: Capability? { blame?.capability }
 
     private func broken(_ blame: Blame, _ observed: Range<Int>) -> Evidence.Why? {
         if blame.unmoved.contains(observed) { return .unmoved }
@@ -141,19 +125,5 @@ extension Expectation {
         if let longest, observed.count > longest { return .tooLong }
         if blame.offTarget && landing?.matches(observed) == false { return .offTarget }
         return nil
-    }
-}
-
-private extension Expectation.Blame {
-    var exempt: Bool { exemptions.contains(where: \.all) }
-}
-
-extension Evidence.Why {
-    init(_ reason: Expectation.Exemption.Reason) {
-        switch reason {
-        case .paragraphLines: self = .paragraphLines
-        case .emptyParagraph: self = .emptyParagraph
-        case .webContent: self = .webContent
-        }
     }
 }

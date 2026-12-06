@@ -218,10 +218,10 @@ func testBlamelessFailures() {
     precondition(!ignoresWrites.profile.has(.writeSelection) && ignoresWrites.text == "one two\nthree")
 
     let caretLeft = Expectation(landing: .exact(4..<7), blame: Expectation.Blame(
-        capability: .lineEndKey, unmoved: [4..<4], selects: true, exemptions: [.init(.paragraphLines, offTarget: true)]))
+        capability: .lineEndKey, unmoved: [4..<4], selects: true))
     precondition(judged(caretLeft, 7..<7) == key(.lineEndKey, .refutes, .leftCaret) && caretLeft.blamed(observed: 7..<7) == .lineEndKey)
     precondition(judged(caretLeft, 4..<4) == key(.lineEndKey, .refutes, .unmoved))
-    precondition(judged(caretLeft, 4..<6) == key(.lineEndKey, .neutral, .paragraphLines), "a selection off target")
+    precondition(judged(caretLeft, 4..<6) == nil, "a selection off target")
     precondition(Evidence.Why.leftCaret.rawValue == "left-caret")
 
     precondition(selecting(webPhysical("dd", text: "ab\ncdef", caret: 4, profile: keyProfile, breaks: chromiumBreak)) == [false, true])

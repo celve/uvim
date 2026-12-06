@@ -32,8 +32,7 @@ func moveBlame(_ atom: Capability, _ p: Int?) -> Expectation.Blame {
     Expectation.Blame(capability: atom, unmoved: p.map { [$0..<$0] } ?? [], leavesCaret: true)
 }
 func webMoveBlame(_ atom: Capability, _ p: Int?) -> Expectation.Blame {
-    Expectation.Blame(capability: atom, unmoved: [], leavesCaret: true,
-                      exemptions: p.map { [.init(.webContent, unmoved: [$0..<$0])] } ?? [])
+    Expectation.Blame(capability: atom, unmoved: [], leavesCaret: true)
 }
 
 // In Chromium text content checks leave in field offsets, and a boundary caret names its side.

@@ -252,29 +252,22 @@ func testBeliefModel() {
                     selection: 0..<4, length: 7, selectedText: "one")
     precondition(sideOnly.evidence.isEmpty)
 
-    let offLine = Expectation(landing: .exact(4..<4), blame: Expectation.Blame(
-        capability: .lineStartKey, unmoved: [], leavesCaret: true, exemptions: [.init(.paragraphLines, offTarget: true)]))
+    let offLine = Expectation(landing: .exact(4..<4), blame: Expectation.Blame(capability: .lineStartKey, unmoved: [], leavesCaret: true))
 
-    precondition(judged(offLine, 2..<2) == key(.lineStartKey, .neutral, .paragraphLines) && offLine.blamed(observed: 2..<2) == nil)
+    precondition(judged(offLine, 2..<2) == nil && offLine.blamed(observed: 2..<2) == nil)
     precondition(judged(offLine, 2..<5) == key(.lineStartKey, .refutes, .leftSelection), "a selection left behind is still blamed")
     precondition(judged(offLine, 4..<4) == nil)
-    let fromEmpty = Expectation(landing: .exact(7..<7), blame: Expectation.Blame(
-        capability: .lineEndKey, unmoved: [], exemptions: [.init(.emptyParagraph, unmoved: [5..<5])]))
-    precondition(judged(fromEmpty, 5..<5) == key(.lineEndKey, .neutral, .emptyParagraph) && judged(fromEmpty, 6..<6) == nil)
-    var webWord = Expectation(landing: .exact(0..<3), blame: Expectation.Blame(
-        capability: .wordKeys, unmoved: [0..<0], exemptions: [.init(.webContent, all: true)]))
-    webWord.longest = 3
-    precondition(webWord.blamed(observed: 0..<0) == nil && webWord.checkedKey == nil)
-    precondition(judged(webWord, 0..<5) == key(.wordKeys, .neutral, .webContent) && judged(webWord, 1..<2) == nil)
-    var neutralRun = Recorded()
-    neutralRun.record(.press(.paragraphStart, count: 1))
-    neutralRun.record(.settle(offLine), passed: false, selection: 2..<2)
-    precondition(neutralRun.evidence == [Evidence(.key(.lineStartKey), .neutral, why: .paragraphLines, seen: .settle(1))])
+    let fromEmpty = Expectation(landing: .exact(7..<7), blame: Expectation.Blame(capability: .lineEndKey, unmoved: []))
+    precondition(judged(fromEmpty, 5..<5) == nil && judged(fromEmpty, 6..<6) == nil)
+    var unblamedRun = Recorded()
+    unblamedRun.record(.press(.paragraphStart, count: 1))
+    unblamedRun.record(.settle(offLine), passed: false, selection: 2..<2)
+    precondition(unblamedRun.evidence.isEmpty)
     let chipLine = webPhysical("0", text: "ab\ncd", caret: 4, profile: keyProfile, breaks: chromiumBreak)
     precondition(chipLine.steps.contains {
-        guard case .settle(let expectation) = $0 else { return false }
-        return judged(expectation, 5..<5) == key(.lineStartKey, .neutral, .paragraphLines)
-    }, "an off-target line key in Chromium rich text is neutral")
+        guard case .settle(let expectation) = $0, expectation.blame?.capability == .lineStartKey else { return false }
+        return judged(expectation, 5..<5) == nil
+    }, "an off-target line key in Chromium rich text is not blamed")
 
     let afterX = Expectation(selection: 5..<5, length: 11)
     precondition(writeStrike(afterX, selection: nil, length: 11) == .unanswered && writeStrike(afterX, selection: 5..<5, length: nil) == .unanswered)
@@ -289,7 +282,7 @@ func testBeliefModel() {
     let aimedEnd = Expectation(landing: .exact(4..<4), blame: Expectation.Blame(capability: .lineEndKey, unmoved: [], offTarget: true))
     precondition(judged(aimedEnd, 6..<6) == key(.lineEndKey, .refutes, .offTarget) && aimedEnd.blamed(observed: 6..<6) == .lineEndKey)
     precondition(Learning.teaches(supportsValue) && Learning.teaches(textChecked.evidence[0]) && !Learning.teaches(.offsets(.neutral, .noBreaks)))
-    precondition(Learning.teaches(struck.evidence[0]) && !Learning.teaches(neutralRun.evidence[0]))
+    precondition(Learning.teaches(struck.evidence[0]))
 
     for capability in Capability.allCases {
         let question = Question(capability)
@@ -372,7 +365,8 @@ func testBeliefModel() {
     ])
     precondition(supportsTextContent.traceFields == "q=offsets supports=textContent why=plain=textContent seen=snapshot")
     precondition(textChecked.evidence[0].traceFields == "q=offsets refutes why=text-check seen=settle@1")
-    precondition(neutralRun.evidence[0].traceFields == "q=lineStartKey neutral why=paragraph-lines seen=settle@1")
+    precondition(Evidence(.key(.lineStartKey), .neutral, why: .misfit, seen: .settle(1)).traceFields
+        == "q=lineStartKey neutral why=misfit seen=settle@1")
     precondition(struck.evidence[0].traceFields == "q=writeSelection refutes why=moved seen=settle@1")
     precondition(moved.traceLines(rung: learnRung, versions: learnVersions)
         == ["offsets value→textContent why=plain=textContent rung=\(learnRung) engine=1.49.1 → republish"])
@@ -572,6 +566,6 @@ func testBeliefsEndToEnd() {
     chipKey.reboundChords = [.paragraphStart: .paragraphEnd]
     chipKey.type("0")
     precondition(chipKey.settleFailures == 1 && chipKey.blamed.isEmpty)
-    precondition(chipKey.stopped.contains { $0.question == .key(.lineStartKey) && $0.outcome == .neutral && $0.why == .paragraphLines })
+    precondition(chipKey.stopped.isEmpty)
     precondition(chipKey.learner!.lessons.last?.committed == nil && chipKey.profile.has(.lineStartKey))
 }
