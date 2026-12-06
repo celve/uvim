@@ -115,6 +115,11 @@ struct CapabilitiesItem: View {
                 if let forgetAll = menu.forgetAll {
                     Button(forgetAll) { forget(menu.learned.flatMap { $0.lesson?.beliefs ?? [] }) }
                 }
+            }
+            if let modelGaps = menu.modelGaps {
+                Text(modelGaps)
+            }
+            if menu.learnedHeader != nil || menu.modelGaps != nil {
                 Divider()
             }
             if menu.unbound {
@@ -254,6 +259,8 @@ final class AppModel: ObservableObject {
     struct CapabilityMenu: Equatable {
         var learnedHeader: String?
         var learned: [CapabilityRow] = []
+        /// How many failures since launch were uvim's model of this kind of field rather than a way of acting.
+        var modelGaps: String?
         var rows: [CapabilityRow] = []
         /// No field of the front app is bound, so nothing is detected.
         var unbound = false
@@ -497,6 +504,7 @@ final class AppModel: ObservableObject {
             menu = Self.capabilityMenu(
                 app: frontApp.name, surface: surface,
                 report: bound ? controller.capabilityReport : nil, beliefs: bound ? controller.boundBeliefs : nil,
+                modelGaps: bound ? controller.boundModelGaps : 0,
                 config: CapabilityConfig.resolveAll(
                     surface, capabilities: Capability.allCases.map(\.rawValue), overrides: applied.overrides
                 )
@@ -509,7 +517,7 @@ final class AppModel: ObservableObject {
 
     /// Every string the Capabilities submenu shows is made here, from one resolution.
     nonisolated static func capabilityMenu(
-        app: String, surface: Surface, report: CapabilityReport?, beliefs: ResolvedBeliefs?,
+        app: String, surface: Surface, report: CapabilityReport?, beliefs: ResolvedBeliefs?, modelGaps: Int = 0,
         config: [String: CapabilityConfig.Resolution]
     ) -> CapabilityMenu {
         let scopes = surface.writableScopes
@@ -554,6 +562,9 @@ final class AppModel: ObservableObject {
         }
         if !menu.learned.isEmpty {
             menu.learnedHeader = "Learned for \(kind(of: surface)) \(surface.origin.map { "on \($0)" } ?? "in \(app)")"
+        }
+        if modelGaps > 0 {
+            menu.modelGaps = "\(modelGaps) model gap\(modelGaps == 1 ? "" : "s") in \(kind(of: surface)) since uvim started"
         }
 
         // Only the scopes that could plausibly hold something worth wiping —
