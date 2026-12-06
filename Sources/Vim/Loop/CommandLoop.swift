@@ -357,7 +357,14 @@ extension CommandLoop {
         var repair = CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: nil)
         // Only a read with the goal's text says where the caret is in the offsets uvim's state holds.
         var last: FieldSnapshot? = after
-        if let moved { last = moved.audit.verdict == .caretOff ? moved.read.snapshot : nil }
+        if let moved {
+            switch moved.audit.verdict {
+            case .caretOff: last = moved.read.snapshot
+            // Unanswered after the move, a selection read before it may still be there, and only ← and a read after it tell.
+            case .unreadable where !read.isEmpty: last = after
+            default: last = nil
+            }
+        }
         guard var caret = last?.selection else { return repair }
         let paragraphs = after.breaks != nil
         let inserting = host.state.field.mode.isInserting

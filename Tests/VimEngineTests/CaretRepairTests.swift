@@ -127,6 +127,22 @@ func testCaretRepair() {
     unread.type("i")
     precondition(unread.state.field.mode == .normal && unread.bells == 1)
 
+    // Codex on #108: the move's own audit unanswered still leaves the selection the first read showed to ← and the gate.
+    var blind = Sim(text: "hello world", caret: 6, profile: deleteBackTyping)
+    blind.emulatesKeys = true
+    blind.type("i")
+    blind.selection = 6..<7
+    let blindReading = blind.snapshot(anchor: nil)
+    blind.swallowsSelect = true
+    blind.reads = { _, _ in 500 }
+    blind.ignoredChords = [.left, .right]
+    let blindRepair = CommandLoop<Sim>.repairCaret(
+        goal: Goal(text: "hello world", selection: 6..<6), before: FieldSnapshot(capabilities: deleteBackTyping, text: "hello world", selection: 6..<6),
+        after: blindReading.snapshot, reading: blindReading, host: &blind
+    )
+    precondition(blindRepair.audit?.verdict == .unreadable && blindRepair.leftInsert && blind.state.field.mode == .normal)
+    precondition(blind.loop.stranded?.selection == 6..<7)
+
     // sol, round 5: another field's selection is its own.
     var elsewhere = Sim(text: "hello world", caret: 0, profile: deleteBackTyping)
     elsewhere.emulatesKeys = true
