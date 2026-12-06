@@ -162,6 +162,10 @@ public enum Learning {
                 return lesson
             }
             lesson.strikes = strikes.strike(capability, judgedUnder: snapshot.after, app: versions.app)
+            guard audit != .textOff else {
+                lesson.skip = .uncompared
+                return lesson
+            }
             // The audit, not the guard, says whether the write changed nothing.
             let why = audit == .noEffect ? .noEffect : refuted.why
             guard lesson.strikes >= Strikes.limit(for: capability, why: why) else {

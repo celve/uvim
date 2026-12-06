@@ -285,6 +285,8 @@ public struct Sim {
     public var retryDeadlinePassed = false
     /// It passes while a retry's paste readies the pasteboard, after the step began.
     public var retryDeadlinePassesInPaste = false
+    /// It passes as a `textOff`'s ⌘Z lands.
+    public var retryDeadlinePassesInUndo = false
     var inRetry = false
     public internal(set) var settleFailures = 0
     /// Waits that missed, which ring nothing and abort nothing, as the executor logs them.

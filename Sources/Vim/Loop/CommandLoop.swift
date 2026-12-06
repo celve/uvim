@@ -455,9 +455,9 @@ extension CommandLoop {
         let result = attempt.read?.snapshot?.text
         if audit.verdict == .textOff {
             // Only text read before the command says an undo brought it back, and only a field that holds still is undone.
+            // The hold spends time, so the budget is asked again before anything is put off or undone.
             guard caret != nil || visual, let value = start.value, let shown = host.value(), host.holdsStill(shown),
-                  host.putOff(way, after: audit, result: result) else { return .stays }
-            // Outside the command's deadline, whose refused reads would hide an undo that took more and leave earlier edits undone.
+                  !host.pastRetryBudget, host.putOff(way, after: audit, result: result) else { return .stays }
             undo = undoAttempt(to: value, from: shown, start: field, host: &host)
             guard undo != .unrestored else { return .putOff }
             return host.retrying { host in
@@ -510,12 +510,15 @@ extension CommandLoop {
         return .again(way, reading)
     }
 
-    /// ⌘Z, then a wait for `value`, the text the command began with; where the undo took more or less, ⇧⌘Z and a wait for
-    /// `shown`, the attempt's text, then that attempt's one inserted run deleted by keys and the same wait (LIN-3277), each on
-    /// its own bound.
+    /// ⌘Z under the command's deadline, then a wait for `value`, the text the command began with; where the undo took more or
+    /// less, ⇧⌘Z and a wait for `shown`, the attempt's text, then that attempt's one inserted run deleted by keys and the same wait
+    /// (LIN-3277). Once ⌘Z is sent the rest runs on its own bounds, as the deadline's refused reads would hide an undo that took
+    /// more and leave the user's earlier edits undone.
     static func undoAttempt(to value: String, from shown: String, start: FieldSnapshot, host: inout Host) -> Undo {
         let paragraphs = start.breaks != nil
-        host.runRepair(PhysicalPlan(steps: [.press(.undo, count: 1)]), paragraphs: paragraphs)
+        guard host.retrying({ host in host.runRepair(PhysicalPlan(steps: [.press(.undo, count: 1)]), paragraphs: paragraphs) }) else {
+            return .unrestored
+        }
         let undone = host.awaitValue(value, from: shown)
         if undone == value { return .restored }
         // An undo that did nothing, or no answer, leaves text no step after it could account for.

@@ -63,7 +63,7 @@ func testTextOff() {
     // sol, rounds 1 and 2: an undo that took more is put right past the command's deadline, which stops only the retry after it.
     var overUndone = textOffSim(typing) { $0.typesBesideWrittenSelection = true; $0.undoesEditsTogether = true }
     overUndone.type("x")
-    overUndone.retryDeadlinePassed = true
+    overUndone.retryDeadlinePassesInUndo = true
     overUndone.type("rb")
     precondition(overUndone.text == "say helo world\nnext line" && overUndone.undos == [.redone], "the earlier x is not left undone")
     precondition(overUndone.audits.last?.verdict == .noEffect && overUndone.bells == 1, "the retry past the deadline types nothing")
@@ -82,6 +82,28 @@ func testTextOff() {
     spent.type("rx")
     precondition(spent.undos.isEmpty && spent.presses == 0 && spent.bells == 1 && !spent.profile.denies(.typeOver))
     precondition(spent.learner!.store == BeliefStore())
+
+    // sol, round 3: the budget asked again after the hold, and the deadline before ⌘Z, send no ⌘Z.
+    var spentInHold = textOffSim(typing) { $0.typesBesideWrittenSelection = true }
+    spentInHold.retryBudget = 1
+    spentInHold.type("rx")
+    precondition(spentInHold.undos.isEmpty && spentInHold.presses == 0 && spentInHold.bells == 1)
+    var pastDeadline = textOffSim(typing) { $0.typesBesideWrittenSelection = true }
+    pastDeadline.retryDeadlinePassed = true
+    pastDeadline.type("rx")
+    precondition(pastDeadline.undos == [.unrestored] && pastDeadline.presses == 0 && pastDeadline.text == "say hexllo world\nnext line")
+
+    // sol, round 3: a guard that refuted the same way after three `textOff`s in one field keeps nothing either, so a field seeded
+    // with that store fails as the third command did.
+    var repeated = textOffSim(axProfile) { $0.insertsBesideSelection = true; $0.retryBudget = 0 }
+    for _ in 1...Strikes.limit {
+        repeated.refocus(.sameElement, text: "say hello world\nnext line", caret: 6)
+        repeated.type("rx")
+        precondition(repeated.text == "say hexllo world\nnext line" && repeated.learner!.lessons.last!.skip == .uncompared)
+    }
+    var seeded = textOffSim(axProfile, store: repeated.learner!.store) { $0.insertsBesideSelection = true; $0.retryBudget = 0 }
+    seeded.type("rx")
+    precondition(repeated.learner!.store == BeliefStore() && seeded.text == repeated.text && seeded.bells == 1)
 
     // sol, round 2: the runtime's wait for the undo keeps the last text it read past an unanswered read, and reads one again.
     func scripted(_ reads: [String?], limit: Int = 25) -> (String?, Int) {
@@ -123,8 +145,8 @@ func testTextOff() {
     ]
     let undos: [(String, (inout Sim) -> Void)] = [
         ("restores", { _ in }), ("together", { $0.undoesEditsTogether = true }), ("ignored", { $0.ignoredChords = [.undo] }),
-        ("late", { $0.undoesAfterWait = true }), ("spent", { $0.retryBudget = 0 }), ("spentAfterUndo", { $0.retryBudget = 1 }),
-        ("web", { $0.webContent = true }),
+        ("late", { $0.undoesAfterWait = true }), ("spent", { $0.retryBudget = 0 }), ("spentInHold", { $0.retryBudget = 1 }),
+        ("spentAfterUndo", { $0.retryBudget = 2 }), ("web", { $0.webContent = true }),
     ]
     for (field, profile, fault) in fields {
         for (undo, undoing) in undos {
@@ -143,7 +165,7 @@ func testTextOff() {
                 precondition(ending(full) == ending(empty) && full.bells == empty.bells && (!met || full.retries == 0), label)
                 if undo == "restores" || undo == "together" {
                     precondition(!empty.undos.contains(.unrestored) && (met || withdrawn), label)
-                } else if undo == "spent" {
+                } else if undo == "spent" || undo == "spentInHold" {
                     precondition(empty.undos.isEmpty, label)
                 } else if undo == "spentAfterUndo" || undo == "web" {
                     precondition(!empty.undos.contains(.unrestored), label)

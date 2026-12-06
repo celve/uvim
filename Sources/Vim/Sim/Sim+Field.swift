@@ -81,7 +81,10 @@ extension Sim {
     /// One key as `KeyModel` has Cocoa's bindings do it, which is how LIN-1533 measured Chromium's arrows; false for
     /// a key the model does not know.
     mutating func press(_ chord: Chord) -> Bool {
-        if chord == .undo { return undo() }
+        if chord == .undo {
+            if inRetry, retryDeadlinePassesInUndo { retryDeadlinePassed = true }
+            return undo()
+        }
         if chord == .redo { return redo() }
         if atChipStart, [Key.arrowLeft, .arrowRight].contains(chord.key), !chord.modifiers.contains(.option) {
             atChipStart = false
