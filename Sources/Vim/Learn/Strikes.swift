@@ -2,10 +2,9 @@
 public struct Strikes: Equatable, Sendable {
     public static let limit = 3
 
-    /// The opt-in app keys (`nativeMotions`) keep the one-miss rule, and so do typing over a written selection and a text write
-    /// the audit found changed nothing.
+    /// The opt-in app keys (`nativeMotions`) keep the one-miss rule, and so does a text write the audit found changed nothing.
     public static func limit(for capability: Capability, why: Evidence.Why) -> Int {
-        if capability == .wordKeys || capability == .paragraphKeys || capability == .typeOver { return 1 }
+        if capability == .wordKeys || capability == .paragraphKeys { return 1 }
         return capability == .insertText && why == .noEffect ? 1 : limit
     }
 
