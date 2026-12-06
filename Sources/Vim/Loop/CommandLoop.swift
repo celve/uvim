@@ -210,7 +210,8 @@ extension CommandLoop {
         // Undo and redo post ⌘Z and ⇧⌘Z, which `mutatesText` leaves out for `.`.
         let history = logical.steps.contains { if case .history = $0 { return true } else { return false } }
         if planned.rejection == nil, physical.mutatesText || history || !ran.executed {
-            let read = planned.goal?.text == nil ? nil : host.readForAudit()
+            // A goal planned on a model that failed to build compares with no read, so none is paid for.
+            let read = planned.goal?.text == nil || snapshot.incomplete ? nil : host.readForAudit()
             let audit = Audit.classify(before: snapshot, goal: planned.goal, after: read?.snapshot)
             host.audited(audit, goal: planned.goal, read: read, executed: ran.executed)
         }

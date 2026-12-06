@@ -31,6 +31,9 @@ extension PhysicalPlanner {
         /// The first predicted edit's range, in the snapshot's model offsets, which no edit before it has moved.
         var firstEdit: Range<Int>?
 
+        /// The block cursor the plan draws, last of all.
+        var drawnCursor: Range<Int>?
+
         /// Posted events not yet settled, which an AX write would overtake at the window server.
         var keysQueued = false
 

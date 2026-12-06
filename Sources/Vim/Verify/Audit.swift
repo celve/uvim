@@ -45,9 +45,10 @@ public struct Audit: Equatable, Sendable {
     public static func classify(before: FieldSnapshot, goal: Goal?, after: FieldSnapshot?) -> Audit {
         guard let goal, let predicted = goal.text, let start = before.text else { return Audit(.unreadable, unread: .goal) }
         let want = goal.selection
+        guard !before.incomplete else { return Audit(.unreadable, want: want, unread: .model) }
         guard let after, let now = after.text else { return Audit(.unreadable, want: want, unread: .read) }
         let caret = after.selection
-        guard !before.incomplete, !after.incomplete else { return Audit(.unreadable, want: want, got: caret, unread: .model) }
+        guard !after.incomplete else { return Audit(.unreadable, want: want, got: caret, unread: .model) }
         func audit(_ verdict: Verdict) -> Audit { Audit(verdict, want: want, got: caret) }
         let unread = Audit(.unreadable, want: want, unread: .read)
         let started = [before.selection, before.cursor.map { $0.lowerBound..<$0.lowerBound }].compactMap { $0 }
@@ -61,7 +62,7 @@ public struct Audit: Equatable, Sendable {
         }
         guard let want else { return audit(.met) }
         guard let caret else { return unread }
-        if caret == want { return audit(.met) }
+        if caret == want || caret == goal.cursor { return audit(.met) }
         return audit(predicted == start && started.contains(caret) ? .noEffect : .caretOff)
     }
 

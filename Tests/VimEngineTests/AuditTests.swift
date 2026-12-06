@@ -20,7 +20,8 @@ let deleteBackTyping = removing([.insertText], from: noCursorProfile)
 func testAudit() {
     precondition(goal("x", text: "hello world", caret: 6, profile: noCursorProfile)
         == Goal(text: "hello orld", selection: 6..<6, acted: 6..<7))
-    precondition(goal("x", text: "hello world", caret: 6, profile: axProfile)?.selection == 6..<7, "the redrawn block cursor")
+    precondition(goal("x", text: "hello world", caret: 6, profile: axProfile) == Goal(text: "hello orld", selection: 6..<6, cursor: 6..<7, acted: 6..<7),
+                 "the caret is the redrawn block cursor's gap")
     precondition(goal("dd", text: "a\nb\nc", caret: 2, profile: noCursorProfile)?.text == "a\nc")
     precondition(goal("u", text: "hello", caret: 0, profile: axProfile)?.text == nil)
     precondition(goal("x", text: nil, caret: nil, profile: blindProfile) == Goal(text: nil, selection: nil))
@@ -43,8 +44,13 @@ func testAudit() {
     precondition(verdict(Goal(text: "hello orld", selection: nil), after: field("hello orld", 3..<5)) == .met)
     precondition(verdict(Goal(text: "hello orld", selection: nil), after: field("hello orld", nil)) == .met)
 
+    let behind = Goal(text: "hello orld", selection: 6..<6, cursor: 6..<7, acted: 6..<7)
+    precondition(verdict(behind, after: field("hello orld", 6..<7)) == .met)
+    precondition(verdict(behind, after: field("hello orld", 6..<6)) == .met, "Chrome shows the cursor's write some milliseconds late")
+    precondition(verdict(behind, after: field("hello orld", 5..<6)) == .caretOff)
+
     let block = field("hello world", 4..<5, cursor: 4..<5)
-    let fromBlock = Goal(text: "hell world", selection: 4..<5, acted: 4..<5)
+    let fromBlock = Goal(text: "hell world", selection: 4..<4, cursor: 4..<5, acted: 4..<5)
     precondition(verdict(fromBlock, after: field("hello world", 4..<4), before: block) == .noEffect, "the block cursor's gap")
     precondition(verdict(fromBlock, after: field("hell world", 4..<5), before: block) == .met)
 
@@ -73,6 +79,8 @@ func testAudit() {
         == Audit(.unreadable, want: 66..<66, got: dia1Unfolded.selection, unread: .model))
     precondition(Audit.classify(before: dia1Unfolded, goal: Goal(text: dia1Unfolded.text, selection: nil), after: dia1Full.snapshot)
         .unread == .model, "nor a goal planned on the markers' lines")
+    precondition(Audit.classify(before: dia1Unfolded, goal: Goal(text: dia1Unfolded.text, selection: nil), after: nil).unread == .model,
+                 "which the loop reads nothing for")
     precondition(verdict(unchanged, after: dia1Build(caret: 67, memo: dia1Full.memo).snapshot, before: dia1Full.snapshot) == .met,
                  "a caret inside or after the marker `2.` is one place")
     precondition(verdict(unchanged, after: dia1Build(caret: 66, memo: dia1Full.memo).snapshot, before: dia1Full.snapshot) == .caretOff,
@@ -111,7 +119,7 @@ func testAudit() {
     var redrawn = Sim(text: "hello world", caret: 6, profile: removing([.insertText], from: axProfile))
     redrawn.selectsAfterDelete = true
     redrawn.type("x")
-    precondition(redrawn.audits.last == Audit(.met, want: 6..<7, got: 6..<7), "the block cursor's redraw covers the selected character")
+    precondition(redrawn.audits.last == Audit(.met, want: 6..<6, got: 6..<7), "the block cursor's redraw covers the selected character")
 
     var selects = Sim(text: "hello world", caret: 6, profile: deleteBackTyping)
     selects.selectsAfterDelete = true

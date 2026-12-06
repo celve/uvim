@@ -413,6 +413,7 @@ private extension PhysicalPlanner {
             return [.commit(.setCursor(nil))]   // end of line/text: nothing to cover
         }
         context.selection = gap..<end
+        context.drawnCursor = gap..<end
         return write(gap..<end, from: gap, context: context) + [.commit(.setCursor(gap..<end))]
     }
 }
