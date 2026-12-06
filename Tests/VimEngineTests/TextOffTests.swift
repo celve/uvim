@@ -29,14 +29,14 @@ func testTextOff() {
     precondition(beside.learner!.lessons.last!.kept == [.insertText] && !beside.profile.has(.insertText))
 
     // An undo that does nothing, or shows only after the wait, leaves text uvim cannot account for: no retry, one beep, and the
-    // field as it is, the caret uvim's state follows; the way's failure stays in the session, as nothing compared it.
+    // field as it is, the caret uvim's state follows; the way's failure stays in the session, as no other way met the goal.
     for (name, fault) in [("ignored", { (sim: inout Sim) in sim.ignoredChords = [.undo] }), ("late", { $0.undoesAfterWait = true })] {
         var unrestored = textOffSim(typing) { $0.typesBesideWrittenSelection = true; fault(&$0) }
         unrestored.type("rx")
         precondition(unrestored.undos == [.unrestored] && unrestored.retries == 0 && unrestored.bells == 1, name)
         precondition(unrestored.text == "say hexllo world\nnext line" && unrestored.selection == 7..<7, name)
         let settled = unrestored.learner!.lessons.last!.settled
-        precondition(settled.map(\.reach) == [.session] && settled[0].skip == .unrestored, name)
+        precondition(settled.map(\.reach) == [.session] && settled[0].skip == .uncompared, name)
         precondition(unrestored.learner!.store == BeliefStore() && !unrestored.profile.denies(.typeOver), name)
         precondition(unrestored.state.session.register("\"") == nil && unrestored.state.session.lastChange == nil, name)
     }
@@ -60,10 +60,10 @@ func testTextOff() {
     precondition(agreed.learner!.lessons.last!.settled.map(\.reach) == [.withdrawn] && agreed.learner!.tally.misfit == 1)
     precondition(agreed.learner!.store == BeliefStore() && agreed.text == "say hexllo world\nnext line")
 
-    // sol, round 1: an undo that took more is put right past the command's deadline, which stops only the retry after it.
+    // sol, rounds 1 and 2: an undo that took more is put right past the command's deadline, which stops only the retry after it.
     var overUndone = textOffSim(typing) { $0.typesBesideWrittenSelection = true; $0.undoesEditsTogether = true }
     overUndone.type("x")
-    overUndone.retryDeadlinePassesInUndo = true
+    overUndone.retryDeadlinePassed = true
     overUndone.type("rb")
     precondition(overUndone.text == "say helo world\nnext line" && overUndone.undos == [.redone], "the earlier x is not left undone")
     precondition(overUndone.audits.last?.verdict == .noEffect && overUndone.bells == 1, "the retry past the deadline types nothing")
@@ -76,17 +76,40 @@ func testTextOff() {
     table = Verdicts().putting(.insertText, offAfter: first, result: "say hexllo")!
     precondition(table.close(after: .textOff, result: "say hexllo").reach == .withdrawn)
 
-    // The budget is asked before the undo: none spent, the text is taken as it is and the way struck.
+    // The budget is asked before the undo: none spent, the text is taken as it is, and nothing kept (sol, round 2).
     var spent = textOffSim(typing) { $0.typesBesideWrittenSelection = true }
     spent.retryBudget = 0
     spent.type("rx")
-    precondition(spent.undos.isEmpty && spent.presses == 0 && spent.bells == 1 && spent.profile.denies(.typeOver))
+    precondition(spent.undos.isEmpty && spent.presses == 0 && spent.bells == 1 && !spent.profile.denies(.typeOver))
+    precondition(spent.learner!.store == BeliefStore())
+
+    // sol, round 2: the runtime's wait for the undo keeps the last text it read past an unanswered read, and reads one again.
+    func scripted(_ reads: [String?], limit: Int = 25) -> (String?, Int) {
+        var (index, ticks) = (0, 0)
+        let shown = ValueWait.value("abc", from: "abXc", limit: Double(limit), read: {
+            defer { index += 1 }
+            return index < reads.count ? reads[index] : nil
+        }, sleep: { ticks += 1 }, elapsed: { Double(ticks) })
+        return (shown, index)
+    }
+    precondition(scripted(["abXc", nil, "abc"]) == ("abc", 3), "an unanswered read is read again")
+    precondition(scripted(["ab", nil, nil], limit: 2) == ("ab", 3), "past its bound the last answered text stands")
+    precondition(scripted(["ab", "ab"]) == ("ab", 2), "other text read twice is where the field settled")
+    precondition(scripted(["abXc", "abXc", "abc"]) == ("abc", 3), "the attempt's text read twice is no answer yet")
+    precondition(scripted([nil, nil], limit: 1) == (nil, 2))
 
     // sol, round 1: a Visual selection typed over is undone, and the selection the undo did not give back is written again.
     var visual = textOffSim(typing) { $0.typesBesideWrittenSelection = true }
     visual.type("viwU")
     precondition(visual.text == "say HELLO world\nnext line" && visual.undos == [.restored] && visual.retries == 1 && visual.bells == 0)
     precondition(visual.state.field.mode == .normal && visual.profile.denies(.typeOver))
+    // sol, round 2: an unconfirmed web field's Visual selection past a break is not written again: restored, a beep, nothing kept.
+    var pastBreak = Sim(text: "one\nsay hello world", caret: 10, profile: typing)
+    (pastBreak.emulatesKeys, pastBreak.typesBesideWrittenSelection, pastBreak.webContent) = (true, true, true)
+    pastBreak.learn(with: Sim.Learner(versions: Versions(app: "1"), probed: typing))
+    pastBreak.type("viwU")
+    precondition(pastBreak.text == "one\nsay hello world" && pastBreak.undos == [.restored] && pastBreak.retries == 0)
+    precondition(pastBreak.bells == 1 && pastBreak.learner!.store == BeliefStore())
 
     // The fault matrix: from an empty store a command ends as Vim's does, retrying at most once and ringing nothing; or, where the
     // undo did not restore the text, rings; or two ways left the same text, which is withdrawn. From the store it filled it ends
@@ -100,7 +123,8 @@ func testTextOff() {
     ]
     let undos: [(String, (inout Sim) -> Void)] = [
         ("restores", { _ in }), ("together", { $0.undoesEditsTogether = true }), ("ignored", { $0.ignoredChords = [.undo] }),
-        ("late", { $0.undoesAfterWait = true }),
+        ("late", { $0.undoesAfterWait = true }), ("spent", { $0.retryBudget = 0 }), ("spentAfterUndo", { $0.retryBudget = 1 }),
+        ("web", { $0.webContent = true }),
     ]
     for (field, profile, fault) in fields {
         for (undo, undoing) in undos {
@@ -119,6 +143,10 @@ func testTextOff() {
                 precondition(ending(full) == ending(empty) && full.bells == empty.bells && (!met || full.retries == 0), label)
                 if undo == "restores" || undo == "together" {
                     precondition(!empty.undos.contains(.unrestored) && (met || withdrawn), label)
+                } else if undo == "spent" {
+                    precondition(empty.undos.isEmpty, label)
+                } else if undo == "spentAfterUndo" || undo == "web" {
+                    precondition(!empty.undos.contains(.unrestored), label)
                 } else {
                     precondition(empty.undos.allSatisfy { $0 == .unrestored } && (empty.undos.isEmpty || rang), label)
                 }

@@ -184,13 +184,12 @@ protocol CommandHost {
     /// Runs a command's plan, holding back its bell where `quiet`.
     mutating func execute(_ plan: PhysicalPlan, paragraphs: Bool, generated: Bool, quiet: Bool) -> CommandLoop<Self>.Ran
     /// Records the command and learns from its last attempt's run and audit, once the loop is done with it; `compared` where that
-    /// attempt ran with every way the command put off off and `result` the text it left, `passed` the ways of an attempt that met
-    /// its goal, `blamed` the audit's charge on the way a failed attempt the loop did not go round from failed by, where no guard
-    /// refuted it, and `unrestored` where an undo did not bring the text back.
+    /// attempt ran with every way the command put off off and `result` the text it left, and `passed` the ways of an attempt that
+    /// met its goal.
     mutating func record(
         _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning, from before: VimState.Mode,
         reading: CommandLoop<Self>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool, result: String?,
-        passed: Set<Capability>, blamed: Evidence?, unrestored: Bool
+        passed: Set<Capability>
     )
     /// Records an attempt the loop goes round after, which teaches nothing: `Learn` judged its way already.
     mutating func recordAttempt(
@@ -370,18 +369,12 @@ extension CommandLoop {
         let (planned, ran) = (attempt.planned, attempt.ran)
         let physical = planned.plan
         let outcome = attempt.outcome
-        let written = visual && host.profile.has(.writeSelection)
-        let blamed = ran.refuted != nil ? nil : attempt.audit.flatMap { audit in
-            Verdicts.blame(audit, plan: physical, refuted: nil, abortedAt: ran.abortedAt, written: written)
-                .map { Evidence(Question($0), .refutes, why: Evidence.Why(audit.verdict), seen: .snapshot) }
-        }
         // After the cleanup and the bookkeeping, on both paths, so the republish a lesson causes happens as `run` unwinds.
         defer {
             host.record(
                 completed, logical: logical, planned: planned, from: before, reading: reading, executed: ran.executed,
                 audit: outcome, compared: compared, result: attempt.read?.snapshot?.text,
-                passed: outcome == .met || attempt.audit == nil && ran.executed ? physical.ways : [], blamed: blamed,
-                unrestored: undo == .unrestored
+                passed: outcome == .met || attempt.audit == nil && ran.executed ? physical.ways : []
             )
         }
         // Two ways that left the same text are the field's own behaviour, kept without a beep.
@@ -464,16 +457,21 @@ extension CommandLoop {
             // Only text read before the command says an undo brought it back, and only a field that holds still is undone.
             guard caret != nil || visual, let value = start.value, let shown = host.value(), host.holdsStill(shown),
                   host.putOff(way, after: audit, result: result) else { return .stays }
+            // Outside the command's deadline, whose refused reads would hide an undo that took more and leave earlier edits undone.
             undo = undoAttempt(to: value, from: shown, start: field, host: &host)
             guard undo != .unrestored else { return .putOff }
             return host.retrying { host in
                 host.restore(checkpoint)
                 let now = host.snapshotAside()
                 guard let selection = now.selection else { return .putOff }
-                // A Visual selection the undo did not give back is written again, where its offsets are confirmed.
+                // A Visual selection the undo did not give back is written again, as Step 2 acts on offsets: before any break,
+                // where a web field's offsets are unconfirmed.
+                let actsOn = field.selection.map { range in
+                    !unconfirmed || field.text.map { !$0.utf16.prefix(range.upperBound + 1).contains(10) } == true
+                }
                 let along = selection == field.selection ? PhysicalPlan(steps: [])
                     : caret.map { putBack(from: selection, to: $0, in: field.text) }
-                        ?? (unconfirmed ? nil : field.selection.flatMap { PhysicalPlanner.reselect($0, in: now) })
+                        ?? (actsOn == true ? field.selection.flatMap { PhysicalPlanner.reselect($0, in: now) } : nil)
                 guard along != nil || caret != nil && !unconfirmed else { return .putOff }
                 return placeBack(
                     from: selection, along: along, caret: caret, way: way, start: field, attempt: attempt, anchor: anchor,
@@ -512,15 +510,13 @@ extension CommandLoop {
         return .again(way, reading)
     }
 
-    /// ⌘Z within the command's deadline, then a wait for `value`, the text the command began with; where the undo took more or
-    /// less, ⇧⌘Z and a wait for `shown`, the attempt's text, then that attempt's one inserted run deleted by keys and the same wait
-    /// (LIN-3277), on their own bounds, since a deadline that stopped them would leave the user's earlier edits undone.
+    /// ⌘Z, then a wait for `value`, the text the command began with; where the undo took more or less, ⇧⌘Z and a wait for
+    /// `shown`, the attempt's text, then that attempt's one inserted run deleted by keys and the same wait (LIN-3277), each on
+    /// its own bound.
     static func undoAttempt(to value: String, from shown: String, start: FieldSnapshot, host: inout Host) -> Undo {
         let paragraphs = start.breaks != nil
-        let undone = host.retrying { host in
-            host.runRepair(PhysicalPlan(steps: [.press(.undo, count: 1)]), paragraphs: paragraphs)
-            return host.awaitValue(value, from: shown)
-        }
+        host.runRepair(PhysicalPlan(steps: [.press(.undo, count: 1)]), paragraphs: paragraphs)
+        let undone = host.awaitValue(value, from: shown)
         if undone == value { return .restored }
         // An undo that did nothing, or no answer, leaves text no step after it could account for.
         guard let undone, undone != shown else { return .unrestored }

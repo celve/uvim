@@ -23,8 +23,6 @@ public extension Learning {
         public var compared = false
         /// The text that attempt left, which tells two `textOff` results apart.
         public var result: String?
-        /// The undo of an attempt that put a way off did not bring the text back, so nothing compared that way with another.
-        public var unrestored = false
 
         public var items: [Evidence] { (observed.evidence.map { [$0] } ?? []) + run }
         public var teaching: [Evidence] { items.filter(Learning.teaches) }
@@ -91,7 +89,7 @@ public extension Learning {
             lesson = learn(
                 store: &store, strikes: &after, rung: rung, editor: command.editor, versions: command.versions, model: model,
                 observed: observed, run: command.run, passed: command.passed, audit: command.audit, putOff: putOff, reach: reach,
-                unrestored: command.unrestored, overridden: overridden,
+                overridden: overridden,
                 provenance: provenance, tally: before.tally
             )
         }

@@ -37,7 +37,7 @@ public struct Sim {
     public var writesDeadenKeys = false
     /// Slack's composer at times (LIN-3277): typing over a selection an AX write made goes in at its start and leaves it.
     public var typesBesideWrittenSelection = false
-    /// The same for an AX text write over a selection: its text goes in at the selection's start and leaves it.
+    /// The same for an AX text write of some text over a selection: it goes in at the selection's start and leaves it.
     public var insertsBesideSelection = false
     private var selectionWritten = false
     private var keysDead = false
@@ -285,8 +285,6 @@ public struct Sim {
     public var retryDeadlinePassed = false
     /// It passes while a retry's paste readies the pasteboard, after the step began.
     public var retryDeadlinePassesInPaste = false
-    /// It passes as a `textOff`'s ⌘Z lands.
-    public var retryDeadlinePassesInUndo = false
     var inRetry = false
     public internal(set) var settleFailures = 0
     /// Waits that missed, which ring nothing and abort nothing, as the executor logs them.
@@ -542,10 +540,9 @@ extension Sim: CommandHost {
     mutating func record(
         _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning, from before: VimState.Mode,
         reading: CommandLoop<Sim>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool, result: String?,
-        passed: Set<Capability>, blamed: Evidence?, unrestored: Bool
+        passed: Set<Capability>
     ) {
-        if let blamed { stopped.append(blamed) }
-        learn(from: reading.observed, audit: audit, compared: compared, result: result, passed: passed, unrestored: unrestored)
+        learn(from: reading.observed, audit: audit, compared: compared, result: result, passed: passed)
     }
 
     mutating func recordAttempt(
@@ -760,7 +757,7 @@ extension Sim: StepHost {
     mutating func replaceSelection(_ replacement: String) -> Int32? {
         landLateHistory()
         guard !swallowsReplace else { return nil }
-        guard insertsBesideSelection, !selection.isEmpty else {
+        guard insertsBesideSelection, !selection.isEmpty, !replacement.isEmpty else {
             applyReplace(replacement)
             return nil
         }
