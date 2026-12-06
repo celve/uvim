@@ -4,7 +4,7 @@ private func field(_ text: String?, _ selection: Range<Int>?, cursor: Range<Int>
     FieldSnapshot(capabilities: noCursorProfile, text: text, selection: selection, cursor: cursor)
 }
 
-private func verdict(_ goal: Goal?, after: FieldSnapshot?, before: FieldSnapshot = field("hello world", 6..<6)) -> Audit.Verdict {
+func verdict(_ goal: Goal?, after: FieldSnapshot?, before: FieldSnapshot = field("hello world", 6..<6)) -> Audit.Verdict {
     Audit.classify(before: before, goal: goal, after: after).verdict
 }
 
@@ -154,4 +154,44 @@ func testAudit() {
     spent.unansweredSelectionsAside = 1
     spent.type("x")
     precondition(spent.unansweredSelectionsAside == 1)
+}
+
+// One Quill list item, `•` generated: the walk confirms its marker only from the marker text.
+private func bullet(_ value: String, caret: Int, markerText: String?) -> FieldSnapshot {
+    let end = value.utf16.count
+    let tree = fakeTree("0/L/0/\(end) 0.0/G/0/\(end) 0.0.0/G/0/1 0.0.0.0/Tg/0/1 0.0.1/T/1/\(end)", linear: false)
+    let sides: [ParagraphBreaks.End: ParagraphBreaks.Side?] = [.lower: .start(skipping: 0), .upper: .start(skipping: 0)]
+    guard case .done(let aligned) = MarkerReads.aligning(value: value, range: caret..<caret, text: markerText, sides: sides) else {
+        preconditionFailure()
+    }
+    var reads = FieldSnapshot.Reads(
+        field: FieldReads(text: value, plain: caret..<caret, markers: aligned.reads), length: end, webContent: true, blocks: 1,
+        marked: caret..<caret, markerText: aligned.text, sides: sides
+    )
+    var memo: FieldDocument.Memo?
+    return FieldSnapshot.Step.run(taking: { need in
+        switch need {
+        case .side(let end): reads.sides.updateValue(.start(skipping: 0), forKey: end)
+        case .emptyParagraph: reads.inEmptyParagraph = false
+        case .document(let request, _): memo = documentWalk(request, tree, roots: nil)
+        }
+    }) {
+        FieldSnapshot.build(reads, capabilities: keyProfile, answer: .textContent, anchor: nil, cursor: nil, memo: memo)
+    }.snapshot
+}
+
+func testAuditOneLineMarkers() {
+    let cat = bullet("\u{2022}cat", caret: 1, markerText: "\u{2022}cat")
+    precondition(cat.text == "cat" && cat.selection == 0..<0 && !cat.incomplete, "\(String(describing: cat.text))")
+    let x = Goal(text: "at", selection: 0..<0, acted: 0..<1)
+    precondition(verdict(x, after: bullet("\u{2022}at", caret: 1, markerText: "\u{2022}at"), before: cat) == .met)
+    let unread = bullet("\u{2022}at", caret: 1, markerText: nil)
+    precondition(unread.text == "\u{2022}at" && unread.incomplete, "the marker stays as text")
+    precondition(Audit.classify(before: cat, goal: x, after: unread).unread == .model, "sol, round 2: not text-off")
+    let unaligned = bullet("\u{2022}at", caret: 1, markerText: "\u{2022}at\n\n")
+    precondition(unaligned.incomplete && Audit.classify(before: cat, goal: x, after: unaligned).unread == .model)
+    precondition(!bullet("cat", caret: 0, markerText: nil).incomplete, "a line with no marker's shape needs no marker text")
+
+    let valueRead = FieldSnapshot(capabilities: keyProfile, text: "\u{2022}at", selection: 1..<1)
+    precondition(Audit.classify(before: cat, goal: x, after: valueRead).unread == .model, "a read under another offsets answer")
 }

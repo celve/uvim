@@ -174,8 +174,9 @@ public extension FieldSnapshot {
         var selection = interpreted.selection
         var breaks = interpreted.breaks
         var emptyParagraph = interpreted.emptyParagraph
-        // Markers that would not align leave `AXValue`'s own lines and no selection.
-        var incomplete = answer == .textContent && capabilities.has(.readCaret) && text != nil && field.markers?.breaks == nil
+        // Markers that would not align, or marker text a marker-shaped line needs and lacks, leave `AXValue`'s own lines.
+        var incomplete = answer == .textContent && capabilities.has(.readCaret) && text != nil
+            && (field.markers?.breaks == nil || reads.markerText == nil && MarkerReads.takesText(field.text))
         var gap = 0
         var holdsEmptyParagraphs = false
         var memo: FieldDocument.Memo?

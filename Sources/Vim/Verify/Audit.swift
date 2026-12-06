@@ -48,7 +48,10 @@ public struct Audit: Equatable, Sendable {
         guard !before.incomplete else { return Audit(.unreadable, want: want, unread: .model) }
         guard let after, let now = after.text else { return Audit(.unreadable, want: want, unread: .read) }
         let caret = after.selection
-        guard !after.incomplete else { return Audit(.unreadable, want: want, got: caret, unread: .model) }
+        // Only a `textContent` read has breaks, so differing ones were read under different offsets answers.
+        guard !after.incomplete, (after.breaks == nil) == (before.breaks == nil) else {
+            return Audit(.unreadable, want: want, got: caret, unread: .model)
+        }
         func audit(_ verdict: Verdict) -> Audit { Audit(verdict, want: want, got: caret) }
         let unread = Audit(.unreadable, want: want, unread: .read)
         let started = [before.selection, before.cursor.map { $0.lowerBound..<$0.lowerBound }].compactMap { $0 }
