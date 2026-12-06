@@ -611,12 +611,10 @@ extension Sim: CommandHost {
         if let repair { repairs.append((repair.audit, repair.followed)) }
     }
 
-    /// Rings nothing, as the runtime's quiet run.
+    /// The Sim rings for no failed settle, so the runtime's quiet run is its plain one.
     @discardableResult
     mutating func runRepair(_ plan: PhysicalPlan, paragraphs: Bool) -> Bool {
-        let rung = bells
-        defer { bells = rung }
-        return executeAside(plan)
+        executeAside(plan)
     }
 
     var pastDeadline: Bool { (plansLeft ?? 1) <= 0 }

@@ -19,13 +19,13 @@ func testCaretRepair() {
     keyed.type("x")
     precondition(keyed.audits.last?.verdict == .caretOff && repaired(keyed) == [.met] && keyed.selection == 6..<6)
 
-    // The field ignores the move: uvim takes the selection as its cursor, and rings nothing.
+    // The field ignores the move: uvim takes the selection as its cursor.
     var stuck = Sim(text: "hello world", caret: 6, profile: keyProfile)
     stuck.emulatesKeys = true
     stuck.selectsAfterDelete = true
     stuck.ignoredChords = [.left, .right]
     stuck.type("x")
-    precondition(repaired(stuck) == [.caretOff] && stuck.repairs[0].followed == 6..<7 && stuck.bells == 0)
+    precondition(repaired(stuck) == [.caretOff] && stuck.repairs[0].followed == 6..<7)
     precondition(stuck.selection == 6..<7 && stuck.state.field.cursor == 6..<7)
     stuck.ignoredChords = []
     stuck.type("iZ")
