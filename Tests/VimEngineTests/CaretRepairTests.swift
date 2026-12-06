@@ -2,6 +2,12 @@
 
 private func repaired(_ sim: Sim) -> [Audit.Verdict?] { sim.repairs.map { $0.audit?.verdict } }
 
+private func keyed(_ text: String, caret: Int) -> Sim {
+    var sim = Sim(text: text, caret: caret, profile: keyProfile)
+    sim.emulatesKeys = true
+    return sim
+}
+
 func testCaretRepair() {
     // Slack 4.53.287's `x`: ⌫ leaves the next character selected, and a selection write puts the caret back.
     var written = Sim(text: "hello world", caret: 6, profile: deleteBackTyping)
@@ -12,16 +18,21 @@ func testCaretRepair() {
     written.type("iZ")
     precondition(written.text == "hello Zorld", "typing goes in at the caret, not over the character")
 
-    // By keys, where no write is had.
-    var keyed = Sim(text: "hello world", caret: 6, profile: keyProfile)
-    keyed.emulatesKeys = true
-    keyed.selectsAfterDelete = true
-    keyed.type("x")
-    precondition(keyed.audits.last?.verdict == .caretOff && repaired(keyed) == [.met] && keyed.selection == 6..<6)
+    var byKeys = keyed("hello world", caret: 6)
+    byKeys.selectsAfterDelete = true
+    byKeys.type("x")
+    precondition(byKeys.audits.last?.verdict == .caretOff && repaired(byKeys) == [.met] && byKeys.selection == 6..<6)
+
+    // Web content whose offsets answer is not learned yet, where no break comes before the caret to be left out of a count.
+    var webKit = Sim(text: "hello world", caret: 6, profile: deleteBackTyping)
+    webKit.webContent = true
+    webKit.learn(with: Sim.Learner(probed: deleteBackTyping))
+    webKit.selectsAfterDelete = true
+    webKit.type("x")
+    precondition(repaired(webKit) == [.met] && webKit.selection == 6..<6)
 
     // The field ignores the move: uvim takes the selection as its cursor.
-    var stuck = Sim(text: "hello world", caret: 6, profile: keyProfile)
-    stuck.emulatesKeys = true
+    var stuck = keyed("hello world", caret: 6)
     stuck.selectsAfterDelete = true
     stuck.ignoredChords = [.left, .right]
     stuck.type("x")
@@ -31,22 +42,55 @@ func testCaretRepair() {
     stuck.type("iZ")
     precondition(stuck.text == "hello Zorld", "the next command collapses the selection first, as it does the block cursor")
 
-    // A read uvim's offsets may not hold is followed, never moved from: Chromium's count without its breaks (LIN-1533).
-    var misread = Sim(text: "single line", caret: 0, profile: keyProfile)
-    misread.emulatesKeys = true
+    // sol, round 1: in Insert mode such a selection would be typed over, so Insert mode ends as after an aborted run.
+    var changed = keyed("hello world", caret: 0)
+    changed.selectsAfterDelete = true
+    changed.ignoredChords = [.left, .right]
+    changed.type("ciw")
+    precondition(changed.text == " world" && changed.selection == 0..<1 && changed.repairs.last?.leftInsert == true)
+    precondition(changed.state.field.mode == .normal && changed.state.field.cursor == 0..<1)
+    changed.ignoredChords = []
+    changed.type("iZ")
+    precondition(changed.text == "Z world")
+
+    // Chromium counts a caret without the breaks before it (LIN-1533): such a read moves nothing and teaches state nothing.
+    var misread = keyed("single line", caret: 0)
     misread.reads = omitsBreaks
     misread.type("yy")
     misread.type("P")
     precondition(misread.audits.last == Audit(.caretOff, want: 12..<12, got: 11..<11))
-    precondition(repaired(misread) == [nil] && misread.repairs[0].followed == 11..<11)
+    precondition(misread.repairs.last?.held == .offsets && misread.repairs.last?.followed == nil)
     precondition(misread.selection == 12..<12, "the field's caret is where the goal has it, and stays")
 
-    var opened = Sim(text: "single line", caret: 0, profile: keyProfile)
-    opened.emulatesKeys = true
+    var opened = keyed("single line", caret: 0)
     opened.reads = omitsBreaks
-    opened.type("o")
-    precondition(opened.state.field.mode == .insert && opened.repairs.map(\.followed) == [11..<11])
-    precondition(opened.state.field.insertStart == 11, "Insert's start is where the field reads its caret")
+    opened.type("oA")
+    precondition(opened.repairs.map(\.held) == [.offsets] && opened.state.field.insertStart == 12)
+    opened.feed("<Esc>")
+    opened.type("gggiZ")
+    precondition(opened.text == "single line\nZA", "sol, round 1: `gi` goes back where Insert began")
+
+    // In Insert mode, where the caret will not move, Insert's start is the caret as read.
+    var typing = keyed("hello world", caret: 6)
+    typing.type("i")
+    typing.selection = 2..<2
+    typing.ignoredChords = [.left, .right]
+    let typingReading = typing.snapshot(anchor: nil)
+    let typingRepair = CommandLoop<Sim>.repairCaret(
+        goal: Goal(text: "hello world", selection: 6..<6), before: FieldSnapshot(capabilities: keyProfile, text: "hello world", selection: 4..<4),
+        after: typingReading.snapshot, reading: typingReading, host: &typing
+    )
+    precondition(typingRepair.audit?.verdict == .caretOff && typingRepair.followed == 2..<2 && typing.state.field.insertStart == 2)
+
+    // A move longer than a repair may press is not made, and state follows the read.
+    let long = String(repeating: "a", count: 300)
+    var far = keyed(long, caret: 0)
+    let farReading = far.snapshot(anchor: nil)
+    let farRepair = CommandLoop<Sim>.repairCaret(
+        goal: Goal(text: long, selection: 150..<150), before: farReading.snapshot, after: farReading.snapshot, reading: farReading,
+        host: &far
+    )
+    precondition(farRepair.held == .plan && farRepair.followed == 0..<0 && far.presses == 0 && far.selection == 0..<0)
 
     // Met, and an aborted run, repair nothing.
     var met = Sim(text: "hello world", caret: 6, profile: noCursorProfile)
@@ -73,8 +117,9 @@ func testCaretRepair() {
     paragraphs.type("x")
     precondition(unedited != nil && paragraphs.foundDocument != nil && paragraphs.foundDocument != unedited)
 
-    precondition(Audit.repairFields(Audit(.met, want: 6..<6, got: 6..<6), milliseconds: 4, followed: nil) == "fix=met fixgot=6..6 fixms=4")
-    precondition(Audit.repairFields(Audit(.caretOff, want: 6..<6, got: 6..<7), milliseconds: 3, followed: 6..<7)
-        == "fix=caret-off fixgot=6..7 fixms=3 state=read@6..7")
-    precondition(Audit.repairFields(nil, milliseconds: nil, followed: 11..<11) == "fix=none state=read@11..11")
+    precondition(Audit.repairFields(Audit(.met, want: 6..<6, got: 6..<6), held: nil, milliseconds: 4, followed: nil, leftInsert: false)
+        == "fix=met fixgot=6..6 fixms=4")
+    precondition(Audit.repairFields(Audit(.caretOff, want: 0..<0, got: 0..<1), held: nil, milliseconds: 3, followed: 0..<1, leftInsert: true)
+        == "fix=caret-off fixgot=0..1 fixms=3 state=read@0..1 left=insert")
+    precondition(Audit.repairFields(nil, held: "offsets", milliseconds: nil, followed: nil, leftInsert: false) == "fix=none held=offsets")
 }

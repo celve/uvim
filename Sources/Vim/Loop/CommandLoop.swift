@@ -47,11 +47,24 @@ struct CommandLoop<Host: CommandHost> {
 
     /// The caret move after a `caretOff`, and what uvim's state took from the field where the caret still read elsewhere.
     struct CaretRepair {
-        /// The audit after the move, and its read; nil where no move was planned.
+        /// Why no move was made; nil where one was.
+        enum Held: String {
+            /// A web field's offsets answer is not learned, and a break before the caret may be left out of its count.
+            case offsets
+            /// The goal is a selection, or Visual mode holds one.
+            case selection
+            /// The move was rejected, or would press more keys than a repair may.
+            case plan
+        }
+
+        let held: Held?
+        /// The audit after the move, and its read; nil where no move was made.
         let audit: Audit?
         let read: AuditRead?
         /// The caret as read that uvim's cursor or insert start now holds; nil where it holds the goal's.
         let followed: Range<Int>?
+        /// Insert mode ended on a selection the move could not collapse, which typing would replace.
+        var leftInsert = false
     }
 
     /// A selection read outside a plan, through the markers where `marked` holds them.
@@ -287,35 +300,50 @@ extension CommandLoop {
     /// Moves a caret the field put off the goal's to the goal's and audits once; where it still reads elsewhere, uvim's cursor
     /// or insert start takes the caret as read, so the next command plans from where the field is.
     static func repairCaret(goal: Goal, before: FieldSnapshot, after: FieldSnapshot, reading: Reading, host: inout Host) -> CaretRepair {
+        guard let want = goal.selection, let read = after.selection else { return CaretRepair(held: .selection, audit: nil, read: nil, followed: nil) }
+        // Chromium counts a caret without the breaks before it (LIN-1533): until a web field's answer is learned, such a read
+        // may be off where the field is right, so it moves nothing and teaches uvim's state nothing.
+        let unlearned = after.webContent && after.breaks == nil && reading.observed.source == .start
+        if unlearned, after.text?.utf16.prefix(max(want.upperBound, read.upperBound)).contains(10) != false {
+            return CaretRepair(held: .offsets, audit: nil, read: nil, followed: nil)
+        }
         let mode = host.state.field.mode
         var visual = false
         if case .visual = mode { visual = true }
+        var held: CaretRepair.Held? = visual || !want.isEmpty ? .selection : nil
         var moved: (audit: Audit, read: AuditRead)?
-        // Web content read under an offsets answer not yet learned may count without its generated breaks (LIN-1533), so its
-        // caret can read off where the field's is right, and a move from there takes the field's away.
-        let trusted = !after.webContent || after.breaks != nil || reading.observed.source != .start
-        if !visual, trusted, let want = goal.selection, want.isEmpty {
+        if held == nil {
             let move = LogicalPlan(steps: [.moveCaret(.offset(want.lowerBound))] + (goal.cursor == nil ? [] : [.renderCursor]))
             let planned = PhysicalPlanner.planning(
                 move, snapshot: after, missed: host.missedRoutes(under: reading.observed.after), learned: host.learnedStops
             )
-            if planned.rejection == nil {
+            let presses = planned.plan.steps.reduce(0) { if case .press(_, let count) = $1 { $0 + count } else { $0 } }
+            if planned.rejection == nil, presses <= PhysicalPlanner.undoKeys {
                 host.runRepair(planned.plan, paragraphs: after.breaks != nil)
                 let read = host.readForAudit(keeping: true)
                 moved = (Audit.classify(before: before, goal: goal, after: read.snapshot), read)
+            } else {
+                held = .plan
             }
         }
         // Only a read with the goal's text says where the caret is in the offsets uvim's state holds.
         var last: FieldSnapshot? = after
         if let moved { last = moved.audit.verdict == .caretOff ? moved.read.snapshot : nil }
-        guard !visual, let caret = last?.selection else { return CaretRepair(audit: moved?.audit, read: moved?.read, followed: nil) }
-        if mode.isInserting {
+        var repair = CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: nil)
+        guard !visual, let caret = last?.selection else { return repair }
+        repair = CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: caret)
+        if mode.isInserting, caret.isEmpty {
             host.commit(.setInsertStart(caret.lowerBound))
-        } else {
-            // A selection is taken as the block cursor, which the next command collapses to its start before it acts.
-            host.commit(.setCursor(caret.isEmpty ? nil : caret))
+            return repair
         }
-        return CaretRepair(audit: moved?.audit, read: moved?.read, followed: caret)
+        if mode.isInserting {
+            // As after an aborted run: the edit stands, and Insert mode does not type over a selection it cannot collapse.
+            host.commit(.setMode(.normal))
+            repair.leftInsert = true
+        }
+        // A selection is taken as the block cursor, which the next command collapses to its start before it acts.
+        host.commit(.setCursor(caret.isEmpty ? nil : caret))
+        return repair
     }
 
     /// Collapse a stranded selection, and report whether the field is safe to type into.

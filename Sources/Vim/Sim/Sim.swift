@@ -222,8 +222,8 @@ public struct Sim {
     /// What each command's audit found, in order.
     public internal(set) var audits: [Audit] = []
 
-    /// Each `caretOff`'s repair, in order: the audit after the move, nil where none was planned, and the caret state took as read.
-    public internal(set) var repairs: [(audit: Audit?, followed: Range<Int>?)] = []
+    /// Each `caretOff`'s repair, in order.
+    var repairs: [CommandLoop<Sim>.CaretRepair] = []
 
     /// An input method is selected, so what Insert-mode keys type is not what the typed log says.
     public var inputMethod = false
@@ -608,7 +608,7 @@ extension Sim: CommandHost {
         _ audit: Audit, goal: Goal?, read: CommandLoop<Sim>.AuditRead?, executed: Bool, repair: CommandLoop<Sim>.CaretRepair?
     ) {
         audits.append(audit)
-        if let repair { repairs.append((repair.audit, repair.followed)) }
+        if let repair { repairs.append(repair) }
     }
 
     /// The Sim rings for no failed settle, so the runtime's quiet run is its plain one.

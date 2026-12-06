@@ -606,15 +606,19 @@ extension Controller {
         ) {
             Diag.audit(
                 controller.tracker.epoch, seq, audit, goal: goal, milliseconds: read?.milliseconds, document: read?.document,
-                executed: executed, repair: repair.map { ($0.audit, $0.read?.milliseconds, $0.followed) }
+                executed: executed,
+                repair: repair.map { ($0.audit, $0.held?.rawValue, $0.read?.milliseconds, $0.followed, $0.leftInsert) }
             )
         }
 
+        /// Bounded as the audit's read is, since keys typed meanwhile wait behind it.
         func runRepair(_ plan: PhysicalPlan, paragraphs: Bool) -> Bool {
-            controller.executor.execute(
-                plan, on: binding.element, state: &controller.state, adapter: binding.surface.adapter, paragraphs: paragraphs,
-                quiet: true
-            )
+            AX.until(Date().addingTimeInterval(0.25)) {
+                controller.executor.execute(
+                    plan, on: binding.element, state: &controller.state, adapter: binding.surface.adapter, paragraphs: paragraphs,
+                    keys: PhysicalPlanner.undoKeys, quiet: true
+                )
+            }
         }
 
         // MARK: The cleanup after a failed command

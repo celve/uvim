@@ -141,14 +141,18 @@ enum Diag {
     /// `caretOff`'s repair adds the audit after the move and, where uvim's state took the caret as read, `state=read`.
     static func audit(
         _ epoch: UInt64, _ seq: UInt64, _ audit: Audit, goal: Goal?, milliseconds: Int?, document: Discovery.Origin?, executed: Bool,
-        repair: (audit: Audit?, milliseconds: Int?, followed: Range<Int>?)? = nil
+        repair: (audit: Audit?, held: String?, milliseconds: Int?, followed: Range<Int>?, leftInsert: Bool)? = nil
     ) {
         var line = "e\(epoch).c\(seq) audit \(audit.traceFields)"
         if let milliseconds { line += " ms=\(milliseconds)" }
         if let document { line += " \(document.traceField)" }
         if goal?.unsureLength == true { line += " unsure=length" }
         if !executed { line += " ran=0" }
-        if let repair { line += " \(Audit.repairFields(repair.audit, milliseconds: repair.milliseconds, followed: repair.followed))" }
+        if let repair {
+            line += " " + Audit.repairFields(
+                repair.audit, held: repair.held, milliseconds: repair.milliseconds, followed: repair.followed, leftInsert: repair.leftInsert
+            )
+        }
         self.audit.log("\(line, privacy: .public)")
     }
 
