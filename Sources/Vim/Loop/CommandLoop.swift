@@ -66,6 +66,12 @@ struct CommandLoop<Host: CommandHost> {
         let audit: Audit?
         let read: AuditRead?
         let repair: CaretRepair?
+
+        /// The audit's class once the caret repair is done: `met` where a read after the repair found the goal's caret.
+        var outcome: Audit.Verdict? {
+            guard audit?.verdict == .caretOff, let repair, let want = planned.goal?.selection else { return audit?.verdict }
+            return repair.audit?.verdict == .met || repair.followed == want ? .met : .caretOff
+        }
     }
 
     /// What an attempt that changed no text leads to.
@@ -342,7 +348,7 @@ extension CommandLoop {
         defer {
             host.record(
                 completed, logical: logical, planned: planned, from: before, reading: reading, executed: ran.executed,
-                audit: attempt.audit?.verdict, compared: compared
+                audit: attempt.outcome, compared: compared
             )
         }
         guard ran.executed else {
@@ -435,14 +441,17 @@ extension CommandLoop {
             return .stays
         }
         let caret = start.cursor?.lowerBound ?? start.selection.flatMap { $0.isEmpty ? $0.lowerBound : nil }
-        let back = got == start.selection ? PhysicalPlan(steps: []) : caret.flatMap { putBack(from: got, to: $0, in: start.text) }
-        guard let back, host.putOff(way, after: audit) else { return .stays }
+        let along = got == start.selection ? PhysicalPlan(steps: []) : caret.flatMap { putBack(from: got, to: $0, in: start.text) }
+        // Step 2's rule: an unconfirmed web field's offsets past a break are not acted on, so only counts along a line are.
+        let unconfirmed = start.webContent && start.breaks == nil && attempt.reading.observed.source == .start
+        guard along != nil || (caret != nil && !unconfirmed), host.putOff(way, after: audit) else { return .stays }
         host.restore(checkpoint)
         return host.retrying { host in
             var at = start.selection
             if let caret, got != start.selection {
                 // The block cursor is drawn again by the next attempt's plan, from the caret.
                 if host.state.field.cursor != nil { host.commit(.setCursor(nil)) }
+                guard let back = along ?? move(to: caret, from: attempt.reading, host: &host) else { return .putOff }
                 host.runRepair(back, paragraphs: start.breaks != nil)
                 at = caret..<caret
             }
@@ -451,6 +460,17 @@ extension CommandLoop {
             guard reading.snapshot.selection == at, !host.pastRetryBudget else { return .putOff }
             return .again(way, reading)
         }
+    }
+
+    /// A move to `caret` across lines, planned on the field as it reads now without the ways put off; nil where none plans within
+    /// a repair's keys, as in a field read only around the caret.
+    static func move(to caret: Int, from reading: Reading, host: inout Host) -> PhysicalPlan? {
+        let plan = PhysicalPlanner.planning(
+            LogicalPlan(steps: [.moveCaret(.offset(caret))]), snapshot: host.snapshotAside(),
+            missed: host.missedRoutes(under: reading.observed.after), learned: host.learnedStops
+        )
+        let presses = plan.plan.steps.reduce(0) { if case .press(_, let count) = $1 { $0 + count } else { $0 } }
+        return plan.rejection == nil && presses <= PhysicalPlanner.undoKeys ? plan.plan : nil
     }
 
     /// ← to the start of the selection an attempt left, then an arrow per character to `caret`: counts on one line, which need no

@@ -14,7 +14,7 @@ public struct Verdicts: Equatable, Sendable {
 
     /// What a command's close made of the ways it put off.
     public enum Reach: String, Equatable, Sendable {
-        /// Another way left the goal's text, so each is broken here at once; the caret is the caret repair's to put right.
+        /// Another way met the goal, so each is broken here at once.
         case kept
         /// Another way failed alike, so none was at fault: a gap in uvim's model of the field.
         case withdrawn
@@ -55,7 +55,7 @@ public struct Verdicts: Equatable, Sendable {
         defer { command = [] }
         guard let failed = command.last else { return ([], nil) }
         switch last {
-        case .met?, .caretOff?: return (command, .kept)
+        case .met?: return (command, .kept)
         case failed.failure?: return (command, .withdrawn)
         default: return (command, .session)
         }

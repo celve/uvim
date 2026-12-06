@@ -37,7 +37,7 @@ func testVerdicts() {
     table = table.putting(.insertText, offAfter: noEffect)!
     precondition(table.putOff == [.insertText] && table.putting(.insertText, offAfter: Audit(.selectionOff)) == nil)
     precondition(table.putting(.writeSelection, offAfter: noEffect) == nil, "a second way that failed alike puts nothing off")
-    for (last, reach) in [(Audit.Verdict.met, Verdicts.Reach.kept), (.caretOff, .kept), (.noEffect, .withdrawn), (.textOff, .session),
+    for (last, reach) in [(Audit.Verdict.met, Verdicts.Reach.kept), (.caretOff, .session), (.noEffect, .withdrawn), (.textOff, .session),
                           (nil, .session)] {
         var closing = table
         precondition(closing.close(after: last) == ([Verdicts.Way(.insertText, failure: .noEffect)], reach) && closing.command.isEmpty)
@@ -172,6 +172,40 @@ func testVerdicts() {
     below.webContent = true
     below.type("x")
     precondition(below.text == "abc\nhell world" && below.retries == 1 && below.bells == 0)
+
+    // sol, round 3: a motion whose second way also missed its caret keeps nothing, though the text is the goal's.
+    var missed = verdictSim("hello world", caret: 2, profile: noCursorProfile, fault: swallowsSelect)
+    missed.reboundChords = [.right: .left]
+    missed.type("l")
+    precondition(missed.retries == 1 && missed.audits.map(\.verdict) == [.noEffect, .caretOff])
+    precondition(missed.learner!.lessons.last!.settled.map(\.reach) == [.session] && missed.learner!.lessons.last!.kept.isEmpty)
+    precondition(missed.learner!.store == BeliefStore() && missed.profile.has(.writeSelection))
+
+    // sol, round 3: in a field whose offsets hold, the put-back crosses lines, so `dk` and `d2k` go round as they did before.
+    for profile in [axProfile, noCursorProfile] {
+        for keys in ["dk", "d2k"] {
+            let lines = "one two\nthree four\nfive six\nseven eight"
+            var vim = verdictSim(lines, caret: 23, profile: profile)
+            vim.type(keys)
+            var cold = verdictSim(lines, caret: 23, profile: profile, fault: swallowsReplace)
+            cold.type(keys)
+            var warm = verdictSim(lines, caret: 23, profile: profile, store: cold.learner!.store, fault: swallowsReplace)
+            warm.type(keys)
+            let label = "\(keys): vim \(end(vim)) cold \(end(cold)) warm \(end(warm))"
+            precondition(end(cold) == end(vim) && end(warm) == end(vim) && cold.retries == 1 && cold.bells == 0, label)
+        }
+    }
+
+    // sol, round 3: past the deadline a retry types nothing, as it presses nothing.
+    var late = verdictSim(fault: swallowsReplace)
+    late.type("hl")
+    late.retryDeadlinePassed = true
+    late.type("rx")
+    precondition(late.text == "say hello world" && late.retries == 1, "the block cursor needs no put-back key")
+    var putBackLate = verdictSim(fault: swallowsReplace)
+    putBackLate.retryDeadlinePassed = true
+    putBackLate.type("rx")
+    precondition(putBackLate.text == "say hello world" && putBackLate.retries == 0, "nor a put-back key")
 
     // sol, round 1: a retry whose caret Step 2's repair puts on the goal met it, so the first way is kept, not struck.
     var repaired = verdictSim(profile: noCursorProfile, fault: swallowsReplace)

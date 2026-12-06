@@ -387,6 +387,11 @@ extension Executor {
                 if content != nil { PasteboardLoan.shared.restore() }
                 return left
             }
+            // Past a retry's deadline no ⌘V goes, and the settle after it, whose reads go unanswered, fails the run.
+            guard !AX.pastDeadline else {
+                if content != nil { PasteboardLoan.shared.restore() }
+                return nil
+            }
             Synth.commandV(to: target)
             return nil
         }

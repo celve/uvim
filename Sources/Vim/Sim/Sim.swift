@@ -273,6 +273,9 @@ public struct Sim {
     public internal(set) var retries = 0
     /// How many more asks of the retry budget pass before it runs out, across commands; nil never runs out.
     public var retryBudget: Int?
+    /// The command's deadline passes once a retry is under way, so its keys, typing and pastes stop.
+    public var retryDeadlinePassed = false
+    var inRetry = false
     public internal(set) var settleFailures = 0
     /// Soft settles that missed, which ring nothing and abort nothing, as the executor logs them.
     public internal(set) var softMisses = 0
@@ -566,9 +569,11 @@ extension Sim: CommandHost {
         bells += 1
     }
 
-    /// The Sim's time is its counted asks of the budget.
+    /// The Sim's time is its counted asks of the budget, and `retryDeadlinePassed` within a retry.
     mutating func retrying<T>(_ body: (inout Sim) -> T) -> T {
-        body(&self)
+        inRetry = true
+        defer { inRetry = false }
+        return body(&self)
     }
 
     // MARK: The cleanup after a failed command
@@ -839,7 +844,7 @@ extension Sim: StepHost {
     }
 
     /// The deadline the Sim counts cuts plans, never a key.
-    var keysPastDeadline: Bool { false }
+    var keysPastDeadline: Bool { retryDeadlinePassed && inRetry }
 
     mutating func commit(_ effect: VimEffect, captures: [CaptureSlot: String]) {
         state = VimReducer.reduce(state, effect, captures: captures)

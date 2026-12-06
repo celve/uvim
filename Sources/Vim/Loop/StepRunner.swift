@@ -112,22 +112,23 @@ struct StepRunner<Host: StepHost> {
             return (count >= 0, nil)
 
         case .typeText(let text):
-            guard staysBeforeKey(of: step, host: &host) else { return (false, nil) }
+            // A retry's deadline stops typing and the pasteboard's keys as it stops counted presses.
+            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return (false, nil) }
             postedKeys = true
             host.typeText(text)
 
         case .clipboardCut:
-            guard staysBeforeKey(of: step, host: &host) else { return (false, nil) }
+            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return (false, nil) }
             postedKeys = true
             host.cut()
 
         case .clipboardCopy:
-            guard staysBeforeKey(of: step, host: &host) else { return (false, nil) }
+            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return (false, nil) }
             postedKeys = true
             host.copy()
 
         case .clipboardInsert(let content):
-            guard staysBeforeKey(of: step, host: &host) else { return (false, nil) }
+            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return (false, nil) }
             if let left = host.paste(content, at: index) {
                 departure = left
                 return (false, nil)
