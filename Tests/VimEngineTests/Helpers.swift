@@ -2,11 +2,34 @@ func plan(_ source: String, state: VimState = .initial) -> LogicalPlan {
     LogicalPlanner.plan(RawCommand(source), state: state)
 }
 
-func deleting(_ expectation: Expectation, _ selection: Range<Int>, before length: Int?) -> Expectation {
-    var deleting = expectation
-    deleting.deletes = selection
-    deleting.lengthBefore = length
-    return deleting
+func waiting(_ expectation: Expectation) -> Expectation {
+    var waiting = expectation
+    waiting.wait = true
+    return waiting
+}
+
+/// A run's steps as a test records them, and what the guard that failed teaches, as `StepRunner` reads it when a run stops.
+struct Recorded {
+    var steps: [PhysicalStep] = []
+    var evidence: [Evidence] = []
+    var missedRoute: Route?
+    var writeErrors: [Int: Int32] = [:]
+
+    mutating func record(
+        _ step: PhysicalStep, passed: Bool = true, selection: Range<Int>? = nil, length: Int? = nil, selectedText: String? = nil,
+        writeError: Int32? = nil, misfit: Bool = false
+    ) {
+        if let writeError, PhysicalPlanner.isWrite(step) { writeErrors[steps.count] = writeError }
+        steps.append(step)
+        guard !passed else { return }
+        if let writeError, let write = Guards.write(checkedAt: steps.count - 1, in: steps) { writeErrors[write.index] = writeError }
+        let stopped = Guards.stopped(
+            at: steps.count - 1, in: steps, selection: selection, length: length, selectedText: selectedText,
+            writeErrors: writeErrors, misfit: misfit
+        )
+        evidence = stopped.evidence.map { [$0] } ?? []
+        missedRoute = stopped.missedRoute
+    }
 }
 func checkingWrite(_ expectation: Expectation) -> Expectation {
     var checking = expectation
@@ -135,7 +158,7 @@ func chords(_ plan: PhysicalPlan) -> [Chord] {
 }
 
 func judged(_ expectation: Expectation, _ observed: Range<Int>) -> Evidence? {
-    var run = RunAttribution()
+    var run = Recorded()
     run.record(.settle(expectation), passed: false, selection: observed)
     return run.evidence.first
 }
@@ -157,8 +180,7 @@ func chromiumSim(_ text: String, caret: Int, profile: CapabilityProfile, markers
 func settleTraces(_ plan: PhysicalPlan) -> [String] {
     plan.steps.compactMap { step in
         switch step {
-        case .settle(let expectation): return expectation.traceFields
-        case .softSettle(let expectation): return "soft " + expectation.traceFields
+        case .settle(let expectation): return (expectation.wait ? "wait " : "") + expectation.traceFields
         default: return nil
         }
     }

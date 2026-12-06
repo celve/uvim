@@ -110,7 +110,7 @@ enum Diag {
         }
         line += " ok=\(executed ? 1 : 0)"
         line += " fail=\(evidence.failedCapability?.traceName ?? "nil")"
-        line += " settled=\(evidence.settledCapabilities.traceNames)"
+        line += " settled=\((executed ? plan.ways : []).traceNames)"
         if emptyLines != 0 {
             line += " empty=\(emptyLines)"
         }
@@ -142,7 +142,7 @@ enum Diag {
     /// way put off before the command plans again.
     static func audit(
         _ epoch: UInt64, _ seq: UInt64, _ audit: Audit, goal: Goal?, milliseconds: Int?, document: Discovery.Origin?, executed: Bool,
-        retry: Capability? = nil, repair: (audit: Audit?, held: String?, milliseconds: Int?, followed: Range<Int>?, leftInsert: Bool)? = nil
+        retry: Capability? = nil, undo: String? = nil, repair: (audit: Audit?, held: String?, milliseconds: Int?, followed: Range<Int>?, leftInsert: Bool)? = nil
     ) {
         var line = "e\(epoch).c\(seq) audit \(audit.traceFields)"
         if let milliseconds { line += " ms=\(milliseconds)" }
@@ -150,6 +150,7 @@ enum Diag {
         if goal?.unsureLength == true { line += " unsure=length" }
         if !executed { line += " ran=0" }
         if let retry { line += " retry=\(retry.rawValue)" }
+        if let undo { line += " undo=\(undo)" }
         if let repair {
             line += " " + Audit.repairFields(
                 repair.audit, held: repair.held, milliseconds: repair.milliseconds, followed: repair.followed, leftInsert: repair.leftInsert
@@ -177,9 +178,9 @@ enum Diag {
         }
     }
 
-    /// Includes the soft ones, which ring nothing, abort nothing and were invisible.
+    /// Includes the waits, which ring nothing and abort nothing.
     private static func settleFailed(_ tag: String, _ failure: Executor.SettleFailure) {
-        var line = "\(tag) \(failure.hard ? "FAIL" : "soft")@\(failure.index)"
+        var line = "\(tag) \(failure.hard ? "FAIL" : "wait")@\(failure.index)"
         line += " want \(failure.expectation.traceFields(text: recordsText))"
         let observed = Expectation(
             selection: failure.observedSelection, length: failure.observedLength,

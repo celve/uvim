@@ -44,7 +44,7 @@ extension PhysicalPlanner {
             for step in steps {
                 switch step {
                 case .press, .typeText, .clipboardCut, .clipboardCopy, .clipboardInsert: keysQueued = true
-                case .settle, .softSettle: keysQueued = false
+                case .settle: keysQueued = false
                 default: break
                 }
             }
@@ -339,25 +339,20 @@ extension PhysicalPlanner {
         }
     }
 
-    /// One settle per state-changing logical step, built from the prediction.
-    ///
-    /// `hard` follows an AX write: non-convergence aborts and rings. A blind
-    /// action passes `hard: false` — the poll still runs as a barrier, but a
-    /// mismatch is not a failure (the app, not us, decided what the keystroke
-    /// did), so it proceeds instead of aborting the mode change behind it.
+    /// One settle per state-changing logical step, built from the prediction: a guard where `hard`, which follows an AX write,
+    /// else a wait after posted keys, whose result the audit judges.
     static func settle(
         _ context: Context, profile: CapabilityProfile, hard: Bool = true,
         blame: Expectation.Blame? = nil, selectedText: String? = nil, route: Route? = nil, landing: Landing? = nil,
-        deleting held: Expectation? = nil, stop: Expectation.StopProbe? = nil
+        stop: Expectation.StopProbe? = nil
     ) -> [PhysicalStep] {
         guard profile.has(.readCaret), let selection = context.selection else { return [] }
         var expectation = context.expectation(landing ?? .exact(selection), blame: blame, selectedText: selectedText,
                                               profile: profile)
         expectation.route = route
         expectation.stop = stop
-        expectation.deletes = held?.selection
-        expectation.lengthBefore = held?.length
-        return [hard ? .settle(expectation) : .softSettle(expectation)]
+        expectation.wait = !hard
+        return [.settle(expectation)]
     }
 
     /// Chromium lands a write at a boundary on the next paragraph, so paragraph ends are reached by keys.

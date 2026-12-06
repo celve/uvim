@@ -33,12 +33,12 @@ extension Sim {
     mutating func execute(_ steps: [PhysicalStep], generated: Bool = false, keys: Int? = nil) -> Int? {
         defer { landLateHistory() }
         let run = StepRunner.run(steps, generated: generated, keys: keys, host: &self)
-        attribution = run.attribution
+        (stopped, missedRoute) = (run.evidence, run.missedRoute)
         lastLearned = run.learned
-        softMisses += run.misses.filter { !$0.failed && !$0.retried }.count
+        waitMisses += run.misses.filter { !$0.failed && !$0.retried }.count
         if run.departure == nil, let miss = run.misses.last, miss.failed {
             settleFailures += 1
-            if !miss.soft, miss.misfit.isEmpty, let key = miss.expectation.blamed(observed: miss.read.selection) { blamed.append(key) }
+            if miss.misfit.isEmpty, let key = miss.expectation.blamed(observed: miss.read.selection) { blamed.append(key) }
         }
         return run.abortedAt
     }
@@ -118,6 +118,9 @@ extension Sim {
             if model.lineStart(of: selection.lowerBound) == selection.lowerBound {
                 selection = model.lineEnd(of: model.lineStart(of: selection.lowerBound - 1))..<selection.lowerBound
             }
+        }
+        if chord == .deleteBack, deletesBeforeSelection, !selection.isEmpty, selection.lowerBound > 0 {
+            selection = TextModel(text).advance(selection.lowerBound, byGraphemes: -1)..<selection.upperBound
         }
         let shown = chromium
         var keys = KeyModel(
@@ -225,9 +228,9 @@ extension Sim {
     /// for its lesson; false when a step failed.
     @discardableResult
     mutating func executeAside(_ plan: PhysicalPlan, keys: Int? = nil) -> Bool {
-        let evidence = attribution
+        let evidence = (stopped, missedRoute)
         let aborted = execute(plan.steps, keys: keys)
-        attribution = evidence
+        (stopped, missedRoute) = evidence
         return aborted == nil
     }
 

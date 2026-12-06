@@ -18,13 +18,12 @@ public final class Executor {
 
     /// Copy it right after `execute()`: hygiene plans reuse this executor and reset it.
     public struct RunEvidence: Equatable, Sendable {
-        public internal(set) var attribution = RunAttribution()
+        /// What the guard that stopped the run taught, and the optional route it checked.
+        public internal(set) var stopped: [Evidence] = []
+        public internal(set) var missedRoute: Route?
 
         public var failedCapability: Capability? {
-            attribution.evidence.first { $0.outcome == .refutes }?.question.capability
-        }
-        public var settledCapabilities: Set<Capability> {
-            Set(attribution.evidence.compactMap { $0.outcome == .supports(nil) ? $0.question.capability : nil })
+            stopped.first { $0.outcome == .refutes }?.question.capability
         }
 
         /// Recorder only.
@@ -33,7 +32,7 @@ public final class Executor {
         /// Why the run stopped posting keys, which then teach nothing about the field.
         public internal(set) var departure: KeyDestination.Departure?
 
-        /// Hard and soft: a soft one rings nothing and aborts nothing, so it was invisible.
+        /// Guards and waits: a wait rings nothing and aborts nothing.
         public internal(set) var settleFailures: [SettleFailure] = []
 
         /// Stops the run's arrows met that its plan lacked, each passed by one more press.
@@ -98,7 +97,7 @@ public final class Executor {
         state = host.state
         captures = run.captures
         var evidence = RunEvidence()
-        evidence.attribution = run.attribution
+        (evidence.stopped, evidence.missedRoute) = (run.evidence, run.missedRoute)
         evidence.abortedAt = run.abortedAt
         evidence.departure = run.departure
         evidence.settleFailures = run.misses.map { miss in
@@ -447,8 +446,8 @@ extension Executor {
         }
 
         /// Reads `AX.until`'s deadline refused fail a settle without saying anything of this field.
-        func refused(_ expectation: Expectation, _ read: SettleOutcome, soft: Bool) {
-            guard soft || !AX.pastDeadline else { return }
+        func refused(_ expectation: Expectation, _ read: SettleOutcome) {
+            guard !AX.pastDeadline else { return }
             if quiet { executor.heldBell = true } else { NSSound.beep() }
         }
 

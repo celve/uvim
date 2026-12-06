@@ -183,7 +183,7 @@ func testParagraphBreaks() {
         .settle(Expectation(selection: 5..<7, length: 11, edge: .paragraphEnd)),
         .settle(Expectation(selection: 5..<7, length: 11, edge: .paragraphEnd, selectedText: "ef")),
         .press(.deleteBack, count: 1),
-        .softSettle(deleting(Expectation(selection: 5..<5, length: 9, edge: .paragraphEnd), 5..<7, before: 11)),
+        .settle(waiting(Expectation(selection: 5..<5, length: 9, edge: .paragraphEnd))),
         .commit(.deleted(into: nil, content: .literal("ef"), wise: .character)),
         .commit(.setMode(.insert)),
         .commit(.setInsertStart(6)),

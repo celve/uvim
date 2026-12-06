@@ -29,11 +29,10 @@ extension PhysicalPlanner {
             if !selection.isEmpty {
                 let writes = breakAbove == nil && profile.has(.insertText)
                 steps += checkSelectedText(text, context: context, profile: profile)
-                let held = context.expectation(.exact(selection), profile: profile)
                 steps.append(writes ? .replaceSelection("") : .press(.deleteBack, count: 1))
                 context.applyEdit(range: selection, replacement: "")
-                // A rich editor's ⌫ lands inexactly, so its settle is soft, unless the field reads as if ⌫ were ignored.
-                steps += settle(context, profile: profile, hard: writes, deleting: writes ? nil : held)
+                // A rich editor's ⌫ lands inexactly, so its settle waits and the audit judges it.
+                steps += settle(context, profile: profile, hard: writes)
             }
             if let above = breakAbove {
                 // The line break above goes last, by one ⌫ from a caret on the emptied lines, so nothing above them is ever selected;
@@ -125,11 +124,9 @@ extension PhysicalPlanner {
         if let selection = context.selection, let model = context.model {
             let check = selectingByKeys(selection, context: &context, profile: profile)
                 + checkSelectedText(model.substring(selection), context: context, profile: profile)
-            let over = typedOver(selection, context: context, profile: profile)
             context.applyEdit(range: selection, replacement: replacement)
-            // Blind (typeText) over-type: soft, so a mismatch does not abort
-            // the `setMode(.insert)` behind an `o`/`O`/`i`.
-            let steps = check + [action] + stamped(settle(context, profile: profile, hard: profile.has(.insertText)), over)
+            // Typing waits, so a mismatch does not abort the `setMode(.insert)` behind an `o`/`O`/`i`.
+            let steps = check + [action] + settle(context, profile: profile, hard: profile.has(.insertText))
             // Chromium leaves a new empty paragraph out of `AXValue` until it holds text, so later settles stop checking the length.
             if !profile.has(.insertText), context.breaks != nil, replacement.contains("\n") {
                 context.unknown.insert(.length)
@@ -152,20 +149,6 @@ extension PhysicalPlanner {
         steps.append(.press(.selectRight, count: model.graphemes(in: range)))
         context.selection = range
         return steps + settle(context, profile: profile)
-    }
-
-    /// The field length typing over `selection` replaces, which a settle after it checks is gone.
-    private static func typedOver(_ selection: Range<Int>, context: Context, profile: CapabilityProfile) -> Int? {
-        profile.has(.insertText) || selection.isEmpty ? nil : context.field(selection).count
-    }
-
-    private static func stamped(_ steps: [PhysicalStep], _ typedOver: Int?) -> [PhysicalStep] {
-        guard let typedOver else { return steps }
-        return steps.map { step in
-            guard case .softSettle(var expectation) = step else { return step }
-            expectation.typedOver = typedOver
-            return .softSettle(expectation)
-        }
     }
 
     /// A typed `\n` makes no paragraph in Chromium's rich text, and ⏎ would send a chat message, so web content pastes it.
@@ -214,11 +197,9 @@ extension PhysicalPlanner {
         let action = profile.has(.insertText) ? .replaceSelection(transformed) : blindText(transformed, context: context)
         let check = selectingByKeys(selection, context: &context, profile: profile)
             + checkSelectedText(original, context: context, profile: profile)
-        let over = typedOver(selection, context: context, profile: profile)
         context.applyEdit(range: selection, replacement: transformed)
-        // Blind (typeText) transform: soft. The poll still lets the following
-        // `collapseSelection` land its caret on a settled field.
-        return check + [action] + stamped(settle(context, profile: profile, hard: profile.has(.insertText)), over)
+        // Typing waits, which lets the following `collapseSelection` land its caret on a settled field.
+        return check + [action] + settle(context, profile: profile, hard: profile.has(.insertText))
     }
 
     private static let indentUnit = "    "
@@ -280,9 +261,8 @@ extension PhysicalPlanner {
         }
         steps += barrier
         steps.append(profile.has(.insertText) ? .replaceSelection(joined) : .typeText(joined))
-        let over = typedOver(range, context: context, profile: profile)
         context.applyEdit(range: range, replacement: joined)
-        // Settle follows the edit; blind (typeText) join is soft.
-        return steps + stamped(settle(context, profile: profile, hard: profile.has(.insertText)), over)
+        // Settle follows the edit; typing waits.
+        return steps + settle(context, profile: profile, hard: profile.has(.insertText))
     }
 }

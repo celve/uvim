@@ -178,10 +178,12 @@ extension Sim {
         )
     }
 
-    mutating func learn(from observed: Learning.Observation, audit: Audit.Verdict? = nil, compared: Bool = false) {
+    mutating func learn(
+        from observed: Learning.Observation, audit: Audit.Verdict? = nil, compared: Bool = false, passed: Set<Capability> = []
+    ) {
         guard var learner else { return }
         let command = Learning.Command(
-            observed: observed, run: attribution.evidence, missedRoute: attribution.missedRoute, departed: departure != nil,
+            observed: observed, run: stopped, passed: passed, missedRoute: missedRoute, departed: departure != nil,
             snapshotCounted: true, model: learner.model, rung: learner.rung, versions: learner.versions, audit: audit,
             compared: compared
         )

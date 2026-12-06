@@ -37,6 +37,8 @@ public struct Sim {
     public var writesDeadenKeys = false
     /// Slack's composer at times (LIN-3277): typing over a selection an AX write made goes in at its start and leaves it.
     public var typesBesideWrittenSelection = false
+    /// The same for an AX text write over a selection: its text goes in at the selection's start and leaves it.
+    public var insertsBesideSelection = false
     private var selectionWritten = false
     private var keysDead = false
 
@@ -219,11 +221,17 @@ public struct Sim {
     /// Slack 4.53.287 (2026-12-06): ⌫ over a selection deletes it, then the character after it reads selected.
     public var selectsAfterDelete = false
 
+    /// ⌫ over a selection takes the character before it too.
+    public var deletesBeforeSelection = false
+
     /// What each command's audit found, in order.
     public internal(set) var audits: [Audit] = []
 
     /// Each `caretOff`'s repair, in order.
     var repairs: [CommandLoop<Sim>.CaretRepair] = []
+
+    /// What each undo of a `textOff` attempt did, in order.
+    var undos: [CommandLoop<Sim>.Undo] = []
 
     /// An input method is selected, so what Insert-mode keys type is not what the typed log says.
     public var inputMethod = false
@@ -279,14 +287,15 @@ public struct Sim {
     public var retryDeadlinePassesInPaste = false
     var inRetry = false
     public internal(set) var settleFailures = 0
-    /// Soft settles that missed, which ring nothing and abort nothing, as the executor logs them.
-    public internal(set) var softMisses = 0
+    /// Waits that missed, which ring nothing and abort nothing, as the executor logs them.
+    public internal(set) var waitMisses = 0
     public private(set) var unsupportedSteps = 0
     /// Keys pressed, ignored ones included.
     public private(set) var presses = 0
 
-    /// The last command's evidence from its settles.
-    public internal(set) var attribution = RunAttribution()
+    /// What the guard that stopped the last command's run taught, and the optional route it checked.
+    public internal(set) var stopped: [Evidence] = []
+    public internal(set) var missedRoute: Route?
 
     private var monitor = RawMonitor()
 
@@ -521,7 +530,7 @@ extension Sim: CommandHost {
         defer { self.quiet = false }
         let abortedAt = execute(plan.steps, generated: generated)
         abortedStep = abortedAt.map { plan.steps[$0] }
-        let refuted = attribution.evidence.first { $0.outcome == .refutes }?.question.capability
+        let refuted = stopped.first { $0.outcome == .refutes }?.question.capability
         return CommandLoop.Ran(
             executed: abortedAt == nil, abortedAt: abortedAt, learned: lastLearned, refuted: refuted, heldBell: heldBell,
             departed: departure != nil
@@ -530,9 +539,11 @@ extension Sim: CommandHost {
 
     mutating func record(
         _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning, from before: VimState.Mode,
-        reading: CommandLoop<Sim>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool
+        reading: CommandLoop<Sim>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool, passed: Set<Capability>,
+        blamed: Evidence?
     ) {
-        learn(from: reading.observed, audit: audit, compared: compared)
+        if let blamed { stopped.append(blamed) }
+        learn(from: reading.observed, audit: audit, compared: compared, passed: passed)
     }
 
     mutating func recordAttempt(
@@ -668,11 +679,18 @@ extension Sim: CommandHost {
 
     mutating func audited(
         _ audit: Audit, goal: Goal?, read: CommandLoop<Sim>.AuditRead?, executed: Bool, repair: CommandLoop<Sim>.CaretRepair?,
-        retry: Capability?
+        retry: Capability?, undo: CommandLoop<Sim>.Undo?
     ) {
         audits.append(audit)
         if let repair { repairs.append(repair) }
+        if let undo { undos.append(undo) }
     }
+
+    /// The fake field shows an edit at once.
+    func holdsStill(_ value: String) -> Bool { true }
+
+    /// A ⌘Z the field holds past the Controller's wait shows only at the next command.
+    func awaitValue(_ want: String) -> String? { shownValue }
 
     /// The Sim rings for no failed settle, so the runtime's quiet run is its plain one.
     @discardableResult
@@ -738,7 +756,15 @@ extension Sim: StepHost {
 
     mutating func replaceSelection(_ replacement: String) -> Int32? {
         landLateHistory()
-        if !swallowsReplace { applyReplace(replacement) }
+        guard !swallowsReplace else { return nil }
+        guard insertsBesideSelection, !selection.isEmpty else {
+            applyReplace(replacement)
+            return nil
+        }
+        let kept = selection
+        selection = kept.lowerBound..<kept.lowerBound
+        applyReplace(replacement)
+        selection = kept
         return nil
     }
 
@@ -859,7 +885,7 @@ extension Sim: StepHost {
     }
 
     /// The executor beeps here; the Sim counts the failure from the run, and holds the bell of a quiet attempt as the executor does.
-    mutating func refused(_ expectation: Expectation, _ read: Read, soft: Bool) {
+    mutating func refused(_ expectation: Expectation, _ read: Read) {
         if quiet { heldBell = true }
     }
 }

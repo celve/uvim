@@ -19,7 +19,7 @@ func lesson(_ store: inout BeliefStore, model: ReadModel, snapshot: (OffsetsAnsw
 }
 
 func writeStrike(_ expectation: Expectation, selection: Range<Int>?, length: Int?) -> Evidence.Why? {
-    var run = RunAttribution()
+    var run = Recorded()
     run.record(.replaceSelection("x"))
     run.record(.settle(expectation), passed: false, selection: selection, length: length)
     return run.evidence.first?.why
@@ -222,7 +222,7 @@ func testBeliefModel() {
     var valueConfirmed = BeliefStore()
     precondition(!lesson(&valueConfirmed, model: ReadModel(answer: .value), snapshot: (.value, supportsValue, .value)).recorded
                  && valueConfirmed.beliefs.isEmpty, "value needs no date")
-    var textChecked = RunAttribution()
+    var textChecked = Recorded()
     textChecked.record(.setSelection(0..<4))
     textChecked.record(.settle(Expectation(selection: 0..<4, length: 7, selectedText: "one\n")), passed: false,
                        selection: 0..<4, length: 7, selectedText: "two\n")
@@ -237,17 +237,17 @@ func testBeliefModel() {
     precondition(lesson(&plainField, model: ReadModel(answer: .value, source: .plain), snapshot: (.value, nil, .value),
                         source: .plain, run: textChecked.evidence).move == nil && plainField.beliefs.isEmpty,
                  "a field with no children has no breaks to learn about")
-    var wrongRange = RunAttribution()
+    var wrongRange = Recorded()
     wrongRange.record(.setSelection(0..<4))
     wrongRange.record(.settle(Expectation(selection: 0..<4, length: 7, selectedText: "one\n")), passed: false,
                       selection: 1..<5, length: 7, selectedText: "ne\nt")
     precondition(wrongRange.evidence == [Evidence(.write(.writeSelection), .refutes, why: .moved, seen: .settle(1))])
-    var unanswered = RunAttribution()
+    var unanswered = Recorded()
     unanswered.record(.setSelection(0..<4))
     unanswered.record(.settle(Expectation(selection: 0..<4, length: 7, selectedText: "one\n")), passed: false,
                       selection: 0..<4, length: 7, selectedText: nil)
     precondition(unanswered.evidence.isEmpty)
-    var sideOnly = RunAttribution()
+    var sideOnly = Recorded()
     sideOnly.record(.settle(Expectation(selection: 0..<4, length: 7, edge: .paragraphEnd, selectedText: "one")), passed: false,
                     selection: 0..<4, length: 7, selectedText: "one")
     precondition(sideOnly.evidence.isEmpty)
@@ -266,7 +266,7 @@ func testBeliefModel() {
     webWord.longest = 3
     precondition(webWord.blamed(observed: 0..<0) == nil && webWord.checkedKey == nil)
     precondition(judged(webWord, 0..<5) == key(.wordKeys, .neutral, .webContent) && judged(webWord, 1..<2) == nil)
-    var neutralRun = RunAttribution()
+    var neutralRun = Recorded()
     neutralRun.record(.press(.paragraphStart, count: 1))
     neutralRun.record(.settle(offLine), passed: false, selection: 2..<2)
     precondition(neutralRun.evidence == [Evidence(.key(.lineStartKey), .neutral, why: .paragraphLines, seen: .settle(1))])
@@ -289,7 +289,7 @@ func testBeliefModel() {
     let aimedEnd = Expectation(landing: .exact(4..<4), blame: Expectation.Blame(capability: .lineEndKey, unmoved: [], offTarget: true))
     precondition(judged(aimedEnd, 6..<6) == key(.lineEndKey, .refutes, .offTarget) && aimedEnd.blamed(observed: 6..<6) == .lineEndKey)
     precondition(Learning.teaches(supportsValue) && Learning.teaches(textChecked.evidence[0]) && !Learning.teaches(.offsets(.neutral, .noBreaks)))
-    precondition(Learning.teaches(struck.evidence[0]) && !Learning.teaches(passed.evidence[0]) && !Learning.teaches(neutralRun.evidence[0]))
+    precondition(Learning.teaches(struck.evidence[0]) && !Learning.teaches(neutralRun.evidence[0]))
 
     for capability in Capability.allCases {
         let question = Question(capability)
@@ -374,7 +374,6 @@ func testBeliefModel() {
     precondition(textChecked.evidence[0].traceFields == "q=offsets refutes why=text-check seen=settle@1")
     precondition(neutralRun.evidence[0].traceFields == "q=lineStartKey neutral why=paragraph-lines seen=settle@1")
     precondition(struck.evidence[0].traceFields == "q=writeSelection refutes why=moved seen=settle@1")
-    precondition(passed.evidence[0].traceFields == "q=insertText supports why=settled seen=settle@1")
     precondition(moved.traceLines(rung: learnRung, versions: learnVersions)
         == ["offsets value→textContent why=plain=textContent rung=\(learnRung) engine=1.49.1 → republish"])
     let lengthStrike = Evidence(.write(.insertText), .refutes, why: .length, seen: .settle(3))
@@ -384,9 +383,9 @@ func testBeliefModel() {
         == ["skip=already-committed q=insertText why=length"])
     precondition(Learning.Lesson(refuted: lengthStrike, skip: .strike, strikes: 2).traceLines(rung: learnRung, versions: learnVersions)
         == ["strike 2/3 q=insertText why=length rung=\(learnRung)"])
-    precondition(ignoredDelete[1].traceFields == "q=insertText refutes why=unchanged seen=settle@3")
+    precondition(ignoredDelete[0].traceFields == "q=insertText refutes why=length seen=settle@3")
     precondition(ignoredOnce.traceLines(rung: learnRung, versions: learnVersions)
-        == ["commit q=insertText why=unchanged rung=\(learnRung) ver=1.49.1 → republish"])
+        == ["commit q=insertText why=length rung=\(learnRung) ver=1.49.1 → republish"])
     precondition(Expectation(selection: 10..<15, length: 21, selectedText: "hello").traceFields(text: true)
         == "sel=10..15 len=21 text=\"hello\"")
     precondition(Expectation(selection: 10..<15, length: 21, selectedText: "hello").traceFields == "sel=10..15 len=21 text=(5)")
@@ -573,6 +572,6 @@ func testBeliefsEndToEnd() {
     chipKey.reboundChords = [.paragraphStart: .paragraphEnd]
     chipKey.type("0")
     precondition(chipKey.settleFailures == 1 && chipKey.blamed.isEmpty)
-    precondition(chipKey.attribution.evidence.contains { $0.question == .key(.lineStartKey) && $0.outcome == .neutral && $0.why == .paragraphLines })
+    precondition(chipKey.stopped.contains { $0.question == .key(.lineStartKey) && $0.outcome == .neutral && $0.why == .paragraphLines })
     precondition(chipKey.learner!.lessons.last?.committed == nil && chipKey.profile.has(.lineStartKey))
 }

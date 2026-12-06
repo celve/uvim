@@ -6,8 +6,6 @@ struct StepRunner<Host: StepHost> {
     struct Miss {
         let index: Int
         let expectation: Expectation
-        /// A soft settle's, which fails the run only where the ⌫ before it was ignored or typing kept the selection.
-        let soft: Bool
         /// It ended the run.
         let failed: Bool
         let read: Host.Read
@@ -19,7 +17,9 @@ struct StepRunner<Host: StepHost> {
         var retried = false
     }
 
-    private(set) var attribution = RunAttribution()
+    /// What the guard that stopped the run taught, and the optional route it checked.
+    private(set) var evidence: [Evidence] = []
+    private(set) var missedRoute: Route?
     /// The step that ended the run, or the last one where keys after the last commit met the focus gone.
     private(set) var abortedAt: Int?
     /// Why the run stopped sending keys, which then teach nothing about the field.
@@ -31,6 +31,9 @@ struct StepRunner<Host: StepHost> {
 
     /// The field may show only generated text: the snapshot read it so, or a settle expected it empty (LIN-1930).
     private var generated: Bool
+    private var steps: [PhysicalStep] = []
+    /// What each AX write returned, by its index, where that was an error.
+    private var writeErrors: [Int: Int32] = [:]
     private var keysLeft: Int?
     /// Carets this run's settles kept, for `.between` landings.
     private var kept: [Int: Int] = [:]
@@ -50,7 +53,19 @@ struct StepRunner<Host: StepHost> {
     /// Runs `steps` against `host` from what the snapshot read as `generated`, pressing at most `keys` keys where it is given.
     static func run(_ steps: [PhysicalStep], generated: Bool = false, keys: Int? = nil, host: inout Host) -> StepRunner {
         var runner = StepRunner(generated: generated, keys: keys)
+        runner.steps = steps
         runner.walk(steps, host: &host)
+        if runner.departure == nil, let stop = runner.misses.last, stop.failed {
+            // The guard as it ran, its `.between` made exact from the carets kept before it.
+            var ran = steps
+            ran[stop.index] = .settle(stop.expectation)
+            let stopped = Guards.stopped(
+                at: stop.index, in: ran, selection: stop.read.selection, length: stop.read.length,
+                selectedText: stop.read.selectedText, writeErrors: runner.writeErrors, misfit: !stop.misfit.isEmpty
+            )
+            runner.evidence = stopped.evidence.map { [$0] } ?? []
+            runner.missedRoute = stopped.missedRoute
+        }
         return runner
     }
 
@@ -59,17 +74,10 @@ struct StepRunner<Host: StepHost> {
             var step = planned
             if case .settle(let expectation) = planned { step = .settle(expectation.resolving(kept)) }
             misfit = []
-            let (passed, read) = perform(step, at: index, host: &host)
-            // A step the focus left judged nothing of this field.
-            if passed || departure == nil {
-                attribution.record(
-                    step, passed: passed, selection: read?.selection, length: read?.length, selectedText: read?.selectedText,
-                    writeError: PhysicalPlanner.isWrite(step) || !passed ? writeError : nil, misfit: !misfit.isEmpty, converged: read?.passed
-                )
-            }
+            let passed = perform(step, at: index, host: &host)
             switch step {
             case .setSelection, .replaceSelection:
-                break
+                if let writeError { writeErrors[index] = writeError }
             default:
                 // The settle consumes the error; any other step ends its reach.
                 writeError = nil
@@ -86,8 +94,8 @@ struct StepRunner<Host: StepHost> {
         if !landed(host: &host) { abortedAt = max(0, steps.count - 1) }
     }
 
-    /// Whether the step passed, and what it read where it was a settle.
-    private mutating func perform(_ step: PhysicalStep, at index: Int, host: inout Host) -> (passed: Bool, read: Host.Read?) {
+    /// Whether the step passed.
+    private mutating func perform(_ step: PhysicalStep, at index: Int, host: inout Host) -> Bool {
         switch step {
         case .setSelection(let range):
             writeError = host.setSelection(range)
@@ -99,81 +107,76 @@ struct StepRunner<Host: StepHost> {
             // A chord the host has no key for rings, as a plan that cannot run in the field does.
             guard host.beginPress(chord) else {
                 host.bell()
-                return (false, nil)
+                return false
             }
             for _ in 0..<max(0, count) {
                 // A landing's keys and the deadline stop a run too: a long one holds the keyboard and floods the app (LIN-2104).
-                guard staysBeforeKey(of: step, host: &host), keysLeft != 0, !host.keysPastDeadline else { return (false, nil) }
+                guard staysBeforeKey(of: step, host: &host), keysLeft != 0, !host.keysPastDeadline else { return false }
                 keysLeft = keysLeft.map { $0 - 1 }
                 postedKeys = true
                 host.sendKey(chord)
             }
             host.endPress(chord)
-            return (count >= 0, nil)
+            return count >= 0
 
         case .typeText(let text):
             // A retry's deadline stops typing and the pasteboard's keys as it stops counted presses.
-            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return (false, nil) }
+            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return false }
             postedKeys = true
             host.typeText(text)
 
         case .clipboardCut:
-            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return (false, nil) }
+            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return false }
             postedKeys = true
             host.cut()
 
         case .clipboardCopy:
-            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return (false, nil) }
+            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return false }
             postedKeys = true
             host.copy()
 
         case .clipboardInsert(let content):
-            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return (false, nil) }
+            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return false }
             switch host.paste(content, at: index) {
             case .posted: postedKeys = true
             case .left(let left):
                 departure = left
-                return (false, nil)
-            case .late: return (false, nil)
+                return false
+            case .late: return false
             }
 
         case .captureSelectedText(let slot):
             guard let text = host.selectedText() else {
                 host.bell()
-                return (false, nil)
+                return false
             }
             captures[slot] = text
 
         case .settle(let expectation):
-            return settle(expectation, soft: false, at: index, host: &host)
-
-        case .softSettle(let expectation):
-            return settle(expectation, soft: true, at: index, host: &host)
+            return settle(expectation, at: index, host: &host)
 
         case .commit(let effect):
             // Keys the focus left did only part of what this records, and only an effect that survives an abort then applies.
             guard landed(host: &host) else {
                 if effect.survivesAbort { host.commit(effect, captures: captures) }
-                return (false, nil)
+                return false
             }
             host.commit(effect, captures: captures)
 
         case .bell:
             host.bell()
         }
-        return (true, nil)
+        return true
     }
 
-    /// A miss fails the run, but a soft settle's only where the ⌫ before it was ignored or the typing before it kept the selection:
-    /// blind keys before it promise nothing else.
-    private mutating func settle(
-        _ expectation: Expectation, soft: Bool, at index: Int, host: inout Host
-    ) -> (passed: Bool, read: Host.Read?) {
+    /// A guard's miss fails the run; a wait's goes on, since keys promise nothing the audit after the command does not judge.
+    private mutating func settle(_ expectation: Expectation, at index: Int, host: inout Host) -> Bool {
+        let wait = expectation.wait
         var read = host.settle(expectation, at: index, generated: generated)
         // The arrow landed on a stop the field hides: once more, and only once (LIN-1686, LIN-2050).
-        if !read.passed, read.hidden, !soft, let stop = expectation.stop {
+        if !read.passed, read.hidden, !wait, let stop = expectation.stop {
             misses.append(Miss(
-                index: index, expectation: expectation, soft: soft, failed: false, read: read, writeError: nil, misfit: [],
+                index: index, expectation: expectation, failed: false, read: read, writeError: nil, misfit: [],
                 retried: true
             ))
             if pressAgain(stop.chord, host: &host) {
@@ -183,24 +186,22 @@ struct StepRunner<Host: StepHost> {
         }
         generated = !read.passed || expectation.metByEmptyField
         if read.passed {
-            if !soft, let slot = expectation.keeps, let caret = read.selection?.lowerBound { kept[slot] = caret }
-            return (true, read)
+            if !wait, let slot = expectation.keeps, let caret = read.selection?.lowerBound { kept[slot] = caret }
+            return true
         }
-        // Only what the expectation asks about is read, as the runtime reads it.
-        let length = expectation.length == nil ? nil : read.length
-        let failed = !soft || expectation.kept(length: length)
-            || expectation.ignored(selection: expectation.landing == nil ? nil : read.selection, length: length)
-        if failed, !probedMisfit, !read.misfit.isEmpty, !attribution.judgesRefusedWrite(expectation) {
+        let failed = !wait
+        if failed, !probedMisfit, !read.misfit.isEmpty,
+           !Guards.judgesRefusedWrite(at: index, in: steps, writeErrors: writeErrors) {
             probedMisfit = true
             if host.generates(read.misfit) { misfit = read.misfit }
         }
         misses.append(Miss(
-            index: index, expectation: expectation, soft: soft, failed: failed, read: read, writeError: writeError,
+            index: index, expectation: expectation, failed: failed, read: read, writeError: writeError,
             misfit: misfit
         ))
-        guard failed else { return (true, read) }
-        if stays(fresh: true, host: &host) { host.refused(expectation, read, soft: soft) }
-        return (false, read)
+        guard failed else { return true }
+        if stays(fresh: true, host: &host) { host.refused(expectation, read) }
+        return false
     }
 
     /// Whether the focus is still where the command was verified; once not, the run says why.
@@ -272,8 +273,8 @@ protocol StepHost {
 
     mutating func commit(_ effect: VimEffect, captures: [CaptureSlot: String])
     mutating func bell()
-    /// A settle failed the run with the focus still on the field.
-    mutating func refused(_ expectation: Expectation, _ read: Read, soft: Bool)
+    /// A guard failed the run with the focus still on the field.
+    mutating func refused(_ expectation: Expectation, _ read: Read)
     /// A fresh read of the field's tree finds text its page generates over all of each run, in field offsets.
     mutating func generates(_ runs: [Range<Int>]) -> Bool
 }

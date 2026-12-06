@@ -415,7 +415,7 @@ func testUnreachableLines() {
     precondition(settleTraces(dia1Count).last == "sel=105..105 len=491", "3j counts the lines Linear shows, keeping column 2")
     let dia1dd = dia1Planning("dd", caret: 53)
     precondition(checkedTexts(dia1dd) == ["Numbered one2."], "AXSelectedText runs through the next item's marker")
-    precondition(settleTraces(dia1dd).last == "soft sel=54..54 len=nil", "a list renumbers, so the length goes unchecked")
+    precondition(settleTraces(dia1dd).last == "wait sel=54..54 len=nil", "a list renumbers, so the length goes unchecked")
     precondition(dia1Planning("$", caret: 0, profile: removing([.lineEndKey], from: writeKeys)).steps.prefix(3)
                  == [.setSelection(51..<51), .press(.selectRight, count: 1), .press(.right, count: 1)],
                  "a write at a list marker lands by where the caret was, so the line's end is reached from inside it")

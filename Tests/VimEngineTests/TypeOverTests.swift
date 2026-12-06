@@ -18,59 +18,48 @@ func testTypeOver() {
     let userOn = CapabilityResolver.resolve(probed: typingProfile, config: [.typeOver: ConfigChoice(override: .on)], learned: [.typeOver])
     precondition(userOn.profile.has(.typeOver))
 
-    var typed = Expectation(selection: 13..<13, length: 15)
-    (typed.typedOver, typed.typedOverWrite) = (1, true)
-    var missed = RunAttribution()
-    missed.record(.softSettle(typed), passed: true, selection: 12..<12, length: 14)
-    precondition(missed.evidence.isEmpty, "a soft miss supports nothing")
-    var unmoved = RunAttribution()
-    unmoved.record(.softSettle(typed), passed: true, selection: 12..<13, length: 15, converged: false)
-    precondition(unmoved.evidence.isEmpty, "nor one whose length happens to match")
-    var unmeasured = RunAttribution()
-    var lengthless = Expectation(selection: 13..<13)
-    (lengthless.typedOver, lengthless.typedOverWrite) = (1, true)
-    unmeasured.record(.softSettle(lengthless), passed: true, selection: 13..<13, converged: true)
-    precondition(unmeasured.evidence.isEmpty, "nor one that read no length")
     let long = String(repeating: "ab", count: 10_000)
     precondition(PhysicalPlanner.removeInsertion(
-        "a\u{301}", from: FieldSnapshot(capabilities: typingProfile, text: long + "a\u{301}a\u{301}c", selection: 0..<0),
+        from: FieldSnapshot(capabilities: typingProfile, text: long + "a\u{301}a\u{301}c", selection: 0..<0),
         leaving: FieldSnapshot(capabilities: typingProfile, text: long + "a\u{301}c", selection: 0..<0)
     ) != nil, "the run is found past a long common text")
+    precondition(PhysicalPlanner.removeInsertion(
+        from: FieldSnapshot(capabilities: typingProfile, text: "abc", selection: 0..<0),
+        leaving: FieldSnapshot(capabilities: typingProfile, text: "abd", selection: 0..<0)
+    ) == nil, "a change that is no one inserted run is not removed")
 
-    var overOne = Expectation(length: 3)
-    overOne.typedOver = 1
-    let typedOn: (PhysicalStep) -> [PhysicalStep] = { [$0, .typeText("x"), .softSettle(overOne)] }
-    let judged = { (steps: [PhysicalStep]) -> Bool? in
-        guard case .softSettle(let expectation)? = PhysicalPlanner.judgingTypedOver(steps).last else { return nil }
-        return expectation.typedOverWrite
-    }
-    precondition(judged(typedOn(.setSelection(0..<1))) == true)
-    precondition(judged([.setSelection(0..<0)] + typedOn(.press(.selectRight, count: 1))) == false, "arrows finished the selection")
+    let typedOn = { (first: PhysicalStep) in PhysicalPlan(steps: [first, .settle(Expectation(length: 3)), .typeText("x")]) }
+    precondition(typedOn(.setSelection(0..<1)).typesOverWrite() && typedOn(.setSelection(0..<1)).ways == [.writeSelection, .typeOver])
+    precondition(!PhysicalPlan(steps: [.setSelection(0..<0), .press(.selectRight, count: 1), .typeText("x")]).typesOverWrite(),
+                 "arrows finished the selection")
+    precondition(!typedOn(.setSelection(1..<1)).typesOverWrite(), "typing at a written caret replaces nothing")
 
     var field = typingSim("hello world abc", caret: 12)
     precondition(field.profile.statuses[.typeOver] == .unknown)
     field.type("rx")
-    precondition(field.text == "hello world abc" && field.settleFailures == 1)
-    precondition(field.attribution.evidence.contains { $0.question == .write(.typeOver) && $0.outcome == .refutes && $0.why == .kept })
-    precondition(field.learner!.lessons.last?.committed == .typeOver && field.profile.denies(.typeOver))
+    // LIN-3694: the typing beside the selection is undone, and the same `r` made again by ⇧→ keeps the verdict at once.
+    precondition(field.text == "hello world xbc" && field.audits.map(\.verdict) == [.textOff, .met] && field.undos == [.restored])
+    precondition(field.retries == 1 && field.bells == 0 && field.state.field.mode == .normal)
+    precondition(field.learner!.lessons.last?.kept == [.typeOver] && field.profile.denies(.typeOver))
     precondition(broken(field.learner!.store, rung: field.learner!.rung, versions: field.learner!.versions) == [.typeOver])
 
     let keyed = physical("rx", text: field.text, caret: field.caret, profile: field.profile)
     precondition(keyed.steps.contains(.press(.selectRight, count: 1)))
-    field.type("rx")
-    precondition(field.text == "hello world xbc" && field.settleFailures == 1)
-    precondition(!field.attribution.evidence.contains { $0.question == .write(.typeOver) }, "a selection keys made says nothing of writes")
+    field.type("hry")
+    precondition(field.text == "hello world ybc" && field.retries == 1 && field.undos == [.restored])
 
     var together = typingSim("hello world abc", caret: 12)
     together.undoesEditsTogether = true
     together.type("xrb")
-    precondition(together.text == "hello world bc" && together.settleFailures == 2 && together.profile.denies(.typeOver),
+    precondition(together.text == "hello world bc" && together.undos == [.redone] && together.retries == 1 && together.bells == 0
+                 && together.profile.denies(.typeOver),
                  "⇧⌘Z returns the earlier edit an undo step took back with the typing, which goes alone")
 
     var accent = typingSim("xa\u{301}bc", caret: 0)
     accent.undoesEditsTogether = true
     accent.type("xra")
-    precondition(accent.text == "a\u{301}bc" && accent.profile.denies(.typeOver), "the typed run ends on a whole character")
+    precondition(accent.text == "abc" && accent.undos == [.redone] && accent.profile.denies(.typeOver),
+                 "the typed run ends on a whole character")
 
     let held = FieldSnapshot(
         capabilities: denied, text: "ab\nw\nzz", selection: 3..<3,
@@ -89,9 +78,8 @@ func testTypeOver() {
         let text = keys == "J" ? "hello\nworld" : "hello world"
         var over = typingSim(text, caret: caret)
         over.type(keys)
-        precondition(over.text == text && over.settleFailures == 1 && over.profile.denies(.typeOver), "\(keys): undone and learned")
-        over.type(keys)
-        precondition(over.text == after && over.settleFailures == 1, "\(keys): then made by ⇧→")
+        precondition(over.text == after && over.undos == [.restored] && over.retries == 1 && over.bells == 0
+                     && over.profile.denies(.typeOver), "\(keys): undone, then made by ⇧→ in the same command")
     }
 
     let doc = listCodeDoc.map(\.0).joined(separator: "\n")
@@ -117,7 +105,7 @@ func testTypeOver() {
     plain.learn(with: Sim.Learner(probed: typingProfile))
     plain.type("rx")
     precondition(plain.text == "hello world xbc" && plain.settleFailures == 0 && plain.profile.statuses[.typeOver] == .unknown)
-    precondition(plain.attribution.evidence.contains { $0.question == .write(.typeOver) && $0.outcome == .supports(nil) })
+    precondition(plain.audits.map(\.verdict) == [.met] && plain.undos.isEmpty && plain.learner!.lessons.last?.kept == [])
     precondition(!physical("rx", text: plain.text, caret: 12, profile: plain.profile).steps.contains(.press(.selectRight, count: 1)))
 
     var empty = Sim(text: "ab\n\ncd", caret: 3, profile: typingProfile)

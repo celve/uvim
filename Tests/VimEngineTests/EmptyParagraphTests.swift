@@ -128,7 +128,7 @@ func testEmptyParagraphs() {
     let e78dd = e78Planning("dd", caret: 205).plan
     precondition(e78dd.traceShape == "P!P!P!!P?CC")
     precondition(settleTraces(e78dd)[2] == "sel=203..210 len=218 edge=start", "c49: ⇧→ ends in the blank line")
-    precondition(settleTraces(e78dd).last == "soft sel=203..203 len=nil", "and what AXValue shows after is a guess")
+    precondition(settleTraces(e78dd).last == "wait sel=203..203 len=nil", "and what AXValue shows after is a guess")
 
     var e78Keys = blankSim(e78Paragraphs, caret: 205)
     e78Keys.type("j")
@@ -167,7 +167,7 @@ func testEmptyParagraphs() {
     precondition(e78Logged.settleFailures == 1 && e78Logged.caret == 213, "c60")
     e78Logged.type("k")
     precondition(e78Logged.settleFailures == 2 && e78Logged.caret == 213, "c61: the caret stays in the blank line")
-    precondition(e78Logged.attribution.evidence.contains { $0.question == .key(.lineStartKey) && $0.why == .emptyParagraph })
+    precondition(e78Logged.stopped.contains { $0.question == .key(.lineStartKey) && $0.why == .emptyParagraph })
 
     // Two in a row, and at either end.
     var twoBlank = blankSim(["alpha", "", "", "omega"], caret: 0)
@@ -227,7 +227,7 @@ func testEmptyParagraphs() {
     emptied.type("cc")
     precondition(emptied.text == [e78Paragraphs[0], e78Paragraphs[1], "ccccccc", "", ""].joined(separator: "\n"))
     precondition(emptied.settleFailures == 0 && emptied.state.field.mode == .insert)
-    precondition(settleTraces(e78Planning("x", caret: 205).plan).last == "soft sel=203..203 len=217 edge=start",
+    precondition(settleTraces(e78Planning("x", caret: 205).plan).last == "wait sel=203..203 len=217 edge=start",
                  "a line that stays non-empty keeps its length")
 
     let middleBlank = blank(1)

@@ -100,7 +100,7 @@ func testInvisibleLineEnds() {
         wrapped.emulatesKeys = true
         wrapped.wrapWidth = 4
         wrapped.type(keys)
-        precondition(wrapped.text == after && wrapped.caret == landing && wrapped.settleFailures == 0 && wrapped.softMisses == 0,
+        precondition(wrapped.text == after && wrapped.caret == landing && wrapped.settleFailures == 0 && wrapped.waitMisses == 0,
                      "\(keys) by paragraph keys in a wrapped field: \(wrapped.text.debugDescription) at \(wrapped.caret)")
     }
     for (text, caret, keys, ignored, blamed) in [
@@ -128,7 +128,7 @@ func testInvisibleLineEnds() {
     routeMiss.emulatesKeys = true
     routeMiss.ignoredChords = [.right]
     routeMiss.type("j")
-    precondition(routeMiss.blamed.isEmpty && routeMiss.attribution.missedRoute == .lineEnd, "\(routeMiss.blamed)")
+    precondition(routeMiss.blamed.isEmpty && routeMiss.missedRoute == .lineEnd, "\(routeMiss.blamed)")
     var pulledBack = Sim(text: "aa\u{200B}\nbb\u{200B}\ncc\u{200B}", caret: 1, profile: keyProfile)
     pulledBack.emulatesKeys = true
     pulledBack.pullsBackFromLineEnds = true
@@ -172,7 +172,7 @@ func testInvisibleLineEnds() {
                         var ends: [Int] = []
                         switch step {
                         case .setSelection(let range): ends = [range.lowerBound, range.upperBound]
-                        case .settle(let expectation), .softSettle(let expectation):
+                        case .settle(let expectation):
                             if case .exact(let range)? = expectation.landing { ends = [range.lowerBound, range.upperBound] }
                         default: break
                         }
@@ -205,7 +205,7 @@ func testInvisibleLineEnds() {
                                          "v\(motions) from \(start) in \(text.debugDescription) under \(profile): \(sim.selection)")
                             if op == "<Esc>" { sim.feed(op) } else { sim.type(op) }
                             results.append("\(sim.text.debugDescription) \(sim.caret) \(String(describing: sim.state.session.register("\""))) \(sim.bells)")
-                            precondition(sim.settleFailures == 0 && sim.softMisses == 0, "v\(motions)\(op) from \(start) in \(text.debugDescription)")
+                            precondition(sim.settleFailures == 0 && sim.waitMisses == 0, "v\(motions)\(op) from \(start) in \(text.debugDescription)")
                         }
                         precondition(results[0] == results[1], "v\(motions)\(op) from \(caret) in \(text.debugDescription) under \(profile): \(results)")
                     }
@@ -235,7 +235,7 @@ func testInvisibleLineEnds() {
             lark.feed("<Esc>")
         }
         precondition(lark.text == after, "\(keys) in \(text.debugDescription): \(lark.text.debugDescription)")
-        precondition(lark.settleFailures == 0 && lark.softMisses == 0 && lark.bells == 0 && lark.unsupportedSteps == 0, keys)
+        precondition(lark.settleFailures == 0 && lark.waitMisses == 0 && lark.bells == 0 && lark.unsupportedSteps == 0, keys)
     }
     // The same in Chromium's paragraphs, where a field offset past a run is the next line's start, so only the text's end and a run's inside are off limits.
     for text in ["hello\(zw)", "hi there\(zw)\nworld\(zw)", "a\(zw)\u{2060}\nb c", zw, "x\n\(zw)\ny z\u{FEFF}", "one\(zw)\n\(zw)\nthree\(zw)"] {
@@ -256,7 +256,7 @@ func testInvisibleLineEnds() {
                         var ends: [Int] = []
                         switch step {
                         case .setSelection(let range): ends = [range.lowerBound, range.upperBound]
-                        case .settle(let expectation), .softSettle(let expectation):
+                        case .settle(let expectation):
                             if case .exact(let range)? = expectation.landing { ends = [range.lowerBound, range.upperBound] }
                         default: break
                         }
@@ -326,7 +326,7 @@ func testInvisibleLineEnds() {
             var native = Sim(text: "hello\(zw)\nworld\(zw)", caret: caret, profile: profile)
             native.emulatesKeys = true
             native.type(keys)
-            precondition(native.text == after && native.settleFailures == 0 && native.softMisses == 0 && native.bells == 0,
+            precondition(native.text == after && native.settleFailures == 0 && native.waitMisses == 0 && native.bells == 0,
                          "\(keys) from \(caret) under \(profile): \(native.text.debugDescription)")
         }
     }

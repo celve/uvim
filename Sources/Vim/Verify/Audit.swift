@@ -16,6 +16,9 @@ public struct Audit: Equatable, Sendable {
         case unreadable
     }
 
+    /// The classes of a command that did not do what it meant to the text.
+    public static let failures: Set<Verdict> = [.noEffect, .selectionOff, .textOff]
+
     public enum Unread: String, Sendable {
         /// The plan predicts no text, as in the blind lane or after `u`.
         case goal

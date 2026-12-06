@@ -32,13 +32,16 @@ public struct Verdicts: Equatable, Sendable {
     /// Attempts a command makes at most, the first included.
     public static let attempts = 3
 
-    /// The way an attempt that changed no text failed by: the write or key its run refuted, else, in a run every check passed,
-    /// its text write; nil where its audit is another class, as after a `textOff`, which only an undo could go round, or where
-    /// a check the run blamed on nothing stopped it.
-    public static func blame(_ audit: Audit, plan: PhysicalPlan, refuted: Capability?, abortedAt: Int?) -> Capability? {
-        guard audit.verdict == .noEffect || audit.verdict == .selectionOff else { return nil }
+    /// The way a failed attempt failed by: the write or key its run refuted, else, in a run every check passed, typing over a
+    /// selection an AX write made where the text is off (`written` where the one it began with was), else its text write; nil
+    /// where its audit is no failure, or where a check the run blamed on nothing stopped it.
+    public static func blame(
+        _ audit: Audit, plan: PhysicalPlan, refuted: Capability?, abortedAt: Int?, written: Bool = false
+    ) -> Capability? {
+        guard Audit.failures.contains(audit.verdict) else { return nil }
         if let refuted { return refuted }
         guard abortedAt == nil else { return nil }
+        if audit.verdict == .textOff, plan.typesOverWrite(written: written) { return .typeOver }
         return plan.steps.contains { if case .replaceSelection = $0 { return true } else { return false } } ? .insertText : nil
     }
 

@@ -4,7 +4,6 @@ private struct Unwritable: Error {}
 
 func testLearningStep() {
     let miss = Evidence(.key(.lineEndKey), .refutes, why: .unmoved, seen: .settle(1))
-    let pass = Evidence(.key(.lineEndKey), .supports(nil), why: .settled, seen: .settle(1))
     let textCheck = Evidence.offsets(.refutes, .textCheck, seen: .settle(1))
     let plain = Learning.Observation(before: .value, source: .start)
     func command(_ run: [Evidence], observed: Learning.Observation = plain) -> Learning.Command {
@@ -44,7 +43,9 @@ func testLearningStep() {
     // Passing teaches nothing, so it opens no store, and still breaks a row of strikes.
     for _ in 1..<Strikes.limit { _ = learn(command([miss]), &counts) }
     precondition(counts.verdicts.session.runs(.lineEndKey) == Strikes.limit - 1 && opened == Strikes.limit - 1)
-    precondition(learn(command([pass]), &counts) == .learned(Learning.Lesson(), rung: learnRung))
+    var pass = command([])
+    pass.passed = [.lineEndKey]
+    precondition(learn(pass, &counts) == .learned(Learning.Lesson(), rung: learnRung))
     precondition(counts.verdicts.session.runs(.lineEndKey) == 0 && opened == Strikes.limit - 1)
     for count in 1...Strikes.limit {
         guard case .learned(let lesson, learnRung) = learn(command([miss]), &counts) else { preconditionFailure() }
@@ -105,7 +106,8 @@ func testLearningStep() {
     counts = Learning.Counts()
     _ = learn(command([miss]), &counts)
     precondition(counts.verdicts.session.runs(.lineEndKey) == 1)
-    var failing = command([pass, Evidence(.write(.insertText), .refutes, why: .length)])
+    var failing = command([Evidence(.write(.insertText), .refutes, why: .length)])
+    failing.passed = [.lineEndKey]
     failing.missedRoute = Route.allCases[0]
     do {
         _ = try Learning.learn(from: failing, counts: &counts) { change in

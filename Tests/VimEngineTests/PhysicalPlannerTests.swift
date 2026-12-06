@@ -56,7 +56,7 @@ func testPhysicalPlanner() {
         .press(.deleteBack, count: 1),
         // Blind DELETE is soft: a mismatch here must NOT abort the setMode below —
         // this is the ChatGPT "ciw won't enter insert" bug.
-        .softSettle(deleting(Expectation(selection: 4..<4, length: 10), 4..<9, before: 15)),
+        .settle(waiting(Expectation(selection: 4..<4, length: 10))),
         .commit(.deleted(into: nil, content: .literal("hello"), wise: .character)),
         .commit(.setMode(.insert)),
         .commit(.setInsertStart(4)),
@@ -84,7 +84,7 @@ func testPhysicalPlanner() {
         .settle(Expectation(selection: 4..<9, length: 15)),
         .settle(Expectation(selection: 4..<9, length: 15, selectedText: "hello")),
         .press(.deleteBack, count: 1),
-        .softSettle(deleting(Expectation(selection: 4..<4, length: 10), 4..<9, before: 15)),
+        .settle(waiting(Expectation(selection: 4..<4, length: 10))),
         .commit(.deleted(into: nil, content: .literal("hello"), wise: .character)),
         .commit(.setMode(.insert)),
         .commit(.setInsertStart(4)),
@@ -99,7 +99,7 @@ func testPhysicalPlanner() {
     // `o` opens a line and enters insert on the blind lane too: the typed newline
     // is a soft settle, so a mismatch cannot swallow the mode change.
     let oNoInsert = physical("o", text: "hello", caret: 0, profile: noInsertProfile)
-    precondition(oNoInsert.steps.contains(.softSettle(Expectation(selection: 6..<6, length: 6))),
+    precondition(oNoInsert.steps.contains(.settle(waiting(Expectation(selection: 6..<6, length: 6)))),
                  "blind open-line must soft-settle the typed newline")
     precondition(oNoInsert.steps.contains(.commit(.setMode(.insert))))
 
@@ -108,7 +108,7 @@ func testPhysicalPlanner() {
     let ciwAX = physical("ciw", text: "say hello world", caret: 6, profile: noCursorProfile)
     precondition(ciwAX.steps.contains(.replaceSelection("")))
     precondition(ciwAX.steps.contains(.settle(Expectation(selection: 4..<4, length: 10))))
-    precondition(!ciwAX.steps.contains(.softSettle(Expectation(selection: 4..<4, length: 10))),
+    precondition(!ciwAX.steps.contains(.settle(waiting(Expectation(selection: 4..<4, length: 10)))),
                  "the AX delete path must remain a hard settle")
 
     // Blind delete IS the cut: fire-and-forget, the register holds a marker.
@@ -481,6 +481,4 @@ func testSelectedTextCheck() {
 
     let checkedCiw = traced("ciw", text: "say hello world", caret: 6, profile: readProfile)
     precondition(checkedCiw.plan.traceShape == "P2P5!!P?CCC")
-    precondition(!checkedCiw.abortedAtTextCheck(nil) && !checkedCiw.abortedAtTextCheck(2))
-    precondition(checkedCiw.abortedAtTextCheck(3))
 }

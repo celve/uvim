@@ -37,10 +37,6 @@ public struct Evidence: Equatable, Sendable {
         case moved
         /// Offsets held, but not the paragraph side the markers had to confirm.
         case edge
-        /// A text write that returned no error left the field as the passing settle before it read it.
-        case unchanged
-        /// Typing over a selection left it in the field, the typed text beside it.
-        case kept
         case unmoved
         case leftSelection = "left-selection"
         case leftCaret = "left-caret"
@@ -65,6 +61,7 @@ public struct Evidence: Equatable, Sendable {
         /// The audit's classes, for a way an attempt put off.
         case noEffect = "no-effect"
         case selectionOff = "selection-off"
+        case textOff = "text-off"
         case otherFailure = "other-failure"
     }
 
@@ -76,6 +73,7 @@ extension Evidence.Why {
         switch failure {
         case .noEffect: self = .noEffect
         case .selectionOff: self = .selectionOff
+        case .textOff: self = .textOff
         default: self = .otherFailure
         }
     }

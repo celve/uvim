@@ -81,7 +81,8 @@ public enum Learning {
     /// The snapshot's offsets evidence already moved its answer, so `run` holds the command's settles alone.
     public static func learn(
         store: inout BeliefStore, strikes: inout Strikes, rung: String, editor: String? = nil, versions: Versions, model: ReadModel,
-        observed snapshot: Observation, run: [Evidence], audit: Audit.Verdict? = nil, putOff: [Verdicts.Way] = [],
+        observed snapshot: Observation, run: [Evidence], passed: Set<Capability> = [], audit: Audit.Verdict? = nil,
+        putOff: [Verdicts.Way] = [],
         reach: Verdicts.Reach? = nil,
         overridden: (Capability) -> Bool, provenance: Provenance, tally: Tally
     ) -> Lesson {
@@ -105,7 +106,7 @@ public enum Learning {
             if moved, let why { lesson.move = Move(from: snapshot.before, to: answer, why: why) }
         }
         lesson.republish = answer != model.answer || lesson.recorded
-        strikes.pass(run)
+        strikes.pass(passed)
         func settle(_ way: Verdicts.Way, _ reach: Verdicts.Reach) -> Settled {
             var settled = Settled(way: way, reach: reach)
             guard reach != .withdrawn else { return settled }
@@ -154,7 +155,9 @@ public enum Learning {
                 return lesson
             }
             lesson.strikes = strikes.strike(capability, judgedUnder: snapshot.after, app: versions.app)
-            guard lesson.strikes >= Strikes.limit(for: capability, why: refuted.why) else {
+            // The audit, not the guard, says whether the write changed nothing.
+            let why = audit == .noEffect ? .noEffect : refuted.why
+            guard lesson.strikes >= Strikes.limit(for: capability, why: why) else {
                 lesson.skip = .strike
                 return lesson
             }

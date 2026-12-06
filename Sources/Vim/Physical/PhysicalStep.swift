@@ -29,18 +29,9 @@ public enum PhysicalStep: Equatable, Sendable {
     /// AX: read the selected text into the slot without touching anything.
     case captureSelectedText(into: CaptureSlot)
 
-    /// Wait for the field to converge on the planner's prediction; on timeout,
-    /// ring and end the run, sparing only residency. Follows an **AX write** —
-    /// non-convergence means the write silently didn't take.
+    /// Wait for the field to converge on the planner's prediction. A guard ends the run on timeout, ringing; a `wait` (after
+    /// posted keys) goes on, and the audit after the command judges what the keys did.
     case settle(Expectation)
-
-    /// The best-effort twin of `settle`, following a **blind** action
-    /// (synthesized keys). It polls the same way — so a later step that reads
-    /// AX state still sees the action land — but on timeout it **proceeds**
-    /// rather than aborting, and never rings. A blind action's exact result
-    /// was never ours to guarantee, so a mismatch is not a failure: it must
-    /// not take down the mode change that follows a blind `ciw`/`o`/`s`.
-    case softSettle(Expectation)
 
     /// Hand an effect to the reducer (capture slots resolved to literals).
     case commit(VimEffect)
@@ -60,7 +51,7 @@ public extension PhysicalStep {
             return true
         case .press(let chord, _):
             return chord.mutatesText
-        case .setSelection, .clipboardCopy, .captureSelectedText, .settle, .softSettle, .commit, .bell:
+        case .setSelection, .clipboardCopy, .captureSelectedText, .settle, .commit, .bell:
             return false
         }
     }
@@ -230,17 +221,8 @@ public struct Expectation: Equatable, Sendable {
     /// The keys before this settle finish the selection write before them, so it checks that write.
     public var checksWrite = false
 
-    /// The selection the ⌫ before this soft settle deletes, which the field still reads if the key did nothing.
-    public var deletes: Range<Int>?
-
-    /// The length the field had before that ⌫, where a settle there would have read one.
-    public var lengthBefore: Int?
-
-    /// The selection's length the typing before this settle replaced, which a field that kept it reads on top of `length`.
-    public var typedOver: Int?
-
-    /// That selection was an AX write, so the settle judges `typeOver`.
-    public var typedOverWrite = false
+    /// A wait after posted keys: a miss does not end the run, and teaches nothing.
+    public var wait = false
 
     /// Runs of field text the model holds as unreachable, either end of which is the same place (LIN-2370).
     public var equivalences: [Equivalence] = []
@@ -467,18 +449,6 @@ public struct Expectation: Equatable, Sendable {
         return looks && showsOnlyGeneratedText() ? metByEmptyField : met
     }
 
-    /// Whether a soft settle after a ⌫ reads the selection it `deletes`, at `lengthBefore` where both are known.
-    public func ignored(selection observed: Range<Int>?, length observedLength: Int?) -> Bool {
-        guard let deletes, !deletes.isEmpty, observed == deletes else { return false }
-        return lengthBefore == nil || observedLength == nil || observedLength == lengthBefore
-    }
-
-    /// Whether a settle after typing over `typedOver` reads the field longer by it: the typed text went in beside the selection.
-    public func kept(length observedLength: Int?) -> Bool {
-        guard let typedOver, typedOver > 0, let length, let observedLength else { return false }
-        return observedLength - length >= typedOver
-    }
-
     /// Chromium's `AXSelectedText` has a U+FFFC per text-less element, which `AXValue` leaves out.
     static func sameText(_ expected: String, _ observed: String?) -> Bool {
         guard let observed else { return false }
@@ -509,8 +479,7 @@ public struct Expectation: Equatable, Sendable {
         resolved.within = within
         resolved.route = route
         resolved.checksWrite = checksWrite
-        resolved.deletes = deletes
-        resolved.lengthBefore = lengthBefore
+        resolved.wait = wait
         resolved.equivalences = equivalences
         resolved.onBreak = onBreak
         return resolved
@@ -563,8 +532,7 @@ extension PhysicalStep {
         case .clipboardCopy: return "Y"
         case .clipboardInsert: return "V"
         case .captureSelectedText: return "G"
-        case .settle: return "!"
-        case .softSettle: return "?"
+        case .settle(let expectation): return expectation.wait ? "?" : "!"
         case .commit: return "C"
         case .bell: return "B"
         }

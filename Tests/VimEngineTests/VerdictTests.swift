@@ -28,8 +28,14 @@ func testVerdicts() {
     precondition(Verdicts.blame(noEffect, plan: written, refuted: nil, abortedAt: 1) == nil, "a run that stopped before it")
     let checked = PhysicalPlan(steps: written.steps + [.settle(Expectation(selection: 6..<6, length: 14))])
     precondition(Verdicts.blame(noEffect, plan: checked, refuted: nil, abortedAt: 3) == nil, "a check after the write that blamed nothing")
-    precondition(Verdicts.blame(Audit(.textOff, want: 6..<6, got: 6..<6), plan: written, refuted: .insertText, abortedAt: nil) == nil,
-                 "only an undo could go round after text it changed")
+    // LIN-3694: a `textOff` blames as the others do, and typing over a written selection before the text write.
+    let textOff = Audit(.textOff, want: 6..<6, got: 6..<6)
+    precondition(Verdicts.blame(textOff, plan: written, refuted: .writeSelection, abortedAt: 1) == .writeSelection)
+    precondition(Verdicts.blame(textOff, plan: written, refuted: nil, abortedAt: nil) == .insertText)
+    let typedOver = PhysicalPlan(steps: [.setSelection(6..<7), .settle(Expectation(selection: 6..<7)), .typeText("x")])
+    precondition(Verdicts.blame(textOff, plan: typedOver, refuted: nil, abortedAt: nil) == .typeOver)
+    precondition(Verdicts.blame(noEffect, plan: typedOver, refuted: nil, abortedAt: nil) == nil, "typing that changed nothing")
+    precondition(Verdicts.blame(Audit(.caretOff, want: 6..<6, got: 7..<7), plan: written, refuted: nil, abortedAt: nil) == nil)
     precondition(Verdicts.blame(Audit(.selectionOff, want: 6..<6, got: 8..<8), plan: written, refuted: nil, abortedAt: nil) == .insertText)
 
 

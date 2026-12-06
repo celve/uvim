@@ -381,10 +381,10 @@ public final class Controller {
     /// A change applies at once, keeping the session (`.sameElement`), so the next command routes around it.
     private func learn(
         from evidence: Executor.RunEvidence, observed: Learning.Observation, on binding: FocusTracker.Binding,
-        audit: Audit.Verdict?, compared: Bool, epoch: UInt64, seq: UInt64
+        audit: Audit.Verdict?, compared: Bool, passed: Set<Capability>, epoch: UInt64, seq: UInt64
     ) {
         let command = Learning.Command(
-            observed: observed, run: evidence.attribution.evidence, missedRoute: evidence.attribution.missedRoute,
+            observed: observed, run: evidence.stopped, passed: passed, missedRoute: evidence.missedRoute,
             departed: evidence.departure != nil, model: binding.beliefs?.readModel, rung: binding.surface.roleRung,
             editor: binding.surface.editor, versions: binding.versions, audit: audit, compared: compared
         )
@@ -607,8 +607,11 @@ extension Controller {
 
         func record(
             _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning,
-            from before: VimState.Mode, reading: CommandLoop<Host>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool
+            from before: VimState.Mode, reading: CommandLoop<Host>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool,
+            passed: Set<Capability>, blamed: Evidence?
         ) {
+            var evidence = evidence
+            if let blamed { evidence.stopped.append(blamed) }
             Diag.command(
                 epoch, seq,
                 command: completed.command,
@@ -625,7 +628,8 @@ extension Controller {
             )
             // After the record, as the republish a lesson causes re-enters the tracker.
             controller.learn(
-                from: evidence, observed: reading.observed, on: binding, audit: audit, compared: compared, epoch: epoch, seq: seq
+                from: evidence, observed: reading.observed, on: binding, audit: audit, compared: compared, passed: passed,
+                epoch: epoch, seq: seq
             )
         }
 
@@ -654,13 +658,33 @@ extension Controller {
 
         func audited(
             _ audit: Audit, goal: Goal?, read: CommandLoop<Host>.AuditRead?, executed: Bool, repair: CommandLoop<Host>.CaretRepair?,
-            retry: Capability?
+            retry: Capability?, undo: CommandLoop<Host>.Undo?
         ) {
             Diag.audit(
                 controller.tracker.epoch, seq, audit, goal: goal, milliseconds: read?.milliseconds, document: read?.document,
-                executed: executed, retry: retry,
+                executed: executed, retry: retry, undo: undo?.rawValue,
                 repair: repair.map { ($0.audit, $0.held?.rawValue, $0.read?.milliseconds, $0.followed, $0.leftInsert) }
             )
+        }
+
+        func holdsStill(_ value: String) -> Bool {
+            let until = Date().addingTimeInterval(0.06)
+            while Date() < until, !AX.pastDeadline {
+                Thread.sleep(forTimeInterval: 0.01)
+                guard AX.value(of: binding.element) == value else { return false }
+            }
+            return true
+        }
+
+        /// Up to 250 ms, as `awaitUndo` waits for the `u` command's undo, within what is left of the command's time.
+        func awaitValue(_ want: String) -> String? {
+            let until = Date().addingTimeInterval(0.25)
+            var shown = AX.value(of: binding.element)
+            while shown != want, Date() < until, !AX.pastDeadline {
+                Thread.sleep(forTimeInterval: 0.01)
+                shown = AX.value(of: binding.element)
+            }
+            return shown
         }
 
         /// Bounded as the audit's read is, since keys typed meanwhile wait behind it.
