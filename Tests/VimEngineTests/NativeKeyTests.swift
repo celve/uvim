@@ -31,9 +31,6 @@ func selectedBack(_ end: Landing, length: Int, within: Range<Int>) -> [PhysicalS
 func moveBlame(_ atom: Capability, _ p: Int?) -> Expectation.Blame {
     Expectation.Blame(capability: atom, unmoved: p.map { [$0..<$0] } ?? [], leavesCaret: true)
 }
-func webMoveBlame(_ atom: Capability, _ p: Int?) -> Expectation.Blame {
-    Expectation.Blame(capability: atom, unmoved: [], leavesCaret: true)
-}
 
 // In Chromium text content checks leave in field offsets, and a boundary caret names its side.
 let chromiumBreak = ParagraphBreaks(offsets: [2])
@@ -86,14 +83,14 @@ func testNativeKeys() {
         == .settle(Expectation(landing: .caretAfter(6, strict: true), length: 8, blame: moveBlame(.wordKeys, 6))))
 
     precondition(webPhysical("w", text: "ab\ncd", caret: 3, profile: nativeRead, breaks: chromiumBreak).steps[1]
-        == .settle(Expectation(landing: .caretAfter(2, strict: true), length: 5, blame: webMoveBlame(.wordKeys, 2))))
+        == .settle(Expectation(landing: .caretAfter(2, strict: true), length: 5, blame: moveBlame(.wordKeys, nil))))
     precondition(webPhysical("w", text: "ab\ncd", caret: 2, profile: nativeRead, breaks: chromiumBreak).steps[1]
         == .settle(Expectation(landing: .caretAfter(2, strict: false), length: 5, blame: moveBlame(.wordKeys, nil))))
     let boundaryCiw = webPhysical("ciw", text: "ab\ncd", caret: 2, profile: nativeRead, breaks: chromiumBreak).steps
     precondition(boundaryCiw[2] == .settle(kept(Expectation(landing: .exact(2..<2), length: 5, edge: .paragraphStart), 0)))
     precondition(boundaryCiw[6] == .settle(kept(Expectation(landing: .exact(2..<2), length: 5, edge: .paragraphEnd), 1)))
     precondition(webPhysical("w", text: "ab\ncd\nef", caret: 6, profile: nativeRead).steps[1]
-        == .settle(Expectation(landing: .caretAfter(6, strict: true), length: 8, blame: webMoveBlame(.wordKeys, 6))))
+        == .settle(Expectation(landing: .caretAfter(6, strict: true), length: 8, blame: moveBlame(.wordKeys, nil))))
     precondition(webPhysical("ciw", text: prose, caret: 6, profile: nativeRead).steps.allSatisfy {
         guard case .settle(let expectation) = $0 else { return true }
         return expectation.checkedKey == nil

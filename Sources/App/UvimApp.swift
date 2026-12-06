@@ -353,6 +353,9 @@ final class AppModel: ObservableObject {
         controller.onBindingChange = { [weak self] in
             self?.refreshCapabilityRows()
         }
+        controller.onModelGapsChange = { [weak self] in
+            self?.refreshCapabilityRows()
+        }
         token = InputHub.shared.register(.editor) { event in
             MainActor.assumeIsolated { controller.handle(event) }
         }
