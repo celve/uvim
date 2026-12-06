@@ -31,6 +31,15 @@ func testCaretRepair() {
     webKit.type("x")
     precondition(repaired(webKit) == [.met] && webKit.selection == 6..<6)
 
+    // sol, round 2: so does a line below the first, where the reads the command began and ended with count alike.
+    var below = Sim(text: "abc\nhello world", caret: 4, profile: deleteBackTyping)
+    below.webContent = true
+    below.learn(with: Sim.Learner(probed: deleteBackTyping))
+    below.emulatesKeys = true
+    below.selectsAfterDelete = true
+    below.type("ciwZ")
+    precondition(repaired(below) == [.met] && below.text == "abc\nZ world")
+
     // The field ignores the move: uvim takes the selection as its cursor.
     var stuck = keyed("hello world", caret: 6)
     stuck.selectsAfterDelete = true
@@ -81,6 +90,23 @@ func testCaretRepair() {
         after: typingReading.snapshot, reading: typingReading, host: &typing
     )
     precondition(typingRepair.audit?.verdict == .caretOff && typingRepair.followed == 2..<2 && typing.state.field.insertStart == 2)
+
+    // A read across a break from the one the command planned from moves nothing and sets no Insert start, and Insert mode
+    // still ends on the selection it shows, which the next command collapses in the same reads.
+    var crossed = keyed("ab\ncd", caret: 3)
+    crossed.reads = omitsBreaks
+    crossed.type("i")
+    crossed.selection = 3..<4
+    let began = crossed.state.field.insertStart
+    let crossedReading = crossed.snapshot(anchor: nil)
+    let crossedRepair = CommandLoop<Sim>.repairCaret(
+        goal: Goal(text: "ab\ncd", selection: 3..<3), before: FieldSnapshot(capabilities: keyProfile, text: "ab\ncd", selection: 1..<1),
+        after: crossedReading.snapshot, reading: crossedReading, host: &crossed
+    )
+    precondition(crossedRepair.held == .offsets && crossedRepair.leftInsert && crossed.presses == 0)
+    precondition(crossed.state.field.mode == .normal && crossed.state.field.insertStart == began && crossed.state.field.cursor == 2..<3)
+    crossed.type("iZ")
+    precondition(crossed.text == "ab\nZcd")
 
     // A move longer than a repair may press is not made, and state follows the read.
     let long = String(repeating: "a", count: 300)
