@@ -56,10 +56,13 @@ public struct Belief: Codable, Equatable, Sendable {
     public var tally: Tally?
     /// Confirmed, not moved: dates the engine but leaves each field its starting answer.
     public var anchor: Bool?
+    /// The audit's class for the attempt a verdict kept in the command failed in; nil for one the strikes committed.
+    public var failure: String?
 
     public init(
         rung: String, question: Question, answer: String, judgedUnder: OffsetsAnswer? = nil, fieldModel: Int? = nil,
-        editor: String? = nil, versions: Versions, provenance: Provenance = Provenance(), tally: Tally? = nil, anchor: Bool? = nil
+        editor: String? = nil, versions: Versions, provenance: Provenance = Provenance(), tally: Tally? = nil, anchor: Bool? = nil,
+        failure: Audit.Verdict? = nil
     ) {
         self.rung = rung
         self.question = question
@@ -72,13 +75,20 @@ public struct Belief: Codable, Equatable, Sendable {
         self.provenance = provenance
         self.tally = tally
         self.anchor = anchor
+        self.failure = failure?.rawValue
     }
 
     public var capability: Capability? { question.capability }
 
-    /// False for a verdict from another app version or field model, which judged a field uvim no longer sees; an editor's spans apps.
-    func current(app: String) -> Bool {
-        (appVersion == app || BeliefStore.isEditorRung(rung)) && (fieldModel ?? 0) == BeliefStore.fieldModel
+    /// False for a verdict from another field model, which judged a field uvim no longer models; one from another app version
+    /// still orders the ways.
+    var current: Bool { (fieldModel ?? 0) == BeliefStore.fieldModel }
+
+    /// A verdict kept for a failure that changed nothing, under another app version: this one tries the way again, the command
+    /// loop behind it, and a repeat failure keeps it at this version. An editor's spans apps.
+    func onTrial(app: String) -> Bool {
+        appVersion != app && !BeliefStore.isEditorRung(rung)
+            && (failure == Audit.Verdict.noEffect.rawValue || failure == Audit.Verdict.selectionOff.rawValue)
     }
 
     public var offsetsAnswer: OffsetsAnswer? {
@@ -225,7 +235,7 @@ public struct ResolvedBeliefs: Equatable, Sendable {
     public var readModel: ReadModel
     public var broken: Set<Capability>
     public var inForce: [Belief]
-    /// Verdicts judged under another offsets answer.
+    /// Verdicts judged under another offsets answer, or on trial at a new app version.
     public var reopened: [Belief]
 }
 
@@ -243,9 +253,9 @@ public extension BeliefStore {
         var broken: Set<Capability> = []
         var inForce: [Belief] = []
         var reopened: [Belief] = []
-        for belief in beliefs where rungs.contains(belief.rung) && belief.answer == Belief.broken && belief.current(app: app) {
+        for belief in beliefs where rungs.contains(belief.rung) && belief.answer == Belief.broken && belief.current {
             guard let capability = belief.capability else { continue }
-            if (belief.judgedUnder ?? .value) == model.answer {
+            if (belief.judgedUnder ?? .value) == model.answer, !belief.onTrial(app: app) {
                 broken.insert(capability)
                 inForce.append(belief)
             } else {
@@ -262,21 +272,22 @@ public extension BeliefStore {
     /// False when that verdict already stood.
     mutating func commit(
         broken capability: Capability, at rung: String, editor: String? = nil, judgedUnder offsets: OffsetsAnswer,
-        versions: Versions, provenance: Provenance
+        failure: Audit.Verdict? = nil, versions: Versions, provenance: Provenance
     ) -> Bool {
-        let app = versions.app ?? ""
-        // An app update or a new field model reopens every trial at the rung.
-        beliefs.removeAll { $0.rung == rung && $0.question != .offsets && !$0.current(app: app) }
+        // A new field model reopens every trial at the rung.
+        beliefs.removeAll { $0.rung == rung && $0.question != .offsets && !$0.current }
         let verdict = Belief(
             rung: rung, question: Question(capability), answer: Belief.broken, judgedUnder: offsets,
-            fieldModel: BeliefStore.fieldModel, editor: editor, versions: versions, provenance: provenance
+            fieldModel: BeliefStore.fieldModel, editor: editor, versions: versions, provenance: provenance, failure: failure
         )
         guard let index = beliefs.firstIndex(where: { $0.rung == rung && $0.question == verdict.question }) else {
             beliefs.append(verdict)
             return true
         }
         let old = beliefs[index]
-        guard old.answer != verdict.answer || old.judgedUnder != verdict.judgedUnder else { return false }
+        // A trial at a new version that failed again dates the verdict to it.
+        guard old.answer != verdict.answer || old.judgedUnder != verdict.judgedUnder
+                || old.onTrial(app: verdict.appVersion) else { return false }
         beliefs[index] = verdict
         return true
     }
@@ -297,7 +308,7 @@ public extension BeliefStore {
         }
         guard agrees else { return nil }
         let target = Self.editorPrefix + editor
-        beliefs.removeAll { $0.rung == target && $0.question != .offsets && !$0.current(app: "") }
+        beliefs.removeAll { $0.rung == target && $0.question != .offsets && !$0.current }
         let verdict = Belief(
             rung: target, question: question, answer: Belief.broken, judgedUnder: offsets, fieldModel: Self.fieldModel,
             editor: editor, versions: versions, provenance: provenance
@@ -370,6 +381,7 @@ extension Belief {
         if let tag = provenance.tag { fields += " tag=\(tag)" }
         if let tally { fields += " tally=\(tally.traceName)" }
         if anchor == true { fields += " anchor" }
+        if let failure { fields += " failure=\(failure)" }
         return fields
     }
 }

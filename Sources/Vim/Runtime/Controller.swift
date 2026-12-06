@@ -375,18 +375,18 @@ public final class Controller {
     /// The optional routes to plan without: those that missed at the rung, or all where no rung remembers a miss.
     private func missedRoutes(on binding: FocusTracker.Binding, under offsets: OffsetsAnswer) -> Set<Route> {
         guard binding.beliefs != nil, let rung = binding.surface.roleRung else { return Set(Route.allCases) }
-        return counts[at: rung].strikes.missed(judgedUnder: offsets, app: binding.versions.app)
+        return counts[at: rung].verdicts.session.missed(judgedUnder: offsets, app: binding.versions.app)
     }
 
     /// A change applies at once, keeping the session (`.sameElement`), so the next command routes around it.
     private func learn(
         from evidence: Executor.RunEvidence, observed: Learning.Observation, on binding: FocusTracker.Binding,
-        epoch: UInt64, seq: UInt64
+        lastAttempt: Audit.Verdict?, epoch: UInt64, seq: UInt64
     ) {
         let command = Learning.Command(
             observed: observed, run: evidence.attribution.evidence, missedRoute: evidence.attribution.missedRoute,
             departed: evidence.departure != nil, model: binding.beliefs?.readModel, rung: binding.surface.roleRung,
-            editor: binding.surface.editor, versions: binding.versions
+            editor: binding.surface.editor, versions: binding.versions, lastAttempt: lastAttempt
         )
         Diag.evidence(epoch, seq, command.items)
         do {
@@ -438,6 +438,9 @@ extension Controller {
         private var epoch: UInt64 = 0
         private var generated = 0
         private var evidence = Executor.RunEvidence()
+        /// The binding's profile less the ways `Learn` put off for this command.
+        private var putOffProfile: CapabilityProfile?
+        private let started = DispatchTime.now().uptimeNanoseconds
 
         init(controller: Controller, binding: FocusTracker.Binding, seq: UInt64, destination: KeyDestination? = nil) {
             self.controller = controller
@@ -453,7 +456,7 @@ extension Controller {
 
         var state: VimState { controller.state }
 
-        var profile: CapabilityProfile { binding.capabilities }
+        var profile: CapabilityProfile { putOffProfile ?? binding.capabilities }
 
         var buttonEvents: UInt32 { Controller.buttonEvents() }
 
@@ -513,7 +516,7 @@ extension Controller {
         mutating func snapshot(anchor: Int?) -> CommandLoop<Host>.Reading {
             let reading = Snapshotter.snapshot(
                 of: binding.element,
-                capabilities: binding.capabilities,
+                capabilities: profile,
                 anchor: anchor,
                 cursor: controller.state.field.cursor,
                 adapter: binding.surface.adapter,
@@ -547,21 +550,56 @@ extension Controller {
             set { controller.learnedStops = newValue }
         }
 
-        mutating func execute(
-            _ plan: PhysicalPlan, paragraphs: Bool, generated: Bool
-        ) -> (executed: Bool, abortedAt: Int?, learned: [Expectation.StopProbe]) {
+        mutating func execute(_ plan: PhysicalPlan, paragraphs: Bool, generated: Bool, quiet: Bool) -> CommandLoop<Host>.Ran {
             epoch = controller.tracker.epoch
             let executed = controller.executor.execute(
                 plan, on: binding.element, state: &controller.state, adapter: binding.surface.adapter, paragraphs: paragraphs,
-                generated: generated
+                generated: generated, quiet: quiet
             )
             evidence = controller.executor.lastRun
-            return (executed, evidence.abortedAt, evidence.learnedStops)
+            return CommandLoop.Ran(
+                executed: executed, abortedAt: evidence.abortedAt, learned: evidence.learnedStops,
+                refuted: evidence.failedCapability, heldBell: evidence.heldBell, departed: evidence.departure != nil
+            )
+        }
+
+        func recordAttempt(
+            _ completed: RawMonitor.Completed, planned: PhysicalPlanner.Planning, from before: VimState.Mode, executed: Bool
+        ) {
+            Diag.command(
+                epoch, seq, command: completed.command, from: before, to: controller.state.field.mode, plan: planned.plan,
+                rejection: planned.rejection, bell: nil, executed: executed, evidence: evidence, insertPayload: nil,
+                generated: generated
+            )
+        }
+
+        mutating func putOff(_ way: Capability, after audit: Audit) -> Bool {
+            guard binding.beliefs != nil, let rung = binding.surface.roleRung,
+                  let table = controller.counts[at: rung].verdicts.putting(way, offAfter: audit) else { return false }
+            let report = binding.capabilityReport
+            let reduced = CapabilityResolver.putting(off: table.putOff, from: binding.capabilities) {
+                report?.entries[$0]?.source == .user
+            }
+            guard reduced != profile else { return false }
+            controller.counts[at: rung].verdicts = table
+            putOffProfile = reduced
+            return true
+        }
+
+        func restore(_ state: VimState) {
+            controller.state = state
+        }
+
+        /// About 600 ms from the command's start, as keys typed meanwhile wait behind it (LIN-2104).
+        var pastRetryBudget: Bool { DispatchTime.now().uptimeNanoseconds - started > 600_000_000 }
+
+        func ring() {
+            NSSound.beep()
         }
 
         func record(
             _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning,
-            from before: VimState.Mode, reading: CommandLoop<Host>.Reading, executed: Bool
+            from before: VimState.Mode, reading: CommandLoop<Host>.Reading, executed: Bool, lastAttempt: Audit.Verdict?
         ) {
             Diag.command(
                 epoch, seq,
@@ -578,7 +616,9 @@ extension Controller {
                 generated: generated
             )
             // After the record, as the republish a lesson causes re-enters the tracker.
-            controller.learn(from: evidence, observed: reading.observed, on: binding, epoch: epoch, seq: seq)
+            controller.learn(
+                from: evidence, observed: reading.observed, on: binding, lastAttempt: lastAttempt, epoch: epoch, seq: seq
+            )
         }
 
         // MARK: The audit after a command
@@ -589,7 +629,7 @@ extension Controller {
             let start = DispatchTime.now().uptimeNanoseconds
             let (reading, late) = AX.until(Date().addingTimeInterval(0.25)) {
                 let reading = Snapshotter.snapshot(
-                    of: binding.element, capabilities: binding.capabilities, anchor: nil, cursor: controller.state.field.cursor,
+                    of: binding.element, capabilities: profile, anchor: nil, cursor: controller.state.field.cursor,
                     adapter: binding.surface.adapter, model: binding.beliefs?.readModel ?? ReadModel(answer: .value),
                     sampling: controller.sampling, known: controller.document
                 )
@@ -605,11 +645,12 @@ extension Controller {
         }
 
         func audited(
-            _ audit: Audit, goal: Goal?, read: CommandLoop<Host>.AuditRead?, executed: Bool, repair: CommandLoop<Host>.CaretRepair?
+            _ audit: Audit, goal: Goal?, read: CommandLoop<Host>.AuditRead?, executed: Bool, repair: CommandLoop<Host>.CaretRepair?,
+            retry: Capability?
         ) {
             Diag.audit(
                 controller.tracker.epoch, seq, audit, goal: goal, milliseconds: read?.milliseconds, document: read?.document,
-                executed: executed,
+                executed: executed, retry: retry,
                 repair: repair.map { ($0.audit, $0.held?.rawValue, $0.read?.milliseconds, $0.followed, $0.leftInsert) }
             )
         }
@@ -721,7 +762,7 @@ extension Controller {
         /// Whether the caret read the same for 60 ms before `AX.until`'s deadline, longer than any gap measured between a route's
         /// keys landing (LIN-2104): a sign, not proof, that the keys a landing sent are handled; true where uvim reads no caret.
         func caretHolds() -> Bool {
-            guard binding.capabilities.has(.readCaret) else { return true }
+            guard profile.has(.readCaret) else { return true }
             var (last, since) = (AX.selectedRange(of: binding.element), Date())
             while !AX.pastDeadline {
                 Thread.sleep(forTimeInterval: 0.02)
@@ -738,7 +779,7 @@ extension Controller {
 
         func snapshotAside() -> FieldSnapshot {
             Snapshotter.snapshot(
-                of: binding.element, capabilities: binding.capabilities, anchor: nil, cursor: controller.state.field.cursor,
+                of: binding.element, capabilities: profile, anchor: nil, cursor: controller.state.field.cursor,
                 adapter: binding.surface.adapter, model: binding.beliefs?.readModel ?? ReadModel(answer: .value),
                 sampling: controller.sampling, known: controller.document
             ).snapshot

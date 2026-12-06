@@ -39,6 +39,9 @@ public final class Executor {
         /// Stops the run's arrows met that its plan lacked, each passed by one more press.
         public internal(set) var learnedStops: [Expectation.StopProbe] = []
 
+        /// A quiet run would have rung.
+        public internal(set) var heldBell = false
+
         public init() {}
     }
 
@@ -62,6 +65,9 @@ public final class Executor {
     }
 
     public private(set) var lastRun = RunEvidence()
+
+    /// What a quiet run's host rang instead of beeping.
+    fileprivate var heldBell = false
 
     /// The running command's, set around it by the controller: its keys go to its process and stop once the focus leaves;
     /// nil posts them to the front app, unchecked.
@@ -87,6 +93,7 @@ public final class Executor {
             executor: self, element: element, state: state, adapter: adapter, paragraphs: paragraphs, steps: plan.steps
         )
         host.quiet = quiet
+        heldBell = false
         let run = StepRunner.run(plan.steps, generated: generated, keys: keys, host: &host)
         state = host.state
         captures = run.captures
@@ -103,6 +110,7 @@ public final class Executor {
             )
         }
         evidence.learnedStops = run.learned
+        evidence.heldBell = heldBell
         lastRun = evidence
         return run.abortedAt == nil
     }
@@ -427,7 +435,7 @@ extension Executor {
         }
 
         func bell() {
-            if !quiet { NSSound.beep() }
+            if quiet { executor.heldBell = true } else { NSSound.beep() }
         }
 
         func generates(_ runs: [Range<Int>]) -> Bool {
@@ -436,7 +444,8 @@ extension Executor {
 
         /// Reads `AX.until`'s deadline refused fail a settle without saying anything of this field.
         func refused(_ expectation: Expectation, _ read: SettleOutcome, soft: Bool) {
-            if !quiet, soft || !AX.pastDeadline { NSSound.beep() }
+            guard soft || !AX.pastDeadline else { return }
+            if quiet { executor.heldBell = true } else { NSSound.beep() }
         }
 
         /// Pastes land up to 250 ms late: a settle after one that predicts nothing waits for the caret to stay off its start.

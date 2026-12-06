@@ -1,4 +1,4 @@
-/// Refuted runs in a row of each write or key at one rung, this process; the `limit`th switches it off.
+/// Refuted runs in a row of each write or key at one rung, this process, `Verdicts`' session reach; the `limit`th switches it off.
 public struct Strikes: Equatable, Sendable {
     public static let limit = 3
 
@@ -6,7 +6,7 @@ public struct Strikes: Equatable, Sendable {
     /// kept the selection.
     public static func limit(for capability: Capability, why: Evidence.Why) -> Int {
         if capability == .wordKeys || capability == .paragraphKeys || capability == .typeOver { return 1 }
-        return capability == .insertText && why == .unchanged ? 1 : limit
+        return capability == .insertText && (why == .unchanged || why == .noEffect) ? 1 : limit
     }
 
     private struct Count: Equatable, Sendable {

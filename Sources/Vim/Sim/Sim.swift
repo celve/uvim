@@ -264,6 +264,13 @@ public struct Sim {
     public internal(set) var blamed: [Capability] = []
 
     public private(set) var bells = 0
+    /// A quiet attempt holds its bell back for the loop to ring, where it is the command's last.
+    var quiet = false
+    var heldBell = false
+    /// The profile the command started with, while `Learn` has ways put off for it.
+    var commandProfile: CapabilityProfile?
+    /// The attempts the loop went round after.
+    public internal(set) var retries = 0
     public internal(set) var settleFailures = 0
     /// Soft settles that missed, which ring nothing and abort nothing, as the executor logs them.
     public internal(set) var softMisses = 0
@@ -499,22 +506,55 @@ extension Sim: CommandHost {
     }
 
     func missedRoutes(under offsets: OffsetsAnswer) -> Set<Route> {
-        learner.map { $0.strikes.missed(judgedUnder: offsets, app: $0.versions.app) } ?? []
+        learner.map { $0.verdicts.session.missed(judgedUnder: offsets, app: $0.versions.app) } ?? []
     }
 
-    mutating func execute(
-        _ plan: PhysicalPlan, paragraphs: Bool, generated: Bool
-    ) -> (executed: Bool, abortedAt: Int?, learned: [Expectation.StopProbe]) {
+    mutating func execute(_ plan: PhysicalPlan, paragraphs: Bool, generated: Bool, quiet: Bool) -> CommandLoop<Sim>.Ran {
+        (self.quiet, heldBell) = (quiet, false)
+        defer { self.quiet = false }
         let abortedAt = execute(plan.steps, generated: generated)
         abortedStep = abortedAt.map { plan.steps[$0] }
-        return (abortedAt == nil, abortedAt, lastLearned)
+        let refuted = attribution.evidence.first { $0.outcome == .refutes }?.question.capability
+        return CommandLoop.Ran(
+            executed: abortedAt == nil, abortedAt: abortedAt, learned: lastLearned, refuted: refuted, heldBell: heldBell,
+            departed: departure != nil
+        )
     }
 
     mutating func record(
         _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning, from before: VimState.Mode,
-        reading: CommandLoop<Sim>.Reading, executed: Bool
+        reading: CommandLoop<Sim>.Reading, executed: Bool, lastAttempt: Audit.Verdict?
     ) {
-        learn(from: reading.observed)
+        learn(from: reading.observed, lastAttempt: lastAttempt)
+    }
+
+    mutating func recordAttempt(
+        _ completed: RawMonitor.Completed, planned: PhysicalPlanner.Planning, from before: VimState.Mode, executed: Bool
+    ) {
+        retries += 1
+    }
+
+    mutating func putOff(_ way: Capability, after audit: Audit) -> Bool {
+        guard var learner, let table = learner.verdicts.putting(way, offAfter: audit) else { return false }
+        let config = learner.config
+        let reduced = CapabilityResolver.putting(off: table.putOff, from: commandProfile ?? profile) { config[$0]?.override == .on }
+        guard reduced != profile else { return false }
+        learner.verdicts = table
+        self.learner = learner
+        commandProfile = commandProfile ?? profile
+        profile = reduced
+        return true
+    }
+
+    mutating func restore(_ state: VimState) {
+        self.state = state
+    }
+
+    /// The Sim bounds a command by its attempts alone.
+    var pastRetryBudget: Bool { false }
+
+    mutating func ring() {
+        bells += 1
     }
 
     // MARK: The cleanup after a failed command
@@ -606,7 +646,8 @@ extension Sim: CommandHost {
     }
 
     mutating func audited(
-        _ audit: Audit, goal: Goal?, read: CommandLoop<Sim>.AuditRead?, executed: Bool, repair: CommandLoop<Sim>.CaretRepair?
+        _ audit: Audit, goal: Goal?, read: CommandLoop<Sim>.AuditRead?, executed: Bool, repair: CommandLoop<Sim>.CaretRepair?,
+        retry: Capability?
     ) {
         audits.append(audit)
         if let repair { repairs.append(repair) }
@@ -792,7 +833,7 @@ extension Sim: StepHost {
 
     mutating func bell() {
         landLateHistory()
-        bells += 1
+        if quiet { heldBell = true } else { bells += 1 }
     }
 
     /// The executor beeps here; the Sim counts the failure from the run.

@@ -150,7 +150,9 @@ func testGeneratedText() {
         put.placeholder = "Ask anything"
         put.swallowsReplace = swallows
         put.type("P")
-        precondition(put.settleFailures == (swallows ? 1 : 0) && put.text == (swallows ? "" : "abcdefghijk\n"), "swallowed \(swallows)")
+        // LIN-3686: the swallowed write puts insertText off, and the same `P` types the line instead.
+        precondition(put.settleFailures == (swallows ? 1 : 0) && put.retries == (swallows ? 1 : 0) && put.text == "abcdefghijk\n",
+                     "swallowed \(swallows)")
     }
     // Once a check finds the box empty, the next one looks for its placeholder too: a `.` of `cc` plans this.
     var emptiedThenPut = Sim(text: "", caret: 0, profile: chatProfile)

@@ -43,24 +43,24 @@ func testLearningStep() {
 
     // Passing teaches nothing, so it opens no store, and still breaks a row of strikes.
     for _ in 1..<Strikes.limit { _ = learn(command([miss]), &counts) }
-    precondition(counts.strikes.runs(.lineEndKey) == Strikes.limit - 1 && opened == Strikes.limit - 1)
+    precondition(counts.verdicts.session.runs(.lineEndKey) == Strikes.limit - 1 && opened == Strikes.limit - 1)
     precondition(learn(command([pass]), &counts) == .learned(Learning.Lesson(), rung: learnRung))
-    precondition(counts.strikes.runs(.lineEndKey) == 0 && opened == Strikes.limit - 1)
+    precondition(counts.verdicts.session.runs(.lineEndKey) == 0 && opened == Strikes.limit - 1)
     for count in 1...Strikes.limit {
         guard case .learned(let lesson, learnRung) = learn(command([miss]), &counts) else { preconditionFailure() }
         precondition(lesson.strikes == count && (lesson.committed == .lineEndKey) == (count == Strikes.limit))
     }
-    precondition(broken(store) == [.lineEndKey] && counts.strikes.isEmpty)
+    precondition(broken(store) == [.lineEndKey] && counts.verdicts.session.isEmpty)
     store = BeliefStore()
     guard case .learned(let kept, _) = learn(command([miss]), &counts, overridden: true) else { preconditionFailure() }
-    precondition(kept.skip == .userOverride && counts.strikes.isEmpty && store == BeliefStore())
+    precondition(kept.skip == .userOverride && counts.verdicts.session.isEmpty && store == BeliefStore())
 
     // A missed route is kept though nothing else was learned.
     opened = 0
     var routed = command([])
     routed.missedRoute = Route.allCases[0]
     precondition(learn(routed, &counts) == .learned(Learning.Lesson(), rung: learnRung) && opened == 0)
-    precondition(counts.strikes.missed(judgedUnder: .value, app: learnVersions.app) == [Route.allCases[0]])
+    precondition(counts.verdicts.session.missed(judgedUnder: .value, app: learnVersions.app) == [Route.allCases[0]])
 
     // A snapshot under another answer than the bind's republishes, with nothing taught.
     var bound = command([])
@@ -77,8 +77,8 @@ func testLearningStep() {
     pinned.missedRoute = Route.allCases[0]
     _ = learn(pinned, &counts)
     precondition(counts.tally.textContent == 1 && counts.tally.misfit == 1)
-    precondition(counts.strikes.missed(judgedUnder: .textContent, app: learnVersions.app) == [Route.allCases[0]])
-    precondition(counts.strikes.missed(judgedUnder: .value, app: learnVersions.app) == [])
+    precondition(counts.verdicts.session.missed(judgedUnder: .textContent, app: learnVersions.app) == [Route.allCases[0]])
+    precondition(counts.verdicts.session.missed(judgedUnder: .value, app: learnVersions.app) == [])
 
     // A host that counted the snapshot's evidence as it read it counts the run's alone.
     counts = Learning.Counts()
@@ -97,14 +97,14 @@ func testLearningStep() {
         }
     }
     guard case .learned(let once, _) = reapplied else { preconditionFailure() }
-    precondition(once.strikes == 1 && counts.strikes.runs(.lineEndKey) == 1)
+    precondition(once.strikes == 1 && counts.verdicts.session.runs(.lineEndKey) == 1)
     precondition(stores.count == 3 && stores.allSatisfy { $0 == stores[0] } && counts.tally.misfit == 1)
     precondition(stores[0].offsetsBelief(at: learnRung)?.tally?.misfit == 1)
 
     // A store that cannot be written takes no strike, and keeps the run's pass and missed route.
     counts = Learning.Counts()
     _ = learn(command([miss]), &counts)
-    precondition(counts.strikes.runs(.lineEndKey) == 1)
+    precondition(counts.verdicts.session.runs(.lineEndKey) == 1)
     var failing = command([pass, Evidence(.write(.insertText), .refutes, why: .length)])
     failing.missedRoute = Route.allCases[0]
     do {
@@ -116,8 +116,8 @@ func testLearningStep() {
     } catch {
         precondition(error is Unwritable)
     }
-    precondition(counts.strikes.runs(.lineEndKey) == 0 && counts.strikes.runs(.insertText) == 0)
-    precondition(counts.strikes.missed(judgedUnder: .value, app: learnVersions.app) == [Route.allCases[0]])
+    precondition(counts.verdicts.session.runs(.lineEndKey) == 0 && counts.verdicts.session.runs(.insertText) == 0)
+    precondition(counts.verdicts.session.missed(judgedUnder: .value, app: learnVersions.app) == [Route.allCases[0]])
 
     // The host's editor reaches the store, which a second site promotes to the editor's rung.
     store = BeliefStore()

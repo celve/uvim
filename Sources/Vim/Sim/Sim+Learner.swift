@@ -11,7 +11,8 @@ public extension Sim {
         public var config: [Capability: ConfigChoice] = [:]
         public var sampling = OffsetsSampling()
         public var tally = Tally()
-        public var strikes = Strikes()
+        /// The ways put off for this command and the session's strikes; the store is the kept reach.
+        public var verdicts = Verdicts()
         public internal(set) var resolved: ResolvedBeliefs?
         /// What each snapshot's reads said.
         public internal(set) var evidence: [Evidence] = []
@@ -177,19 +178,25 @@ extension Sim {
         )
     }
 
-    mutating func learn(from observed: Learning.Observation) {
+    mutating func learn(from observed: Learning.Observation, lastAttempt: Audit.Verdict? = nil) {
         guard var learner else { return }
         let command = Learning.Command(
             observed: observed, run: attribution.evidence, missedRoute: attribution.missedRoute, departed: departure != nil,
-            snapshotCounted: true, model: learner.model, rung: learner.rung, versions: learner.versions
+            snapshotCounted: true, model: learner.model, rung: learner.rung, versions: learner.versions, lastAttempt: lastAttempt
         )
-        var counts = Learning.Counts(tally: learner.tally, strikes: learner.strikes)
+        var counts = Learning.Counts(tally: learner.tally, verdicts: learner.verdicts)
         let config = learner.config
         let outcome = Learning.learn(from: command, counts: &counts) { change in
             change(&learner.store, Provenance()) { config[$0]?.override != nil }
         }
-        guard case .learned(let lesson, _) = outcome else { return }
-        (learner.tally, learner.strikes) = (counts.tally, counts.strikes)
+        (learner.tally, learner.verdicts) = (counts.tally, counts.verdicts)
+        if let started = commandProfile {
+            (profile, commandProfile) = (started, nil)
+        }
+        guard case .learned(let lesson, _) = outcome else {
+            self.learner = learner
+            return
+        }
         learner.lessons.append(lesson)
         self.learner = learner
         if lesson.republish { resolveBeliefs() }
