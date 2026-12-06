@@ -54,6 +54,31 @@ func testCaretRepair() {
     swallowed.type("Z")
     precondition(swallowed.text == "Zello world")
 
+    // sol, round 4: Insert's start is where a read after the ← finds the caret, not the selection's start.
+    var rebound = Sim(text: "hello world", caret: 0, profile: deleteBackTyping)
+    rebound.emulatesKeys = true
+    rebound.selectsAfterDelete = true
+    rebound.type("vl")
+    rebound.swallowsSelect = true
+    rebound.reboundChords = [.left: .right]
+    rebound.type("c")
+    precondition(rebound.selection == 1..<1 && rebound.state.field.insertStart == 1 && rebound.repairs.last?.followed == 1..<1)
+
+    // sol, round 4: where neither a write nor ← collapses it, no command enters Insert mode over it until one does.
+    var stranded = Sim(text: "hello world", caret: 0, profile: deleteBackTyping)
+    stranded.emulatesKeys = true
+    stranded.selectsAfterDelete = true
+    stranded.type("vl")
+    stranded.swallowsSelect = true
+    stranded.ignoredChords = [.left]
+    stranded.type("c")
+    precondition(stranded.state.field.mode == .normal && stranded.selection == 0..<1 && stranded.bells == 0)
+    stranded.type("i")
+    precondition(stranded.state.field.mode == .normal && stranded.bells == 1)
+    stranded.ignoredChords = []
+    stranded.type("iZ")
+    precondition(stranded.text == "Zello world")
+
     // The field ignores the move: uvim takes the selection as its cursor.
     var stuck = keyed("hello world", caret: 6)
     stuck.selectsAfterDelete = true

@@ -7,6 +7,10 @@ struct CommandLoop<Host: CommandHost> {
     /// What a `u` found where its landing did not finish in time, which the next command lands from first (LIN-2104).
     var pendingUndo: PendingUndo?
 
+    /// A selection a caret repair could not collapse, with the text it was read in: no command enters Insert mode over it
+    /// while a command's read still shows it.
+    var stranded: (selection: Range<Int>, text: String)?
+
     struct PendingUndo {
         /// The text `u` found, and the `AXValue` its command's snapshot read.
         let before: String
@@ -25,6 +29,8 @@ struct CommandLoop<Host: CommandHost> {
         case undoLanding(RawMonitor.Completed)
         /// Nothing read the letters an input method held as committed after ⌃[, so Insert mode stays.
         case uncommitted
+        /// The command would enter Insert mode over a selection a caret repair could not collapse.
+        case stranded(RawMonitor.Completed)
     }
 
     /// The field as a command's snapshot read it.
@@ -207,14 +213,14 @@ extension CommandLoop {
         }
         return host.postingKeys { host in
             guard landsPending(completed, host: &host) else { return false }
-            run(completed, host: &host)
-            return true
+            return run(completed, host: &host)
         }
     }
 
     /// Plans a command against the field as it reads now and runs it; then the cleanup where it failed, the bookkeeping for `.`,
-    /// the landing after `u`, and last the host's record and lesson.
-    static func run(_ completed: RawMonitor.Completed, host: inout Host) {
+    /// the landing after `u`, and last the host's record and lesson; whether it ran.
+    @discardableResult
+    static func run(_ completed: RawMonitor.Completed, host: inout Host) -> Bool {
         let command = completed.command
         let logical = LogicalPlanner.plan(command, state: host.state)
         var anchor: Int?
@@ -222,7 +228,21 @@ extension CommandLoop {
         if case .visual(let context) = host.state.field.mode {
             (anchor, visual) = (context.anchor, true)
         }
-        let reading = host.snapshot(anchor: anchor)
+        var reading = host.snapshot(anchor: anchor)
+        if let stranded = host.loop.stranded {
+            let shown = reading.snapshot.selection == stranded.selection && reading.snapshot.text == stranded.text
+            if shown, logical.steps.contains(where: { $0 == .setMode(.insert) || $0 == .setMode(.replace) }) {
+                let paragraphs = reading.snapshot.breaks != nil
+                host.runRepair(PhysicalPlanner.collapse(stranded.selection, misread: true, profile: host.profile), paragraphs: paragraphs)
+                guard host.becomesCaret(paragraphs: paragraphs) else {
+                    host.refuse(.stranded(completed))
+                    return false
+                }
+                host.commit(.setCursor(nil))
+                reading = host.snapshot(anchor: anchor)
+            }
+            host.loop.stranded = shown && reading.snapshot.selection == stranded.selection ? stranded : nil
+        }
         let snapshot = reading.snapshot
         let paragraphs = snapshot.breaks != nil
         let planned = PhysicalPlanner.planning(
@@ -284,7 +304,7 @@ extension CommandLoop {
                 closeInsertSession(payload, lossless: completed.insertPayloadIsLossless, host: &host)
             }
             recordChange(for: command, from: before, mutated: physical.mutatesText, aborted: true, host: &host)
-            return
+            return true
         }
 
         if let payload = completed.insertPayload {
@@ -295,6 +315,7 @@ extension CommandLoop {
         if logical.steps.contains(.history(.undo)), let text = snapshot.text {
             landUndo(from: text, value: reading.value, host: &host)
         }
+        return true
     }
 
     /// Moves a caret the field put off the goal's to the goal's and audits once; where it still reads elsewhere, uvim's cursor
@@ -336,24 +357,33 @@ extension CommandLoop {
         let paragraphs = after.breaks != nil
         let inserting = host.state.field.mode.isInserting
         if !caret.isEmpty {
-            // ← collapses a selection whatever its offsets read, and only a caret read after it says it did.
+            // ← collapses a selection whatever its offsets read; only a read after it says where the caret went.
             host.runRepair(PhysicalPlanner.collapse(caret, misread: true, profile: host.profile), paragraphs: paragraphs)
-            guard host.becomesCaret(paragraphs: paragraphs) else {
-                if inserting {
-                    // As after an aborted run: the edit stands, and Insert mode does not type over a selection it cannot collapse.
-                    host.commit(.setMode(.normal))
-                    repair.leftInsert = true
-                }
+            let collapsed = host.becomesCaret(paragraphs: paragraphs)
+            let now = host.readForAudit(keeping: true).snapshot
+            guard let selection = now?.selection, now?.text == goal.text else {
+                if inserting { leaveInsert(&repair, host: &host) }
+                return repair
+            }
+            caret = selection
+            if !collapsed || !caret.isEmpty {
+                if inserting { leaveInsert(&repair, host: &host) }
+                if let text = goal.text { host.loop.stranded = (caret, text) }
                 // Where its offsets hold, the next command collapses it as it does the block cursor, if its own read shows it.
                 guard held != .offsets else { return repair }
                 host.commit(.setCursor(caret))
                 return CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: caret, leftInsert: repair.leftInsert)
             }
-            caret = caret.lowerBound..<caret.lowerBound
         }
         guard held != .offsets else { return repair }
         host.commit(inserting ? .setInsertStart(caret.lowerBound) : .setCursor(nil))
         return CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: caret)
+    }
+
+    /// As after an aborted run: the edit stands, and Insert mode does not type over a selection it cannot collapse.
+    private static func leaveInsert(_ repair: inout CaretRepair, host: inout Host) {
+        host.commit(.setMode(.normal))
+        repair.leftInsert = true
     }
 
     /// Collapse a stranded selection, and report whether the field is safe to type into.

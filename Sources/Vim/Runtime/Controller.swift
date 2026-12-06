@@ -469,6 +469,8 @@ extension Controller {
                 Diag.dropped(controller.tracker.epoch, seq, command: completed.command, reason: "undo-landing")
             case .uncommitted:
                 break
+            case .stranded(let completed):
+                Diag.dropped(controller.tracker.epoch, seq, command: completed.command, reason: "stranded-selection")
             }
         }
 
