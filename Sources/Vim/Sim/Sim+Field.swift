@@ -134,6 +134,9 @@ extension Sim {
             inStop: inListGap
         )
         guard keys.press(chord) else { return false }
+        if selectsAfterDelete, chord == .deleteBack, !selection.isEmpty, keys.selection.lowerBound < TextModel(keys.text).length {
+            (keys.anchor, keys.focus) = (keys.selection.lowerBound, TextModel(keys.text).advance(keys.selection.lowerBound, byGraphemes: 1))
+        }
         inListGap = keys.inStop
         if keys.text != text {
             noteEdit(at: keys.selection.lowerBound, typing: true)

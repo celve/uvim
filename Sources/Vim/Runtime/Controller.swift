@@ -578,6 +578,33 @@ extension Controller {
             controller.learn(from: evidence, observed: reading.observed, on: binding, epoch: epoch, seq: seq)
         }
 
+        // MARK: The audit after a command
+
+        /// A command's snapshot, bounded so a slow field holds the keys behind it no longer; its memo and samples are dropped.
+        func readForAudit() -> CommandLoop<Host>.AuditRead {
+            let start = DispatchTime.now().uptimeNanoseconds
+            let (reading, late) = AX.until(Date().addingTimeInterval(0.25)) {
+                let reading = Snapshotter.snapshot(
+                    of: binding.element, capabilities: binding.capabilities, anchor: nil, cursor: controller.state.field.cursor,
+                    adapter: binding.surface.adapter, model: binding.beliefs?.readModel ?? ReadModel(answer: .value),
+                    sampling: controller.sampling, known: controller.document
+                )
+                return (reading, AX.pastDeadline)
+            }
+            return CommandLoop.AuditRead(
+                snapshot: late ? nil : reading.snapshot,
+                milliseconds: Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000),
+                walked: reading.document != controller.document
+            )
+        }
+
+        func audited(_ audit: Audit, goal: Goal?, read: CommandLoop<Host>.AuditRead?, executed: Bool) {
+            Diag.audit(
+                controller.tracker.epoch, seq, audit, goal: goal, milliseconds: read?.milliseconds, walked: read?.walked == true,
+                executed: executed
+            )
+        }
+
         // MARK: The cleanup after a failed command
 
         /// In field offsets, through the markers in a text-content field, where a selected paragraph break is no caret.
