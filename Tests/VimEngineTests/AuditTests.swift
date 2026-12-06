@@ -81,7 +81,7 @@ func testAudit() {
     selects.selectsAfterDelete = true
     selects.type("x")
     precondition(selects.text == "hello orld")
-    precondition(selects.audits.last == Audit(.caretOff, want: 6..<6, got: 6..<7), "macbook14's `x` in Slack")
+    precondition(selects.audits.last == Audit(.caretOff, want: 6..<6, got: 6..<7), "Slack 4.53.287 deleting by ⌫")
 
     var ignored = Sim(text: "hello world", caret: 6, profile: noCursorProfile)
     ignored.swallowsReplace = true

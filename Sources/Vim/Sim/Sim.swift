@@ -216,7 +216,7 @@ public struct Sim {
     /// Lark's editor: ⌫ at a line's start deletes the line above's closing invisible characters with the `\n`, as its newline.
     public var runsAreNewlines = false
 
-    /// Slack on macbook14 (2026-12-06): ⌫ over a selection deletes it, then the character after it reads selected.
+    /// Slack 4.53.287 (2026-12-06): ⌫ over a selection deletes it, then the character after it reads selected.
     public var selectsAfterDelete = false
 
     /// What each command's audit found, in order.
