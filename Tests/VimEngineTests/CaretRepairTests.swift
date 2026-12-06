@@ -31,14 +31,28 @@ func testCaretRepair() {
     webKit.type("x")
     precondition(repaired(webKit) == [.met] && webKit.selection == 6..<6)
 
-    // sol, round 2: so does a line below the first, where the reads the command began and ended with count alike.
+    // sol, rounds 2 and 3: a break before the caret holds the move, since no read there confirms the offsets, but ← still
+    // collapses the selection the field left, so Insert types beside the word, not over the space.
     var below = Sim(text: "abc\nhello world", caret: 4, profile: deleteBackTyping)
     below.webContent = true
     below.learn(with: Sim.Learner(probed: deleteBackTyping))
     below.emulatesKeys = true
     below.selectsAfterDelete = true
-    below.type("ciwZ")
-    precondition(repaired(below) == [.met] && below.text == "abc\nZ world")
+    below.type("ciw")
+    precondition(below.repairs.map(\.held) == [.offsets] && below.state.field.mode == .insert && below.selection == 4..<4)
+    below.type("Z")
+    precondition(below.text == "abc\nZ world")
+
+    // sol, round 3: writes that stay broken leave the selection to ←, which needs none.
+    var swallowed = Sim(text: "hello world", caret: 0, profile: deleteBackTyping)
+    swallowed.emulatesKeys = true
+    swallowed.selectsAfterDelete = true
+    swallowed.type("vl")
+    swallowed.swallowsSelect = true
+    swallowed.type("c")
+    precondition(repaired(swallowed) == [.caretOff] && swallowed.state.field.mode == .insert && swallowed.selection == 0..<0)
+    swallowed.type("Z")
+    precondition(swallowed.text == "Zello world")
 
     // The field ignores the move: uvim takes the selection as its cursor.
     var stuck = keyed("hello world", caret: 6)
@@ -91,22 +105,23 @@ func testCaretRepair() {
     )
     precondition(typingRepair.audit?.verdict == .caretOff && typingRepair.followed == 2..<2 && typing.state.field.insertStart == 2)
 
-    // A read across a break from the one the command planned from moves nothing and sets no Insert start, and Insert mode
-    // still ends on the selection it shows, which the next command collapses in the same reads.
+    // A read with a break before it moves nothing and sets no Insert start; where ← will not collapse the selection it shows,
+    // Insert mode ends, and its offsets become no cursor that a later write would act on.
     var crossed = keyed("ab\ncd", caret: 3)
     crossed.reads = omitsBreaks
     crossed.type("i")
     crossed.selection = 3..<4
+    crossed.ignoredChords = [.left, .right]
     let began = crossed.state.field.insertStart
     let crossedReading = crossed.snapshot(anchor: nil)
     let crossedRepair = CommandLoop<Sim>.repairCaret(
         goal: Goal(text: "ab\ncd", selection: 3..<3), before: FieldSnapshot(capabilities: keyProfile, text: "ab\ncd", selection: 1..<1),
         after: crossedReading.snapshot, reading: crossedReading, host: &crossed
     )
-    precondition(crossedRepair.held == .offsets && crossedRepair.leftInsert && crossed.presses == 0)
-    precondition(crossed.state.field.mode == .normal && crossed.state.field.insertStart == began && crossed.state.field.cursor == 2..<3)
-    crossed.type("iZ")
-    precondition(crossed.text == "ab\nZcd")
+    precondition(crossedRepair.held == .offsets && crossedRepair.leftInsert && crossedRepair.followed == nil)
+    precondition(crossed.state.field.mode == .normal && crossed.state.field.insertStart == began && crossed.state.field.cursor == nil)
+    crossed.refocus(.newSession)
+    precondition(crossed.selection == 3..<4, "sol, round 3: leaving the field writes nothing from those offsets")
 
     // A move longer than a repair may press is not made, and state follows the read.
     let long = String(repeating: "a", count: 300)

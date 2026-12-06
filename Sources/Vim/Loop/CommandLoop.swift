@@ -49,7 +49,7 @@ struct CommandLoop<Host: CommandHost> {
     struct CaretRepair {
         /// Why no move was made; nil where one was.
         enum Held: String {
-            /// A web field's offsets answer is not learned, and the caret read and the goal's have different breaks before them.
+            /// A web field's offsets answer is not confirmed, and a break comes before a caret the command started, planned or ended with.
             case offsets
             /// The goal is a selection, or Visual mode holds one.
             case selection
@@ -300,16 +300,17 @@ extension CommandLoop {
     /// Moves a caret the field put off the goal's to the goal's and audits once; where it still reads elsewhere, uvim's cursor
     /// or insert start takes the caret as read, so the next command plans from where the field is.
     static func repairCaret(goal: Goal, before: FieldSnapshot, after: FieldSnapshot, reading: Reading, host: inout Host) -> CaretRepair {
-        guard let want = goal.selection, let read = after.selection else { return CaretRepair(held: .selection, audit: nil, read: nil, followed: nil) }
-        let mode = host.state.field.mode
         var visual = false
-        if case .visual = mode { visual = true }
-        var held: CaretRepair.Held? = visual || !want.isEmpty ? .selection : nil
-        // Chromium counts a caret without the breaks before it (LIN-1533), so until a web field's answer is learned a read
-        // compares with the goal only where it has as many breaks before it as the read the command planned from.
+        if case .visual = host.state.field.mode { visual = true }
+        guard !visual, let want = goal.selection, want.isEmpty, let read = after.selection else {
+            return CaretRepair(held: .selection, audit: nil, read: nil, followed: nil)
+        }
+        var held: CaretRepair.Held?
+        // Chromium counts a caret without the breaks before it (LIN-1533), so a web field whose answer is unconfirmed gives
+        // offsets uvim can act on only where no break comes before the carets the command started, planned and ended with.
         func breaks(_ text: String?, _ offset: Int?) -> Int? { offset.flatMap { at in text.map { $0.utf16.prefix(at).count { $0 == 10 } } } }
         let counts = [breaks(before.text, before.selection?.lowerBound), breaks(goal.text, want.lowerBound), breaks(after.text, read.lowerBound)]
-        if held == nil, after.webContent, after.breaks == nil, reading.observed.source == .start, counts.contains(nil) || Set(counts).count > 1 {
+        if after.webContent, after.breaks == nil, reading.observed.source == .start, counts.contains(where: { $0 != 0 }) {
             held = .offsets
         }
         var moved: (audit: Audit, read: AuditRead)?
@@ -327,26 +328,32 @@ extension CommandLoop {
                 held = .plan
             }
         }
+        var repair = CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: nil)
         // Only a read with the goal's text says where the caret is in the offsets uvim's state holds.
         var last: FieldSnapshot? = after
         if let moved { last = moved.audit.verdict == .caretOff ? moved.read.snapshot : nil }
-        var repair = CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: nil)
-        guard !visual, let caret = last?.selection else { return repair }
-        if caret.isEmpty {
-            // Insert's start outlasts the reads that would check it, so an offset that may be off never becomes one.
-            guard held != .offsets else { return repair }
-            host.commit(mode.isInserting ? .setInsertStart(caret.lowerBound) : .setCursor(nil))
-            return CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: caret)
+        guard var caret = last?.selection else { return repair }
+        let paragraphs = after.breaks != nil
+        let inserting = host.state.field.mode.isInserting
+        if !caret.isEmpty {
+            // ← collapses a selection whatever its offsets read, and only a caret read after it says it did.
+            host.runRepair(PhysicalPlanner.collapse(caret, misread: true, profile: host.profile), paragraphs: paragraphs)
+            guard host.becomesCaret(paragraphs: paragraphs) else {
+                if inserting {
+                    // As after an aborted run: the edit stands, and Insert mode does not type over a selection it cannot collapse.
+                    host.commit(.setMode(.normal))
+                    repair.leftInsert = true
+                }
+                // Where its offsets hold, the next command collapses it as it does the block cursor, if its own read shows it.
+                guard held != .offsets else { return repair }
+                host.commit(.setCursor(caret))
+                return CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: caret, leftInsert: repair.leftInsert)
+            }
+            caret = caret.lowerBound..<caret.lowerBound
         }
-        if mode.isInserting {
-            // As after an aborted run: the edit stands, and Insert mode does not type over a selection it cannot collapse.
-            host.commit(.setMode(.normal))
-            repair.leftInsert = true
-        }
-        // Taken as the block cursor, which the next command collapses only where its own read shows the same selection.
-        host.commit(.setCursor(caret))
-        repair = CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: caret, leftInsert: repair.leftInsert)
-        return repair
+        guard held != .offsets else { return repair }
+        host.commit(inserting ? .setInsertStart(caret.lowerBound) : .setCursor(nil))
+        return CaretRepair(held: held, audit: moved?.audit, read: moved?.read, followed: caret)
     }
 
     /// Collapse a stranded selection, and report whether the field is safe to type into.
