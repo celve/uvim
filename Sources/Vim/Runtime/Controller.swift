@@ -564,10 +564,11 @@ extension Controller {
         }
 
         func recordAttempt(
-            _ completed: RawMonitor.Completed, planned: PhysicalPlanner.Planning, from before: VimState.Mode, executed: Bool
+            _ completed: RawMonitor.Completed, planned: PhysicalPlanner.Planning, from before: VimState.Mode, to after: VimState.Mode,
+            executed: Bool
         ) {
             Diag.command(
-                epoch, seq, command: completed.command, from: before, to: controller.state.field.mode, plan: planned.plan,
+                epoch, seq, command: completed.command, from: before, to: after, plan: planned.plan,
                 rejection: planned.rejection, bell: nil, executed: executed, evidence: evidence, insertPayload: nil,
                 generated: generated
             )
@@ -576,9 +577,10 @@ extension Controller {
         mutating func putOff(_ way: Capability, after audit: Audit) -> Bool {
             guard binding.beliefs != nil, let rung = binding.surface.roleRung,
                   let table = controller.counts[at: rung].verdicts.putting(way, offAfter: audit) else { return false }
-            let report = binding.capabilityReport
+            // The learner's own test for the user's say, which the report cannot give: an On over a probed atom reads `probed` there.
+            let overrides = Beliefs.shared.current().contents.overrides
             let reduced = CapabilityResolver.putting(off: table.putOff, from: binding.capabilities) {
-                report?.entries[$0]?.source == .user
+                CapabilityConfig.resolve(binding.surface, capability: $0.rawValue, overrides: overrides).override != nil
             }
             guard reduced != profile else { return false }
             controller.counts[at: rung].verdicts = table

@@ -32,13 +32,14 @@ public struct Verdicts: Equatable, Sendable {
     /// Attempts a command makes at most, the first included.
     public static let attempts = 3
 
-    /// The way an attempt that changed no text failed by: the write or key its run refuted, else the text write it reached; nil
-    /// where its audit is another class, as after a `textOff`, which only an undo could go round.
+    /// The way an attempt that changed no text failed by: the write or key its run refuted, else, in a run every check passed,
+    /// its text write; nil where its audit is another class, as after a `textOff`, which only an undo could go round, or where
+    /// a check the run blamed on nothing stopped it.
     public static func blame(_ audit: Audit, plan: PhysicalPlan, refuted: Capability?, abortedAt: Int?) -> Capability? {
         guard audit.verdict == .noEffect || audit.verdict == .selectionOff else { return nil }
         if let refuted { return refuted }
-        let reached = plan.steps.prefix(abortedAt.map { $0 + 1 } ?? plan.steps.count)
-        return reached.contains { if case .replaceSelection = $0 { return true } else { return false } } ? .insertText : nil
+        guard abortedAt == nil else { return nil }
+        return plan.steps.contains { if case .replaceSelection = $0 { return true } else { return false } } ? .insertText : nil
     }
 
     /// The table with `way` put off after `audit`; nil where it is off already, or the attempt failed as the one before it did.

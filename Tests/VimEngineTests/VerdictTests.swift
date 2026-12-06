@@ -1,13 +1,16 @@
 // MARK: - The verdict table and the retry after a `noEffect` (LIN-3686)
 
-private func verdictSim(_ text: String = "say hello world", caret: Int = 6, store: BeliefStore = BeliefStore(),
-                        app: String = "1", fault: (inout Sim) -> Void = { _ in }) -> Sim {
-    var sim = Sim(text: text, caret: caret, profile: axProfile)
+private func verdictSim(_ text: String = "say hello world", caret: Int = 6, profile: CapabilityProfile = axProfile,
+                        store: BeliefStore = BeliefStore(), app: String = "1", fault: (inout Sim) -> Void = { _ in }) -> Sim {
+    var sim = Sim(text: text, caret: caret, profile: profile)
     sim.emulatesKeys = true
     fault(&sim)
-    sim.learn(with: Sim.Learner(store: store, versions: Versions(app: app), probed: axProfile))
+    sim.learn(with: Sim.Learner(store: store, versions: Versions(app: app), probed: profile))
     return sim
 }
+
+/// A field read only around the caret, which plans no move to an offset.
+private let windowed = removing([.drawCursor, .wholeDocument], from: axProfile)
 
 private func swallowsReplace(_ sim: inout Sim) { sim.swallowsReplace = true }
 private func swallowsSelect(_ sim: inout Sim) { sim.swallowsSelect = true }
@@ -23,9 +26,11 @@ func testVerdicts() {
     precondition(Verdicts.blame(noEffect, plan: written, refuted: .writeSelection, abortedAt: 1) == .writeSelection)
     precondition(Verdicts.blame(noEffect, plan: written, refuted: nil, abortedAt: nil) == .insertText, "the text write it reached")
     precondition(Verdicts.blame(noEffect, plan: written, refuted: nil, abortedAt: 1) == nil, "a run that stopped before it")
+    precondition(Verdicts.blame(noEffect, plan: written, refuted: nil, abortedAt: 3) == nil, "a check that blamed nothing stopped it")
     precondition(Verdicts.blame(Audit(.textOff, want: 6..<6, got: 6..<6), plan: written, refuted: .insertText, abortedAt: nil) == nil,
                  "only an undo could go round after text it changed")
     precondition(Verdicts.blame(Audit(.selectionOff, want: 6..<6, got: 8..<8), plan: written, refuted: nil, abortedAt: nil) == .insertText)
+
 
     var table = Verdicts()
     table = table.putting(.insertText, offAfter: noEffect)!
@@ -104,6 +109,15 @@ func testVerdicts() {
     var fixed = verdictSim(store: keptAtOne, app: "2")
     fixed.type("x")
     precondition(fixed.text == "say helo world" && fixed.retries == 0 && fixed.profile.has(.insertText))
+    // sol, round 1: a trial where both ways fail alike is still the version's one trial.
+    var bothAtTwo = verdictSim(store: keptAtOne, app: "2", fault: swallowsReplace)
+    bothAtTwo.ignoredChords = [.deleteBack]
+    bothAtTwo.type("x")
+    precondition(bothAtTwo.retries == 1 && bothAtTwo.learner!.store.beliefs.map(\.appVersion) == ["2"] && !bothAtTwo.profile.has(.insertText))
+    precondition(bothAtTwo.learner!.lessons.last!.traceLines(rung: "r", versions: Versions(app: "2"))
+        == ["withdraw q=insertText why=no-effect model-gap rung=r tried ver=2 → republish"])
+    bothAtTwo.type("x")
+    precondition(bothAtTwo.retries == 1, "and no second one")
     var strikesKept = BeliefStore()
     _ = strikesKept.commit(broken: .insertText, at: "sim|role:AXTextArea", judgedUnder: .value, versions: Versions(app: "1"),
                            provenance: Provenance())
@@ -112,10 +126,58 @@ func testVerdicts() {
     ordered.type("x")
     precondition(ordered.text == "say helo world" && ordered.retries == 0 && ordered.settleFailures == 0)
 
+    // sol, round 1: a field that cannot be put back keeps one verdict, from the table, and no strike from the run as well.
+    var stuck = verdictSim(profile: windowed, fault: swallowsReplace)
+    stuck.ignoredChords = [.left]
+    stuck.type("x")
+    let stuckLesson = stuck.learner!.lessons.last!
+    precondition(stuck.retries == 0 && stuckLesson.refuted == nil && stuckLesson.settled.map(\.reach) == [.session])
+    precondition(stuck.learner!.verdicts.session.isEmpty && !stuck.profile.has(.insertText))
+
+    // sol, round 1: two ways that fail alike strike neither, the line-end key the second one used included.
+    var alike = verdictSim("say hello world\nnext line", profile: writeKeys, fault: swallowsSelect)
+    alike.ignoredChords = [Chord.paragraphEnd.shifted]
+    alike.type("D")
+    precondition(alike.audits.map(\.verdict) == [.noEffect, .noEffect] && alike.learner!.lessons.last!.settled.map(\.reach) == [.withdrawn])
+    precondition(alike.learner!.lessons.last!.refuted == nil && alike.learner!.verdicts.session.isEmpty && alike.learner!.tally.misfit == 1)
+
+    // Three attempts: a write, then the line-end key, each put off in turn, and both kept once counted arrows meet the goal.
+    var third = verdictSim("say hello world\nnext line", profile: writeKeys, fault: swallowsSelect)
+    third.reboundChords = [Chord.paragraphEnd.shifted: .selectRight]
+    third.type("D")
+    precondition(third.text == "say he\nnext line" && third.retries == 2 && third.audits.map(\.verdict) == [.noEffect, .selectionOff, .met])
+    precondition(third.learner!.lessons.last!.kept == [.writeSelection, .lineEndKey])
+
+    // sol, round 1: a retry whose caret Step 2's repair puts on the goal met it, so the first way is kept, not struck.
+    var repaired = verdictSim(profile: noCursorProfile, fault: swallowsReplace)
+    repaired.selectsAfterDelete = true
+    repaired.type("x")
+    precondition(repaired.text == "say helo world" && repaired.audits.map(\.verdict) == [.noEffect, .caretOff])
+    precondition(repaired.learner!.lessons.last!.settled.map(\.reach) == [.kept] && repaired.learner!.lessons.last!.kept == [.insertText])
+
+    // sol, round 1: the budget is asked before putting the field back and again before the next attempt.
+    var spent = verdictSim(fault: swallowsReplace)
+    spent.retryBudget = 0
+    spent.type("x")
+    precondition(spent.retries == 0 && spent.learner!.lessons.last!.refuted?.question == .write(.insertText), "nothing put off")
+    var spentRestoring = verdictSim(fault: swallowsReplace)
+    spentRestoring.retryBudget = 1
+    spentRestoring.type("x")
+    precondition(spentRestoring.retries == 0 && spentRestoring.text == "say hello world" && spentRestoring.selection == 6..<6)
+    precondition(spentRestoring.learner!.lessons.last!.refuted == nil && spentRestoring.learner!.lessons.last!.settled.map(\.reach) == [.session])
+
+    // The quiet attempts' bell: a retry the smaller profile cannot plan rings once, for the command.
+    var rejected = verdictSim("say hello world\nnext line", profile: removing([.wholeDocument], from: noCursorProfile))
+    rejected.type("J")
+    precondition(rejected.bells == 1 && rejected.retries == 0)
+
     // The fault matrix: from an empty store each command ends as Vim's does, retrying at most once and ringing nothing, and from
     // the store it filled it ends the same without retrying.
-    let commands = ["x", "dw", "dd", "D", "ciwbye<Esc>", "cwbye<Esc>", "s!<Esc>", "rx", "~", "J", "l", "w"]
-    for (name, fault) in [("swallowsReplace", swallowsReplace), ("swallowsSelect", swallowsSelect)] as [(String, (inout Sim) -> Void)] {
+    let commands = ["x", "dw", "dd", "D", "ciwbye<Esc>", "cwbye<Esc>", "s!<Esc>", "rx", "~", "J", "l", "w", "hlx", "viwd", "vllc!<Esc>"]
+    let faults: [(String, (inout Sim) -> Void)] = [("swallowsReplace", swallowsReplace), ("swallowsSelect", swallowsSelect)]
+    var unrestored: [String] = []
+    for profile in [axProfile, noCursorProfile, windowed] {
+      for (name, fault) in faults {
         for keys in commands {
             func run(_ sim: inout Sim) {
                 for (index, part) in keys.components(separatedBy: "<Esc>").enumerated() {
@@ -123,15 +185,23 @@ func testVerdicts() {
                     sim.type(part)
                 }
             }
-            var vim = verdictSim("say hello world\nnext line", caret: 6)
+            var vim = verdictSim("say hello world\nnext line", caret: 6, profile: profile)
             run(&vim)
-            var empty = verdictSim("say hello world\nnext line", caret: 6, fault: fault)
+            var empty = verdictSim("say hello world\nnext line", caret: 6, profile: profile, fault: fault)
             run(&empty)
-            var full = verdictSim("say hello world\nnext line", caret: 6, store: empty.learner!.store, fault: fault)
+            var full = verdictSim("say hello world\nnext line", caret: 6, profile: profile, store: empty.learner!.store, fault: fault)
             run(&full)
             let label = "\(name) \(keys): vim \(end(vim)) empty \(end(empty)) full \(end(full))"
-            precondition(end(empty) == end(vim) && empty.bells == 0 && empty.retries <= 1, label)
-            precondition(end(full) == end(vim) && full.retries == 0 && full.bells == 0, label)
+            if empty.retries == 0, end(empty) != end(vim) {
+                unrestored.append("\(name) \(keys)")
+                precondition(profile == windowed && empty.text == "say hello world\nnext line", label)
+            } else {
+                precondition(end(empty) == end(vim) && empty.bells == vim.bells && empty.retries <= 1, label)
+            }
+            precondition(end(full) == end(vim) && full.retries == 0 && full.bells == vim.bells, label)
         }
+      }
     }
+    // A field read only around the caret plans no move back to an offset the operand does not start at; the strikes still learn.
+    precondition(unrestored == ["swallowsReplace dd", "swallowsReplace ciwbye<Esc>"], "\(unrestored)")
 }

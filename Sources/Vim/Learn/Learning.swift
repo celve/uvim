@@ -69,6 +69,8 @@ public enum Learning {
         public var committed = false
         public var promoted: String?
         public var skip: Skip?
+        /// Its verdict on trial at this app version was dated to it, unchanged.
+        public var tried = false
     }
 
     /// Whether its question's rule can act on it: a write or key only when refuted.
@@ -103,20 +105,18 @@ public enum Learning {
         }
         lesson.republish = answer != model.answer || lesson.recorded
         strikes.pass(run)
-        for way in putOff {
-            guard let reach else { break }
+        func settle(_ way: Verdicts.Way, _ reach: Verdicts.Reach) -> Settled {
             var settled = Settled(way: way, reach: reach)
-            defer { lesson.settled.append(settled) }
-            if reach == .withdrawn { continue }
-            if overridden(way.capability) {
+            guard reach != .withdrawn else { return settled }
+            guard !overridden(way.capability) else {
                 settled.skip = .userOverride
-                continue
+                return settled
             }
             if reach == .session {
                 settled.strikes = strikes.strike(way.capability, judgedUnder: snapshot.after, app: versions.app)
                 guard settled.strikes >= Strikes.limit(for: way.capability, why: Evidence.Why(way.failure)) else {
                     settled.skip = .strike
-                    continue
+                    return settled
                 }
             }
             strikes.clear(way.capability)
@@ -125,18 +125,28 @@ public enum Learning {
                 versions: versions, provenance: provenance
             ) else {
                 settled.skip = .alreadyCommitted
-                continue
+                return settled
             }
             settled.committed = true
-            lesson.republish = true
             settled.promoted = store.promote(
                 broken: way.capability, from: rung, editor: editor, judgedUnder: snapshot.after, versions: versions,
                 provenance: provenance
             )
+            return settled
         }
-        // A run ends at its first failed settle, so it refutes one write or key at most.
-        if let refuted = run.first(where: { $0.outcome == .refutes && $0.question.capability != nil }),
-           let capability = refuted.question.capability {
+        for way in putOff {
+            guard let reach else { break }
+            var settled = settle(way, reach)
+            // Whatever the trial showed, the way has had it at this version.
+            if !settled.committed { settled.tried = store.tried(way.capability, at: rung, versions: versions) }
+            if settled.committed || settled.tried { lesson.republish = true }
+            lesson.settled.append(settled)
+        }
+        // A run ends at its first failed settle, so it refutes one write or key at most; the command's ways are the table's to
+        // judge, and a comparison that failed alike blames no way.
+        if reach != .withdrawn,
+           let refuted = run.first(where: { $0.outcome == .refutes && $0.question.capability != nil }),
+           let capability = refuted.question.capability, !putOff.contains(where: { $0.capability == capability }) {
             lesson.refuted = refuted
             if overridden(capability) {
                 lesson.skip = .userOverride
@@ -188,12 +198,13 @@ extension Learning.Lesson {
         }
         for item in settled {
             let fields = "q=\(item.way.capability.rawValue) why=\(item.way.failure.rawValue)"
+            let tried = item.tried ? " tried ver=\(versions.app ?? "nil")" : ""
             switch (item.reach, item.skip) {
-            case (.withdrawn, _): lines.append("withdraw \(fields) model-gap rung=\(rung)")
+            case (.withdrawn, _): lines.append("withdraw \(fields) model-gap rung=\(rung)\(tried)")
             case (_, .strike?):
                 let limit = Strikes.limit(for: item.way.capability, why: Evidence.Why(item.way.failure))
-                lines.append("strike \(item.strikes)/\(limit) \(fields) rung=\(rung)")
-            case (_, let skip?): lines.append("skip=\(skip.rawValue) \(fields)")
+                lines.append("strike \(item.strikes)/\(limit) \(fields) rung=\(rung)\(tried)")
+            case (_, let skip?): lines.append("skip=\(skip.rawValue) \(fields)\(tried)")
             case (let reach, nil):
                 lines.append("\(reach == .kept ? "keep" : "commit") \(fields) rung=\(rung) ver=\(versions.app ?? "nil")")
                 if let promoted = item.promoted { lines.append("promote \(fields) rung=\(promoted)") }

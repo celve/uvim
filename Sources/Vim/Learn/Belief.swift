@@ -292,6 +292,15 @@ public extension BeliefStore {
         return true
     }
 
+    /// Dates a verdict on trial at this app version to it as it stands, so its way is tried once per version: false where none is.
+    mutating func tried(_ capability: Capability, at rung: String, versions: Versions) -> Bool {
+        let app = versions.app ?? ""
+        guard let index = beliefs.firstIndex(where: { $0.rung == rung && $0.question == Question(capability) }),
+              beliefs[index].answer == Belief.broken, beliefs[index].onTrial(app: app) else { return false }
+        beliefs[index].appVersion = app
+        return true
+    }
+
     /// Records the verdict just committed at `rung` at its editor's rung too, once a verdict from another website in that editor agrees.
     mutating func promote(
         broken capability: Capability, from rung: String, editor: String?, judgedUnder offsets: OffsetsAnswer,

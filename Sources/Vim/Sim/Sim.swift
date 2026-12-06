@@ -271,6 +271,8 @@ public struct Sim {
     var commandProfile: CapabilityProfile?
     /// The attempts the loop went round after.
     public internal(set) var retries = 0
+    /// How many more asks of the retry budget pass before it runs out, across commands; nil never runs out.
+    public var retryBudget: Int?
     public internal(set) var settleFailures = 0
     /// Soft settles that missed, which ring nothing and abort nothing, as the executor logs them.
     public internal(set) var softMisses = 0
@@ -529,7 +531,8 @@ extension Sim: CommandHost {
     }
 
     mutating func recordAttempt(
-        _ completed: RawMonitor.Completed, planned: PhysicalPlanner.Planning, from before: VimState.Mode, executed: Bool
+        _ completed: RawMonitor.Completed, planned: PhysicalPlanner.Planning, from before: VimState.Mode, to after: VimState.Mode,
+        executed: Bool
     ) {
         retries += 1
     }
@@ -537,7 +540,7 @@ extension Sim: CommandHost {
     mutating func putOff(_ way: Capability, after audit: Audit) -> Bool {
         guard var learner, let table = learner.verdicts.putting(way, offAfter: audit) else { return false }
         let config = learner.config
-        let reduced = CapabilityResolver.putting(off: table.putOff, from: commandProfile ?? profile) { config[$0]?.override == .on }
+        let reduced = CapabilityResolver.putting(off: table.putOff, from: commandProfile ?? profile) { config[$0]?.override != nil }
         guard reduced != profile else { return false }
         learner.verdicts = table
         self.learner = learner
@@ -550,8 +553,14 @@ extension Sim: CommandHost {
         self.state = state
     }
 
-    /// The Sim bounds a command by its attempts alone.
-    var pastRetryBudget: Bool { false }
+    /// Counted in asks, as the Controller's clock is not.
+    var pastRetryBudget: Bool {
+        mutating get {
+            guard let left = retryBudget else { return false }
+            retryBudget = left - 1
+            return left <= 0
+        }
+    }
 
     mutating func ring() {
         bells += 1
