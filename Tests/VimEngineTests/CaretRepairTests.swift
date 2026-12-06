@@ -141,7 +141,24 @@ func testCaretRepair() {
         after: blindReading.snapshot, reading: blindReading, host: &blind
     )
     precondition(blindRepair.audit?.verdict == .unreadable && blindRepair.leftInsert && blind.state.field.mode == .normal)
-    precondition(blind.loop.stranded?.selection == 6..<7)
+    precondition(blind.loop.stranded?.selection == 6..<7 && blind.presses == 0)
+
+    // sol, round 9: where the move did collapse it, no ← moves the caret it placed.
+    var placed = Sim(text: "hello world", caret: 6, profile: deleteBackTyping)
+    placed.emulatesKeys = true
+    placed.type("i")
+    placed.selection = 6..<7
+    let placedReading = placed.snapshot(anchor: nil)
+    placed.reads = { _, _ in 500 }
+    let placedRepair = CommandLoop<Sim>.repairCaret(
+        goal: Goal(text: "hello world", selection: 6..<6), before: FieldSnapshot(capabilities: deleteBackTyping, text: "hello world", selection: 6..<6),
+        after: placedReading.snapshot, reading: placedReading, host: &placed
+    )
+    precondition(placedRepair.audit?.verdict == .unreadable && !placedRepair.leftInsert && placed.presses == 0)
+    precondition(placed.selection == 6..<6 && placed.state.field.mode == .insert && placed.state.field.insertStart == 6)
+    placed.reads = nil
+    placed.type("Z")
+    precondition(placed.text == "hello Zworld", placed.text)
 
     // sol, round 5: another field's selection is its own.
     var elsewhere = Sim(text: "hello world", caret: 0, profile: deleteBackTyping)
