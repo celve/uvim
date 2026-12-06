@@ -76,16 +76,17 @@ public final class Executor {
         error == .success ? nil : error.rawValue
     }
 
-    /// Runs the plan in order, sparing residency when a step fails, pressing at most `keys` keys where it is given; returns
-    /// whether every step ran.
+    /// Runs the plan in order, sparing residency when a step fails, pressing at most `keys` keys where it is given and ringing
+    /// nothing where `quiet`; returns whether every step ran.
     @discardableResult
     public func execute(
         _ plan: PhysicalPlan, on element: AXUIElement, state: inout VimState, adapter: any EngineAdapter = AppKitAdapter(),
-        paragraphs: Bool = false, generated: Bool = false, keys: Int? = nil
+        paragraphs: Bool = false, generated: Bool = false, keys: Int? = nil, quiet: Bool = false
     ) -> Bool {
         var host = Host(
             executor: self, element: element, state: state, adapter: adapter, paragraphs: paragraphs, steps: plan.steps
         )
+        host.quiet = quiet
         let run = StepRunner.run(plan.steps, generated: generated, keys: keys, host: &host)
         state = host.state
         captures = run.captures
@@ -289,6 +290,8 @@ extension Executor {
         /// The field selects in text content (Chromium rich text).
         let paragraphs: Bool
         var state: VimState
+        /// The run rings nothing, as a caret repair after a command whose text is right.
+        var quiet = false
         /// Settles straight after a ⇧← → that keeps a caret outside a code span, whose target showed before those two keys.
         private let afterNormalizing: Set<Int>
 
@@ -424,7 +427,7 @@ extension Executor {
         }
 
         func bell() {
-            NSSound.beep()
+            if !quiet { NSSound.beep() }
         }
 
         func generates(_ runs: [Range<Int>]) -> Bool {
@@ -433,7 +436,7 @@ extension Executor {
 
         /// Reads `AX.until`'s deadline refused fail a settle without saying anything of this field.
         func refused(_ expectation: Expectation, _ read: SettleOutcome, soft: Bool) {
-            if soft || !AX.pastDeadline { NSSound.beep() }
+            if !quiet, soft || !AX.pastDeadline { NSSound.beep() }
         }
 
         /// Pastes land up to 250 ms late: a settle after one that predicts nothing waits for the caret to stay off its start.

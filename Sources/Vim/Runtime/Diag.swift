@@ -137,15 +137,18 @@ enum Diag {
         }
     }
 
-    /// Every audited command at the default level, `met` included, so the classes can be counted where Debug is not kept.
+    /// Every audited command at the default level, `met` included, so the classes can be counted where Debug is not kept; a
+    /// `caretOff`'s repair adds the audit after the move and, where uvim's state took the caret as read, `state=read`.
     static func audit(
-        _ epoch: UInt64, _ seq: UInt64, _ audit: Audit, goal: Goal?, milliseconds: Int?, document: Discovery.Origin?, executed: Bool
+        _ epoch: UInt64, _ seq: UInt64, _ audit: Audit, goal: Goal?, milliseconds: Int?, document: Discovery.Origin?, executed: Bool,
+        repair: (audit: Audit?, milliseconds: Int?, followed: Range<Int>?)? = nil
     ) {
         var line = "e\(epoch).c\(seq) audit \(audit.traceFields)"
         if let milliseconds { line += " ms=\(milliseconds)" }
         if let document { line += " \(document.traceField)" }
         if goal?.unsureLength == true { line += " unsure=length" }
         if !executed { line += " ran=0" }
+        if let repair { line += " \(Audit.repairFields(repair.audit, milliseconds: repair.milliseconds, followed: repair.followed))" }
         self.audit.log("\(line, privacy: .public)")
     }
 

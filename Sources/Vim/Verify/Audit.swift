@@ -88,4 +88,13 @@ public struct Audit: Equatable, Sendable {
         if let unread { line += " why=\(unread.rawValue)" }
         return line
     }
+
+    /// A `caretOff`'s repair: `fix=none` where no move was planned, and `state=read` where uvim's state took the caret as read.
+    public static func repairFields(_ audit: Audit?, milliseconds: Int?, followed: Range<Int>?) -> String {
+        func range(_ range: Range<Int>?) -> String { range.map { "\($0.lowerBound)..\($0.upperBound)" } ?? "nil" }
+        var line = "fix=" + (audit.map { "\($0.verdict.rawValue) fixgot=\(range($0.got))" } ?? "none")
+        if let milliseconds { line += " fixms=\(milliseconds)" }
+        if let followed { line += " state=read@\(range(followed))" }
+        return line
+    }
 }

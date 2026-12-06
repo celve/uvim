@@ -580,8 +580,9 @@ extension Controller {
 
         // MARK: The audit after a command
 
-        /// A command's snapshot, bounded so a slow field holds the keys behind it no longer; its memo and samples are dropped.
-        func readForAudit() -> CommandLoop<Host>.AuditRead {
+        /// A command's snapshot, bounded so a slow field holds the keys behind it no longer; its samples are dropped, and its memo
+        /// too unless `keeping`.
+        func readForAudit(keeping: Bool) -> CommandLoop<Host>.AuditRead {
             let start = DispatchTime.now().uptimeNanoseconds
             let (reading, late) = AX.until(Date().addingTimeInterval(0.25)) {
                 let reading = Snapshotter.snapshot(
@@ -591,17 +592,28 @@ extension Controller {
                 )
                 return (reading, AX.pastDeadline)
             }
-            return CommandLoop.AuditRead(
+            let read = CommandLoop<Host>.AuditRead(
                 snapshot: late ? nil : reading.snapshot,
                 milliseconds: Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000),
                 document: reading.document == controller.document ? nil : reading.document?.origin
             )
+            if keeping, !late { controller.document = reading.document }
+            return read
         }
 
-        func audited(_ audit: Audit, goal: Goal?, read: CommandLoop<Host>.AuditRead?, executed: Bool) {
+        func audited(
+            _ audit: Audit, goal: Goal?, read: CommandLoop<Host>.AuditRead?, executed: Bool, repair: CommandLoop<Host>.CaretRepair?
+        ) {
             Diag.audit(
                 controller.tracker.epoch, seq, audit, goal: goal, milliseconds: read?.milliseconds, document: read?.document,
-                executed: executed
+                executed: executed, repair: repair.map { ($0.audit, $0.read?.milliseconds, $0.followed) }
+            )
+        }
+
+        func runRepair(_ plan: PhysicalPlan, paragraphs: Bool) -> Bool {
+            controller.executor.execute(
+                plan, on: binding.element, state: &controller.state, adapter: binding.surface.adapter, paragraphs: paragraphs,
+                quiet: true
             )
         }
 
