@@ -173,6 +173,8 @@ public final class Controller {
             PasteboardLoan.shared.restore()
         }
         guard enabled, event.kind == .keyDown else { return false }
+        // Keys typed while uvim's own menu is open navigate the menu, not the field behind it.
+        guard !tracker.menuOpen else { return false }
         // ⌃f/⌃b always tokenize; the field a command runs on may hand them back below.
         guard let token = gate(event, profile: Self.readsAppKeys) else {
             // The app gets this key, so a half-typed command must not outlive

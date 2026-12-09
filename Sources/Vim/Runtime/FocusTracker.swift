@@ -93,6 +93,13 @@ public final class FocusTracker {
     private var lastDenial: Denial?
     private var enabled = true
     private var started = false
+    private var menuTokens: [NSObjectProtocol] = []
+    /// Menus tracking in this process; a host may move its focus while uvim's own status menu is open (Slack, LIN-3754).
+    private var menuDepth = 0
+    private var heldWhileMenuOpen = false
+
+    /// While uvim's menu is open its keys go to the menu, and focus changes wait until it closes.
+    public var menuOpen: Bool { menuDepth > 0 }
 
     public init() {}
 
@@ -104,6 +111,14 @@ public final class FocusTracker {
             object: nil, queue: .main
         ) { note in
             MainActor.assumeIsolated { [weak self] in self?.appActivated(note) }
+        }
+        // Synchronous (no queue), so tracking is known before any AX notification the menu causes is handled.
+        menuTokens = [NSMenu.didBeginTrackingNotification, NSMenu.didEndTrackingNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
+                MainActor.assumeIsolated { [weak self] in
+                    self?.menuTracking(began: name == NSMenu.didBeginTrackingNotification)
+                }
+            }
         }
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseUp, .rightMouseUp, .otherMouseUp]
@@ -142,6 +157,10 @@ public final class FocusTracker {
     /// enabled flips included). The rate limit absorbs Esc autorepeat.
     public func reverify(force: Bool = false) {
         guard enabled else { return }
+        guard !menuOpen else {
+            heldWhileMenuOpen = true
+            return
+        }
         guard force || CFAbsoluteTimeGetCurrent() - lastResolveAt >= 0.1 else { return }
         resolveAndPublish(revalidateGate: true)
     }
@@ -497,6 +516,16 @@ public final class FocusTracker {
 
     // MARK: - Event sources
 
+    private func menuTracking(began: Bool) {
+        menuDepth = max(0, menuDepth + (began ? 1 : -1))
+        guard !menuOpen else { return }
+        Diag.menuClosed(epoch, held: heldWhileMenuOpen)
+        guard heldWhileMenuOpen else { return }
+        heldWhileMenuOpen = false
+        // Debounced, so a host that moved focus for the menu has put it back before the re-check reads it.
+        scheduleReverify()
+    }
+
     private func appActivated(_ note: Notification) {
         guard enabled else { return }
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
@@ -515,6 +544,10 @@ public final class FocusTracker {
     }
 
     fileprivate func handleAXNotification(_ notification: String, element: AXUIElement) {
+        guard !menuOpen else {
+            heldWhileMenuOpen = true
+            return
+        }
         // A destroyed bound element does NOT unbind on its own: in a block
         // editor, deleting a block (`3dd`, `dj`) destroys the very element
         // vim is driving, and an eager `publish(nil)` would end the session
