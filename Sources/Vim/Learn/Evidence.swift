@@ -62,9 +62,23 @@ public struct Evidence: Equatable, Sendable {
         case readsDisagree = "reads-disagree"
         /// A settle failed across text the page generates, which the model counted as the field's: its model, not its key.
         case misfit
+        /// The audit's classes, for a way an attempt put off.
+        case noEffect = "no-effect"
+        case selectionOff = "selection-off"
+        case otherFailure = "other-failure"
     }
 
     public var informative: Bool { outcome != .neutral }
+}
+
+extension Evidence.Why {
+    init(_ failure: Audit.Verdict) {
+        switch failure {
+        case .noEffect: self = .noEffect
+        case .selectionOff: self = .selectionOff
+        default: self = .otherFailure
+        }
+    }
 }
 
 // MARK: - Recorder

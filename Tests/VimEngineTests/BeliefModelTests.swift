@@ -550,35 +550,25 @@ func testBeliefsEndToEnd() {
     precondition(textarea.text == "say bye world" && textarea.settleFailures == 0)
     precondition(textarea.learner!.store == untrustedRung && textarea.learner!.evidence.isEmpty)
 
+    // LIN-3686: the swallowed replace is a `noEffect`, and Backspace goes round in the same command and keeps the verdict.
     for (keys, after) in [("dd", ""), ("x", "say helo world"), ("ciw", "say  world")] {
         var ignored = Sim(text: "say hello world", caret: 6, profile: axProfile)
         ignored.swallowsReplace = true
         ignored.learn(with: Sim.Learner(probed: axProfile))
         ignored.type(keys)
         let lesson = ignored.learner!.lessons.last
-        precondition(ignored.text == "say hello world" && ignored.settleFailures == 1)
-        precondition(lesson?.committed == .insertText && lesson?.refuted?.why == .unchanged && !ignored.profile.has(.insertText),
+        precondition(ignored.text == after && ignored.retries == 1 && ignored.bells == 0, "\(keys): \(ignored.text)")
+        precondition(lesson?.kept == [.insertText] && lesson?.committed == nil && !ignored.profile.has(.insertText),
                      "\(keys): one swallowed replace switches it off")
         precondition(ignored.learner!.store.beliefs.map(\.judgedUnder) == [.value])
-        if ignored.state.field.mode.isInserting {
-            ignored.feed("<Esc>")
-            ignored.type("l")
-        }
-        precondition(physical(keys, text: ignored.text, caret: ignored.caret, profile: ignored.profile).steps
-            .contains(.press(.deleteBack, count: 1)))
-        ignored.type(keys)
-        precondition(ignored.text == after && ignored.settleFailures == 1, "\(keys): then Backspace deletes")
+        precondition(ignored.learner!.verdicts.session.isEmpty, "\(keys): the strikes count no second verdict")
     }
     var swallowedWrites = Sim(text: "say hello world", caret: 6, profile: axProfile)
     swallowedWrites.swallowsSelect = true
     swallowedWrites.learn(with: Sim.Learner(probed: axProfile))
-    for count in 1...Strikes.limit {
-        swallowedWrites.type("l")
-        precondition(swallowedWrites.caret == 6 && swallowedWrites.learner!.lessons.last?.strikes == count)
-        precondition(swallowedWrites.profile.has(.writeSelection) == (count < Strikes.limit), "one lost write leaves writes on")
-    }
     swallowedWrites.type("l")
-    precondition(swallowedWrites.caret == 7, "then keys move the caret")
+    precondition(swallowedWrites.caret == 7 && swallowedWrites.retries == 1, "keys move the caret in the same command")
+    precondition(swallowedWrites.learner!.lessons.last?.kept == [.writeSelection] && !swallowedWrites.profile.has(.writeSelection))
     var chipKey = chromiumSim("ab\ncd", caret: 4, profile: keyProfile, markers: true, chromium: true)
     chipKey.reboundChords = [.paragraphStart: .paragraphEnd]
     chipKey.type("0")

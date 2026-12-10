@@ -87,9 +87,10 @@ func testCommitRule() {
     precondition(!committing(&perRung, .insertText) && !committing(&perRung, .insertText, at: otherRung))
     precondition(broken(perRung) == [.insertText, .writeSelection] && broken(perRung, rung: otherRung) == [.insertText])
 
-    precondition(broken(perRung, versions: Versions(app: "1.50")).isEmpty)
-    precondition(committing(&perRung, .writeSelection, versions: Versions(app: "1.50")))
-    precondition(!perRung.beliefs.contains { $0.rung == learnRung && $0.appVersion == "1.49.1" })
+    // LIN-3686: a verdict kept under another app version still orders the ways.
+    precondition(broken(perRung, versions: Versions(app: "1.50")) == [.insertText, .writeSelection])
+    precondition(!committing(&perRung, .writeSelection, versions: Versions(app: "1.50")))
+    precondition(perRung.beliefs.filter { $0.rung == learnRung }.allSatisfy { $0.appVersion == "1.49.1" })
     precondition(perRung.beliefs.contains { $0.rung == otherRung }, "other rungs keep theirs")
 
     struck.record(.setSelection(4..<9))

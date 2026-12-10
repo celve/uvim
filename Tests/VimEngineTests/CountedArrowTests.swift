@@ -186,7 +186,7 @@ func testCountedArrows() {
                 host.learn(with: Sim.Learner(chromium: rich, probed: keyProfile))
                 let fault = "\(keys) rich \(rich) as \(acts.map { "\($0)" } ?? "nothing")"
                 host.type(keys)
-                precondition(host.settleFailures == 1 && host.blamed.isEmpty && !host.learner!.strikes.isEmpty, fault)
+                precondition(host.settleFailures == 1 && host.blamed.isEmpty && !host.learner!.verdicts.session.isEmpty, fault)
                 for _ in 0..<2 {
                     host.refocus(.sameElement, text: "prefix\n" + line + "\nnext", caret: caret + 7)
                     host.type(keys)

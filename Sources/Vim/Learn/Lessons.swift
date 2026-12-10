@@ -3,7 +3,7 @@ public extension ResolvedBeliefs {
     struct Lesson: Equatable, Sendable {
         public enum State: Equatable, Sendable {
             case inForce
-            /// Judged under another offsets answer, so the field tries the atom again.
+            /// Judged under another offsets answer, or on trial at a new app version, so the field tries the atom again.
             case reopened
         }
 

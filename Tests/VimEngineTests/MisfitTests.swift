@@ -176,7 +176,7 @@ func testMisfits() {
             slack.type(String(key))
             misfits += slack.attribution.evidence.filter { $0.why == .misfit }.count
         }
-        precondition(misfits > 0 && slack.blamed.isEmpty && slack.learner!.strikes.runs(.lineStartKey) == 0, "Slack's \(keys) in \(text)")
+        precondition(misfits > 0 && slack.blamed.isEmpty && slack.learner!.verdicts.session.runs(.lineStartKey) == 0, "Slack's \(keys) in \(text)")
     }
 
     // A selection's ends misfit as a caret does, each across the marker before it (LIN-3329).
@@ -215,7 +215,7 @@ func testMisfits() {
             slack.learn(with: Sim.Learner(chromium: true, probed: writeKeys))
             for key in keys { slack.type(String(key)) }
             let writes = slack.attribution.evidence.filter { $0.question == .write(.writeSelection) }.map(\.outcome)
-            precondition(swallows ? writes.contains(.refutes) : writes == [.neutral] && slack.learner!.strikes.runs(.writeSelection) == 0,
+            precondition(swallows ? writes.contains(.refutes) : writes == [.neutral] && slack.learner!.verdicts.session.runs(.writeSelection) == 0,
                          "\(keys) at \(caret) in \(doc), writes \(swallows ? "swallowed" : "landing"): \(writes)")
         }
     }

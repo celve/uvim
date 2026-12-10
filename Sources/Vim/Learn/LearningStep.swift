@@ -15,6 +15,9 @@ public extension Learning {
         public var rung: String?
         public var editor: String?
         public var versions: Versions
+        /// The audit's class for the attempt the run is from, and whether that attempt ran with every way the command put off off.
+        public var audit: Audit.Verdict?
+        public var compared = false
 
         public var items: [Evidence] { (observed.evidence.map { [$0] } ?? []) + run }
         public var teaching: [Evidence] { items.filter(Learning.teaches) }
@@ -36,16 +39,23 @@ public extension Learning {
 
     /// What a host has counted, at one rung in the Controller; a relaunch starts over.
     struct Counts: Equatable, Sendable {
-        /// Offsets evidence, stored with the read model.
+        /// Offsets evidence, stored with the read model, and the model gaps two ways that failed alike showed.
         public var tally = Tally()
-        /// Refuted runs in a row and missed routes, which are not stored.
-        public var strikes = Strikes()
+        /// The ways put off for this command and the session's refuted runs in a row and missed routes, which are not stored.
+        public var verdicts = Verdicts()
+
+        public init(tally: Tally = Tally(), verdicts: Verdicts = Verdicts()) {
+            self.tally = tally
+            self.verdicts = verdicts
+        }
     }
 
     /// `update` applies the change to the host's store, again if that changed meanwhile; one that throws adds no strike.
     static func learn(
         from command: Command, counts: inout Counts, update: (Change) throws -> Void
     ) rethrows -> Outcome {
+        // The command's ways close whatever it learns: a lesson outlasts the command only through the store or the strikes.
+        let (putOff, reach) = counts.verdicts.close(after: command.compared ? command.audit : nil)
         guard !command.departed else { return .skipped(.left) }
         guard let model = command.model else { return .skipped(.unbound) }
         guard let rung = command.rung else { return .skipped(.noRung) }
@@ -53,24 +63,28 @@ public extension Learning {
         if observed.source.observes {
             for item in command.snapshotCounted ? command.run : command.items { counts.tally.count(item) }
         }
+        if reach == .withdrawn { counts.tally.misfit += 1 }
         // A run that only passes teaches nothing, so it clears its strikes here or nowhere.
-        counts.strikes.pass(command.run)
+        counts.verdicts.session.pass(command.run)
         if let route = command.missedRoute {
-            counts.strikes.miss(route, judgedUnder: observed.after, app: command.versions.app)
+            counts.verdicts.session.miss(route, judgedUnder: observed.after, app: command.versions.app)
         }
         var lesson = Lesson()
-        guard !command.teaching.isEmpty || observed.after != model.answer else { return .learned(lesson, rung: rung) }
+        guard !command.teaching.isEmpty || observed.after != model.answer || !putOff.isEmpty else {
+            return .learned(lesson, rung: rung)
+        }
         let before = counts
-        var after = before.strikes
+        var after = before.verdicts.session
         try update { store, provenance, overridden in
             // Each try counts from the same strikes.
-            after = before.strikes
+            after = before.verdicts.session
             lesson = learn(
                 store: &store, strikes: &after, rung: rung, editor: command.editor, versions: command.versions, model: model,
-                observed: observed, run: command.run, overridden: overridden, provenance: provenance, tally: before.tally
+                observed: observed, run: command.run, audit: command.audit, putOff: putOff, reach: reach, overridden: overridden,
+                provenance: provenance, tally: before.tally
             )
         }
-        counts.strikes = after
+        counts.verdicts.session = after
         return .learned(lesson, rung: rung)
     }
 }

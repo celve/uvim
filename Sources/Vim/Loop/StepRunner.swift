@@ -112,27 +112,30 @@ struct StepRunner<Host: StepHost> {
             return (count >= 0, nil)
 
         case .typeText(let text):
-            guard staysBeforeKey(of: step, host: &host) else { return (false, nil) }
+            // A retry's deadline stops typing and the pasteboard's keys as it stops counted presses.
+            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return (false, nil) }
             postedKeys = true
             host.typeText(text)
 
         case .clipboardCut:
-            guard staysBeforeKey(of: step, host: &host) else { return (false, nil) }
+            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return (false, nil) }
             postedKeys = true
             host.cut()
 
         case .clipboardCopy:
-            guard staysBeforeKey(of: step, host: &host) else { return (false, nil) }
+            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return (false, nil) }
             postedKeys = true
             host.copy()
 
         case .clipboardInsert(let content):
-            guard staysBeforeKey(of: step, host: &host) else { return (false, nil) }
-            if let left = host.paste(content, at: index) {
+            guard staysBeforeKey(of: step, host: &host), !host.keysPastDeadline else { return (false, nil) }
+            switch host.paste(content, at: index) {
+            case .posted: postedKeys = true
+            case .left(let left):
                 departure = left
                 return (false, nil)
+            case .late: return (false, nil)
             }
-            postedKeys = true
 
         case .captureSelectedText(let slot):
             guard let text = host.selectedText() else {
@@ -231,6 +234,13 @@ struct StepRunner<Host: StepHost> {
 }
 
 /// What carries a plan's steps out and reads the field for its settles, where the runtime and the Sim differ.
+/// What a paste step did: posted its ⌘V, or none because the focus left or a retry's deadline passed while it readied the pasteboard.
+enum Paste: Equatable {
+    case posted
+    case left(KeyDestination.Departure)
+    case late
+}
+
 protocol StepHost {
     associatedtype Read: SettleRead
 
@@ -246,8 +256,8 @@ protocol StepHost {
     mutating func typeText(_ text: String)
     mutating func cut()
     mutating func copy()
-    /// Pastes `content`, or what the user has on the pasteboard: why the focus left before ⌘V, where the host read that it did.
-    mutating func paste(_ content: String?, at index: Int) -> KeyDestination.Departure?
+    /// Pastes `content`, or what the user has on the pasteboard.
+    mutating func paste(_ content: String?, at index: Int) -> Paste
 
     /// `AXSelectedText`, nil where it went unanswered.
     mutating func selectedText() -> String?

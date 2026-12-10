@@ -74,7 +74,10 @@ precondition(resolved(valued, chromium: true).readModel == ReadModel(
     answer: .value, source: .learned, learned: .value, belief: valued.store.offsetsBelief(at: rung)
 ), "a Chromium field set to value by hand")
 write(file(belief("insertText", "broken", version: "1.1")), to: edited)
-precondition(resolved(try! edited.load()).broken.isEmpty, "an app update reopens an edited verdict too")
+precondition(resolved(try! edited.load()).broken == [.insertText], "LIN-3686: an app update keeps an edited verdict too")
+write(file(belief("insertText", "broken", version: "1.1", #", "failure": "no-effect""#)), to: edited)
+let trial = resolved(try! edited.load())
+precondition(trial.broken.isEmpty && trial.reopened.map(\.failure) == ["no-effect"], "one that changed nothing is tried again")
 write(file(belief("insertText", "broken"), overrides: #""com.example.app": {"insertText": "on"}"#), to: edited)
 precondition(entry(try! edited.load(), .insertText) == .init(status: .available, source: .probed), "an On in the file beats a belief")
 write(file(overrides: #""\#(rung)": {"writeSelection": "off"}, "com.example.app|role:AXTextField": {"writeSelection": "on"}"#), to: edited)
@@ -183,7 +186,7 @@ let contested = learn(contended, .lineStartKey, &counts, observed: .init(
 }
 let contestedFile = try! contended.load()
 precondition(applied == 2 && contested.recorded && contestedFile.overrides == ["other.app": ["wordKeys": "off"]])
-precondition(contested.strikes == 1 && counts.strikes.runs(.lineStartKey) == 1, "a step applied again strikes once")
+precondition(contested.strikes == 1 && counts.verdicts.session.runs(.lineStartKey) == 1, "a step applied again strikes once")
 precondition(counts.tally.textContent == 1 && contestedFile.store.offsetsBelief(at: rung)?.tally?.textContent == 1,
              "and tallies once")
 
