@@ -275,6 +275,10 @@ enum Diag {
         }
     }
 
+    static func menuClosed(_ epoch: UInt64, held: Bool) {
+        bind.log("e\(epoch, privacy: .public) menu closed held=\(held ? 1 : 0, privacy: .public)")
+    }
+
     /// Every notification, activation and keydown resolve takes this exit without re-probing.
     static func shortCircuited(_ epoch: UInt64) {
         gate.debug("e\(epoch, privacy: .public) short-circuit same-element revalidate=0")
