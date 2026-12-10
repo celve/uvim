@@ -21,6 +21,7 @@ public enum Prefs {
     static let enabledIDsKey = "enabledBundleIDs"
     static let forcedIDsKey = "forcedBundleIDs"
     static let normalModeKeyKey = "normalModeKey"
+    static let receivesBetaUpdatesKey = "receivesBetaUpdates"
 
     /// Apps where engaging vim is destructive by default: terminals (Esc
     /// must reach the shell, or the real vim running inside) and editors
@@ -60,6 +61,18 @@ public enum Prefs {
                 ?? .escape
         }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: normalModeKeyKey) }
+    }
+
+    /// Off until the user opts in from the menu's Receive Beta Updates.
+    public static var receivesBetaUpdates: Bool {
+        get { UserDefaults.standard.bool(forKey: receivesBetaUpdatesKey) }
+        set { UserDefaults.standard.set(newValue, forKey: receivesBetaUpdatesKey) }
+    }
+
+    /// The Sparkle channels this install takes updates from besides the default one;
+    /// `beta` is the channel scripts/sparkle-release.sh tags a beta's appcast item with.
+    public static var updateChannels: Set<String> {
+        receivesBetaUpdates ? ["beta"] : []
     }
 
     public static func policy(for bundleID: String) -> VimPolicy {

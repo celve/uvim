@@ -204,7 +204,8 @@ The menu is uvim's whole interface:
   file that keeps your choices and what uvim has learned.
 - **Check for Updates…** checks for a newer release now; while one that a daily check found is waiting,
   it reads **Update to uvim _X_…** instead. **Check for Updates Automatically** switches the daily check
-  on or off. A Debug build has neither row ([Updates](#updates)).
+  on or off, and **Receive Beta Updates** offers betas as well as releases. A Debug build has none of
+  these rows ([Updates](#updates)).
 
 uvim also stands aside while macOS has Secure Event Input on, as it does in a password field.
 
@@ -388,9 +389,10 @@ The Xcode project is generated from [`project.yml`](project.yml) by XcodeGen and
 | `make test`      | Run the pure engine's tests: no Xcode project, no permissions        |
 | `make test-pasteboard` | Run the pasteboard loan's tests on a private pasteboard: no permissions |
 | `make test-beliefs` | Run the beliefs file's tests in a temporary directory: no permissions |
-| `make test-prefs` | Run the Normal Mode Key's tests, which store nothing: no permissions |
+| `make test-prefs` | Run the Normal Mode Key's and update channels' tests, which store nothing: no permissions |
 | `make test-tap` | Run the tests of when the keyboard tap may be created, which create none: no permissions |
 | `make test-keys` | Run the tests of the tapped keys' text under the current keyboard layout: no permissions |
+| `make test-appcast` | Run the tests of the release script's merge of an update into the Sparkle feed: no permissions |
 | `make release`   | Build Release, copy it to `.release/uvim.app`                        |
 | `make dist`      | `release`, then notarize it and stage its update in `dist/`          |
 | `make publish`   | `release`, then notarize it, stage its update and release it on GitHub |
@@ -429,6 +431,9 @@ uvim/
 │   ├── images/                 # the README's icon and demo
 │   └── release-notes/          # <version>.md: what that version's release notes open with
 ├── scripts/
+│   ├── appcast/                # the Sparkle feed's reader and merger sparkle-release.sh builds
+│   ├── beta-version.sh         # the next beta's version, for CHANNEL=beta
+│   ├── cask.rb                 # the Homebrew cask each release fills in
 │   ├── release-runner.sh       # the release workflows' Xcode, XcodeGen, keychain and keys
 │   └── sparkle-release.sh      # notarizes, stages and publishes updates (make dist / publish)
 ├── Sources/
@@ -456,9 +461,10 @@ uvim/
 │   ├── VimEngineTests/         # `make test`: the engine driven through Sim, as preconditions
 │   ├── PasteboardTests/        # `make test-pasteboard`: the paste's loan on a private pasteboard
 │   ├── BeliefsTests/           # `make test-beliefs`: the beliefs file in a temporary directory
-│   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key's default and stored choices
+│   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key and update channels, default and stored
 │   ├── TapStandingTests/       # `make test-tap`: when the keyboard tap may be attempted
-│   └── KeyEventTests/          # `make test-keys`: a key's text under its own modifiers
+│   ├── KeyEventTests/          # `make test-keys`: a key's text under its own modifiers
+│   └── AppcastTests/           # `make test-appcast`: a new update merged into the live feed
 └── Resources/
     ├── AppIcon.icon/           # App icon: an Icon Composer document, edited in Icon Composer
     └── Assets.xcassets         # Accent color (still empty)
@@ -547,6 +553,10 @@ GitHub releases: the feed is the `appcast.xml` attached to the latest one.
 - **Check for Updates…** checks now. When a daily check finds an update later than right after
   launch, the item reads **Update to uvim X…** instead: a menu-bar app has no window to bring
   forward, so Sparkle would otherwise open its window behind your work.
+- **Betas are opt-in.** **Receive Beta Updates** in the menu has Sparkle offer the newest beta as well
+  as the newest release, whichever is later, and checks at once. A uvim that never turns it on, and
+  every uvim older than the item, sees releases alone. Turning it off leaves a beta installed until a release
+  later than it comes out; uvim never offers an older version.
 - **Grants survive an update** because TCC holds them against the app's designated requirement,
   and `make publish` refuses a build that fails the current release's — see below.
 - **An update is notarized like a download.** Sparkle removes the quarantine mark from what it
@@ -556,7 +566,7 @@ GitHub releases: the feed is the `appcast.xml` attached to the latest one.
   cannot, and by default it does not say so: keep uvim in `/Applications` ([Install](#install)).
 - **Homebrew updates its own install too.** `brew upgrade` installs the release its cask names when
   the uvim it finds is older, quitting uvim and opening it again, and leaves alone a uvim that
-  Sparkle has already updated. Both install the same notarized app.
+  Sparkle has already updated. Both install the same notarized app. Homebrew never installs a beta.
 - **What goes out:** a request to github.com for the feed, and the download when you install.
   Sparkle's anonymous system profiling stays off.
 
@@ -641,12 +651,32 @@ again, so Sparkle signs the archive that ships. `make dist` and `make publish` b
   original key with `generate_keys -f <backup>`; never paste a freshly generated one into
   `project.yml`;
 - the tree has uncommitted changes, `HEAD` is not on `main`, `v<version>` exists, or the build
-  number does not exceed the one the latest release offers, which installs would ignore;
+  number does not exceed the one the latest release's feed offers the installs it is for, which would
+  ignore it: a release's the release it offers, a beta's every item;
 - `gh` cannot push to the tap, asked before anything is notarized: once the release exists, a cask
   that cannot be written leaves Homebrew offering the version before it;
 - GitHub cannot answer any of those questions: a failed read refuses rather than guesses.
 
 The first release skips the checks against the latest release.
+
+**Betas.** `CHANNEL=beta` makes `make release`, `make dist` and `make publish` work on a beta of the
+version in `project.yml`, so bump `MARKETING_VERSION` to the coming release first. The build's version is
+that version with `-beta.N` added, N one past the highest of its betas tagged on GitHub, and it is refused
+once the release itself is tagged. A beta is notarized and signed as a release is, with the same
+certificate and Sparkle key, and `make publish CHANNEL=beta`:
+
+1. creates `v<version>-beta.N` holding the zip as a GitHub prerelease, never marked latest, so the feed
+   stays on the latest release;
+2. replaces that release's `appcast.xml` with one holding its release and this beta, the beta's item
+   tagged `<sparkle:channel>beta</sparkle:channel>`. Sparkle offers a tagged item only to a uvim with
+   **Receive Beta Updates** on; `gh release upload --clobber` deletes the old file just before it
+   uploads the new one, so the feed is missing for that moment;
+3. writes no cask: the cask's `livecheck` reads the item with no channel.
+
+A release keeps the feed's beta only while that beta's build is the later one, so the first release after
+its betas drops them. Both keep one item per channel. A beta also stops when the repository has no release
+yet, since the feed is the latest release's. If the upload fails after the prerelease exists, `make
+publish` says so and exits 1: run the `gh release upload` it prints.
 
 The cask is written last, after the release exists, so Homebrew never names a zip that is not there
 yet. If that write fails, `make publish` says so and exits 1 with the release already made: commit
@@ -684,7 +714,7 @@ downloaded in a browser, and macOS opens it after its one confirmation for an ap
 
 Then, with `MARKETING_VERSION` bumped on `main`, `gh workflow run release.yml` stages the release as
 the run's `dist` artifact and `gh workflow run release.yml -f mode=publish` publishes it, each once
-approved on the run's page. The build has the certificate in its keychain but no other secret, and
+approved on the run's page; `-f channel=beta` does either for a beta instead. The build has the certificate in its keychain but no other secret, and
 each later step holds only those it needs; the job deletes its keychain and key files when it ends and
 stops after an hour, and a run that stops before the release is created publishes nothing.
 [`release-rehearsal.yml`](.github/workflows/release-rehearsal.yml) runs the same steps short of

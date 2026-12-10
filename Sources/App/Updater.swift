@@ -1,4 +1,5 @@
 import Combine
+import Core
 import Foundation
 import Sparkle
 
@@ -10,6 +11,7 @@ final class Updater: NSObject, ObservableObject {
     /// Found by a scheduled check away from launch, when Sparkle would open its alert behind
     /// whatever the user is doing: uvim has no window to raise.
     @Published private(set) var pendingVersion: String?
+    @Published private(set) var receivesBetaUpdates = Prefs.receivesBetaUpdates
 
     private var controller: SPUStandardUpdaterController!
 
@@ -26,7 +28,7 @@ final class Updater: NSObject, ObservableObject {
     private override init() {
         super.init()
         controller = SPUStandardUpdaterController(
-            startingUpdater: true, updaterDelegate: nil, userDriverDelegate: self
+            startingUpdater: true, updaterDelegate: self, userDriverDelegate: self
         )
         controller.updater.publisher(for: \.canCheckForUpdates)
             .assign(to: &$canCheckForUpdates)
@@ -41,6 +43,19 @@ final class Updater: NSObject, ObservableObject {
 
     func setAutomaticallyChecksForUpdates(_ enabled: Bool) {
         controller.updater.automaticallyChecksForUpdates = enabled
+    }
+
+    func setReceivesBetaUpdates(_ enabled: Bool) {
+        Prefs.receivesBetaUpdates = enabled
+        receivesBetaUpdates = enabled
+        controller.updater.checkForUpdatesInBackground()
+    }
+}
+
+extension Updater: SPUUpdaterDelegate {
+    /// Sparkle asks at every check, so the menu's choice applies from the next one.
+    nonisolated func allowedChannels(for updater: SPUUpdater) -> Set<String> {
+        Prefs.updateChannels
     }
 }
 

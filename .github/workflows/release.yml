@@ -1,6 +1,6 @@
 # Builds, signs and notarizes a release of main on a GitHub-hosted runner with `make dist`, keeping what it
-# stages as the run's artifact, or `make publish`. The job waits for a reviewer of the release environment,
-# whose secrets it reads only then (README, Publishing an update).
+# stages as the run's artifact, or `make publish`, of the stable release or a beta as `channel` says. The job
+# waits for a reviewer of the release environment, whose secrets it reads only then (README, Publishing an update).
 name: Release
 
 on:
@@ -11,6 +11,11 @@ on:
         type: choice
         options: [dry-run, publish]
         default: dry-run
+      channel:
+        description: stable releases to every install and Homebrew; beta to installs that receive beta updates
+        type: choice
+        options: [stable, beta]
+        default: stable
 
 permissions: {}
 
@@ -26,6 +31,9 @@ jobs:
     environment: release
     permissions:
       contents: write
+    # The Makefile reads it: a beta's version at the build, and how the release script publishes it.
+    env:
+      CHANNEL: ${{ inputs.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,11 +55,11 @@ jobs:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
         run: scripts/release-runner.sh keys
-      - name: Notarize, then ${{ inputs.mode == 'publish' && 'publish' || 'stage' }}
+      - name: Notarize, then ${{ inputs.mode == 'publish' && 'publish' || 'stage' }} the ${{ inputs.channel }} release
         env:
           MODE: ${{ inputs.mode }}
           GH_TOKEN: ${{ github.token }}
-          TAP_TOKEN: ${{ inputs.mode == 'publish' && secrets.TAP_TOKEN || '' }}
+          TAP_TOKEN: ${{ inputs.mode == 'publish' && inputs.channel == 'stable' && secrets.TAP_TOKEN || '' }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
           NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}

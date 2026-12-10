@@ -83,6 +83,10 @@ private struct UpdateItems: View {
             get: { updater.automaticallyChecksForUpdates },
             set: { updater.setAutomaticallyChecksForUpdates($0) }
         ))
+        Toggle("Receive Beta Updates", isOn: Binding(
+            get: { updater.receivesBetaUpdates },
+            set: { updater.setReceivesBetaUpdates($0) }
+        ))
     }
 }
 
