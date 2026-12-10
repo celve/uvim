@@ -37,6 +37,14 @@ struct CommandLoop<Host: CommandHost> {
         let generated: Bool
     }
 
+    /// The field read again after a command's run, for its audit; `snapshot` is nil where the read ran out of time.
+    struct AuditRead {
+        let snapshot: FieldSnapshot?
+        let milliseconds: Int
+        /// How the read came by its document where the last command's memo did not hold: walked again, or replayed across an edit.
+        let document: Discovery.Origin?
+    }
+
     /// A selection read outside a plan, through the markers where `marked` holds them.
     struct Selection {
         let range: Range<Int>
@@ -103,6 +111,11 @@ protocol CommandHost {
         _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning, from before: VimState.Mode,
         reading: CommandLoop<Self>.Reading, executed: Bool
     )
+
+    /// The field as it reads after a command, for its audit alone: it teaches nothing and keeps nothing.
+    mutating func readForAudit() -> CommandLoop<Self>.AuditRead
+    /// Records what the audit found; `read` is nil where the goal predicted nothing to read for.
+    mutating func audited(_ audit: Audit, goal: Goal?, read: CommandLoop<Self>.AuditRead?, executed: Bool)
 
     /// The selection as it reads now, in field offsets; nil where it went unanswered.
     mutating func selectionRead(paragraphs: Bool) -> CommandLoop<Self>.Selection?
@@ -193,6 +206,15 @@ extension CommandLoop {
         let before = host.state.field.mode
         let ran = host.execute(physical, paragraphs: paragraphs, generated: reading.generated)
         host.learnedStops.learn(ran.learned, in: snapshot.text)
+        // Before any cleanup touches the field, and observing only: nothing below reads what it found.
+        // Undo and redo post ⌘Z and ⇧⌘Z, which `mutatesText` leaves out for `.`.
+        let history = logical.steps.contains { if case .history = $0 { return true } else { return false } }
+        if planned.rejection == nil, physical.mutatesText || history || !ran.executed {
+            // A goal planned on a model that failed to build compares with no read, so none is paid for.
+            let read = planned.goal?.text == nil || snapshot.incomplete ? nil : host.readForAudit()
+            let audit = Audit.classify(before: snapshot, goal: planned.goal, after: read?.snapshot)
+            host.audited(audit, goal: planned.goal, read: read, executed: ran.executed)
+        }
         // After the cleanup and the bookkeeping, on both paths, so the republish a lesson causes happens as `run` unwinds.
         defer {
             host.record(completed, logical: logical, planned: planned, from: before, reading: reading, executed: ran.executed)

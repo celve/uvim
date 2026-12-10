@@ -9,6 +9,7 @@ enum Diag {
     static let settle = Logger(subsystem: Log.subsystem, category: "settle")
     static let learn = Logger(subsystem: Log.subsystem, category: "learn")
     static let gate = Logger(subsystem: Log.subsystem, category: "gate")
+    static let audit = Logger(subsystem: Log.subsystem, category: "audit")
 
     /// Kept only for `isEnabled`, which `Logger` does not have.
     private static let cmdLevel = OSLog(subsystem: Log.subsystem, category: "cmd")
@@ -134,6 +135,18 @@ enum Diag {
         for failure in evidence.settleFailures {
             settleFailed(tag, failure)
         }
+    }
+
+    /// Every audited command at the default level, `met` included, so the classes can be counted where Debug is not kept.
+    static func audit(
+        _ epoch: UInt64, _ seq: UInt64, _ audit: Audit, goal: Goal?, milliseconds: Int?, document: Discovery.Origin?, executed: Bool
+    ) {
+        var line = "e\(epoch).c\(seq) audit \(audit.traceFields)"
+        if let milliseconds { line += " ms=\(milliseconds)" }
+        if let document { line += " \(document.traceField)" }
+        if goal?.unsureLength == true { line += " unsure=length" }
+        if !executed { line += " ran=0" }
+        self.audit.log("\(line, privacy: .public)")
     }
 
     /// The cursor move after `u`, or none where the undo put back no whole lines, joined to its command's line; `late` where

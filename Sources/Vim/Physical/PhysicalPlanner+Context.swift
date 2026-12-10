@@ -28,6 +28,12 @@ extension PhysicalPlanner {
         /// The last predicted edit's range, in field offsets — the one in flight if the plan dies.
         var operand: Range<Int>?
 
+        /// The first predicted edit's range, in the snapshot's model offsets, which no edit before it has moved.
+        var firstEdit: Range<Int>?
+
+        /// The block cursor the plan draws, last of all.
+        var drawnCursor: Range<Int>?
+
         /// Posted events not yet settled, which an AX write would overtake at the window server.
         var keysQueued = false
 
@@ -295,6 +301,7 @@ extension PhysicalPlanner {
         mutating func applyEdit(range: Range<Int>, replacement: String) {
             // An empty range is a plain insert, which replaces nothing.
             if !range.isEmpty { operand = field(range) }
+            if firstEdit == nil { firstEdit = range }
             let before = model
             text = model?.replacing(range, with: replacement)
             if reshapes, !replacement.contains("\n"), let before, let after = model {

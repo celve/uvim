@@ -47,6 +47,9 @@ public struct FieldSnapshot: Equatable, Sendable {
     /// The editor facts the field's own classes give, beside those the walk reads into `breaks`.
     public let editor: EditorFacts
 
+    /// A read or walk the field model needed failed, so `text` and `selection` are less folded or restored than a full read's.
+    public let incomplete: Bool
+
     public init(
         capabilities: CapabilityProfile = CapabilityProfile(),
         text: String? = nil,
@@ -64,7 +67,8 @@ public struct FieldSnapshot: Equatable, Sendable {
         holdsChips: Bool = false,
         holdsDrawnCaret: Bool = false,
         drawnBreak: Int? = nil,
-        editor: EditorFacts = []
+        editor: EditorFacts = [],
+        incomplete: Bool = false
     ) {
         self.capabilities = capabilities
         self.text = text
@@ -83,6 +87,7 @@ public struct FieldSnapshot: Equatable, Sendable {
         self.holdsDrawnCaret = holdsDrawnCaret
         self.drawnBreak = drawnBreak
         self.editor = editor
+        self.incomplete = incomplete
     }
 
     public var caret: Int? {
@@ -169,6 +174,9 @@ public extension FieldSnapshot {
         var selection = interpreted.selection
         var breaks = interpreted.breaks
         var emptyParagraph = interpreted.emptyParagraph
+        // Markers that would not align, or marker text a marker-shaped line needs and lacks, leave `AXValue`'s own lines.
+        var incomplete = answer == .textContent && capabilities.has(.readCaret) && text != nil
+            && (field.markers?.breaks == nil || reads.markerText == nil && MarkerReads.takesText(field.text))
         var gap = 0
         var holdsEmptyParagraphs = false
         var memo: FieldDocument.Memo?
@@ -199,8 +207,10 @@ public extension FieldSnapshot {
                     // A caret on an empty line is in a paragraph the model already holds.
                     emptyParagraph = emptyParagraph && !onEmptyLine(resolved, in: restored.text)
                 case .done:
-                    break
+                    incomplete = true
                 }
+            } else if memo != nil {
+                incomplete = true
             }
         }
         var textlessLeaves = interpreted.textlessLeaves
@@ -210,6 +220,7 @@ public extension FieldSnapshot {
         var drawnBreak: Int?
         if answer == .textContent, capabilities.has(.readCaret), let model = text, let current = breaks, let marked = reads.marked,
            let raw = reads.markerText {
+            if let memo, memo.document.found == nil { incomplete = true }
             let found = memo?.document.found ?? UnreachableLines.Found(markers: [], chips: [])
             let folded = UnreachableLines.fold(text: model, breaks: current, raw: raw, found: found, editor: reads.editor)
             if folded.folded > 0 || !folded.breaks.hidden.isEmpty {
@@ -241,7 +252,7 @@ public extension FieldSnapshot {
                     let drawn = marked.isEmpty && found.carets.contains { $0.offset == marked.lowerBound }
                     emptyParagraph = emptyParagraph && !drawn && !onEmptyLine(resolved, in: folded.text)
                 case .done:
-                    break
+                    incomplete = true
                 }
             } else {
                 // Nothing to fold, but the walk's editor facts still choose the field's navigation.
@@ -267,7 +278,8 @@ public extension FieldSnapshot {
             holdsChips: holdsChips,
             holdsDrawnCaret: holdsDrawnCaret,
             drawnBreak: drawnBreak,
-            editor: reads.editor
+            editor: reads.editor,
+            incomplete: incomplete
         )
         return .done((snapshot, memo))
     }

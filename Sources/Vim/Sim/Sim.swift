@@ -216,6 +216,12 @@ public struct Sim {
     /// Lark's editor: ⌫ at a line's start deletes the line above's closing invisible characters with the `\n`, as its newline.
     public var runsAreNewlines = false
 
+    /// Slack 4.53.287 (2026-12-06): ⌫ over a selection deletes it, then the character after it reads selected.
+    public var selectsAfterDelete = false
+
+    /// What each command's audit found, in order.
+    public internal(set) var audits: [Audit] = []
+
     /// An input method is selected, so what Insert-mode keys type is not what the typed log says.
     public var inputMethod = false
 
@@ -577,6 +583,22 @@ extension Sim: CommandHost {
         return FieldSnapshot.Step.run(taking: { take($0, into: &reads, memo: &memo) }) {
             FieldSnapshot.build(reads, capabilities: profile, answer: observed.after, anchor: nil, cursor: state.field.cursor, memo: memo)
         }.snapshot
+    }
+
+    /// `snapshotAside`'s read, which teaches nothing either and spends no fault meant for a read after it.
+    mutating func readForAudit() -> CommandLoop<Sim>.AuditRead {
+        let learned = learner
+        defer { learner = learned }
+        var (reads, observed) = read()
+        var memo = foundDocument
+        let snapshot = FieldSnapshot.Step.run(taking: { take($0, into: &reads, memo: &memo) }) {
+            FieldSnapshot.build(reads, capabilities: profile, answer: observed.after, anchor: nil, cursor: state.field.cursor, memo: memo)
+        }.snapshot
+        return CommandLoop.AuditRead(snapshot: snapshot, milliseconds: 0, document: memo == foundDocument ? nil : memo?.origin)
+    }
+
+    mutating func audited(_ audit: Audit, goal: Goal?, read: CommandLoop<Sim>.AuditRead?, executed: Bool) {
+        audits.append(audit)
     }
 
     var pastDeadline: Bool { (plansLeft ?? 1) <= 0 }

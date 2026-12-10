@@ -53,11 +53,17 @@ public enum PhysicalPlanner {
         /// The run deletes lines that end the text, so a selection it strands collapses to its end, on the last line.
         public let collapsesToEnd: Bool
 
-        public init(plan: PhysicalPlan, rejection: Rejection?, operand: Range<Int>?, collapsesToEnd: Bool = false) {
+        /// The field the plan predicts once it has run; nil for a rejected plan.
+        public let goal: Goal?
+
+        public init(
+            plan: PhysicalPlan, rejection: Rejection?, operand: Range<Int>?, collapsesToEnd: Bool = false, goal: Goal? = nil
+        ) {
             self.plan = plan
             self.rejection = rejection
             self.operand = operand
             self.collapsesToEnd = collapsesToEnd
+            self.goal = goal
         }
 
         /// Whether the run died checking the selected text: other text is selected, however its offsets read.
@@ -179,7 +185,7 @@ public enum PhysicalPlanner {
         }
         return Planning(
             plan: PhysicalPlan(steps: judgingTypedOver(uncover + steps)), rejection: nil, operand: context.operand,
-            collapsesToEnd: context.collapsesToEnd
+            collapsesToEnd: context.collapsesToEnd, goal: context.goal
         )
     }
 
@@ -407,6 +413,7 @@ private extension PhysicalPlanner {
             return [.commit(.setCursor(nil))]   // end of line/text: nothing to cover
         }
         context.selection = gap..<end
+        context.drawnCursor = gap..<end
         return write(gap..<end, from: gap, context: context) + [.commit(.setCursor(gap..<end))]
     }
 }
