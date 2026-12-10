@@ -222,6 +222,9 @@ public struct Sim {
     /// What each command's audit found, in order.
     public internal(set) var audits: [Audit] = []
 
+    /// Each `caretOff`'s repair, in order.
+    var repairs: [CommandLoop<Sim>.CaretRepair] = []
+
     /// An input method is selected, so what Insert-mode keys type is not what the typed log says.
     public var inputMethod = false
 
@@ -286,7 +289,7 @@ public struct Sim {
     private var fieldBreaks: ParagraphBreaks?
 
     /// The last snapshot's document walk, walked again or replayed when the text changes.
-    private var foundDocument: FieldDocument.Memo?
+    private(set) var foundDocument: FieldDocument.Memo?
 
     public init(
         text: String,
@@ -392,6 +395,7 @@ public struct Sim {
         }
         if transition != .sameElement {
             foundDocument = nil
+            loop.stranded = nil
         }
         if let text {
             self.text = text
@@ -586,19 +590,32 @@ extension Sim: CommandHost {
     }
 
     /// `snapshotAside`'s read, which teaches nothing either and spends no fault meant for a read after it.
-    mutating func readForAudit() -> CommandLoop<Sim>.AuditRead {
+    mutating func readForAudit(keeping: Bool) -> CommandLoop<Sim>.AuditRead {
         let learned = learner
         defer { learner = learned }
         var (reads, observed) = read()
         var memo = foundDocument
-        let snapshot = FieldSnapshot.Step.run(taking: { take($0, into: &reads, memo: &memo) }) {
+        let built = FieldSnapshot.Step.run(taking: { take($0, into: &reads, memo: &memo) }) {
             FieldSnapshot.build(reads, capabilities: profile, answer: observed.after, anchor: nil, cursor: state.field.cursor, memo: memo)
-        }.snapshot
-        return CommandLoop.AuditRead(snapshot: snapshot, milliseconds: 0, document: memo == foundDocument ? nil : memo?.origin)
+        }
+        let read = CommandLoop<Sim>.AuditRead(
+            snapshot: built.snapshot, milliseconds: 0, document: memo == foundDocument ? nil : memo?.origin
+        )
+        if keeping { foundDocument = built.memo }
+        return read
     }
 
-    mutating func audited(_ audit: Audit, goal: Goal?, read: CommandLoop<Sim>.AuditRead?, executed: Bool) {
+    mutating func audited(
+        _ audit: Audit, goal: Goal?, read: CommandLoop<Sim>.AuditRead?, executed: Bool, repair: CommandLoop<Sim>.CaretRepair?
+    ) {
         audits.append(audit)
+        if let repair { repairs.append(repair) }
+    }
+
+    /// The Sim rings for no failed settle, so the runtime's quiet run is its plain one.
+    @discardableResult
+    mutating func runRepair(_ plan: PhysicalPlan, paragraphs: Bool) -> Bool {
+        executeAside(plan)
     }
 
     var pastDeadline: Bool { (plansLeft ?? 1) <= 0 }
