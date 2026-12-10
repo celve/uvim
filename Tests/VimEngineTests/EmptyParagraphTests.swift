@@ -167,7 +167,7 @@ func testEmptyParagraphs() {
     precondition(e78Logged.settleFailures == 1 && e78Logged.caret == 213, "c60")
     e78Logged.type("k")
     precondition(e78Logged.settleFailures == 2 && e78Logged.caret == 213, "c61: the caret stays in the blank line")
-    precondition(e78Logged.stopped.contains { $0.question == .key(.lineStartKey) && $0.why == .emptyParagraph })
+    precondition(e78Logged.stopped.isEmpty && e78Logged.blamed.isEmpty)
 
     // Two in a row, and at either end.
     var twoBlank = blankSim(["alpha", "", "", "omega"], caret: 0)

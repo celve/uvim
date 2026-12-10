@@ -40,6 +40,9 @@ public final class Controller {
     /// and configuring the one focus had left.
     public var onBindingChange: (() -> Void)?
 
+    /// The bound field's model-gap count changed, which no rebind or republish announces when a command learns nothing else.
+    public var onModelGapsChange: (() -> Void)?
+
     private let tracker = FocusTracker()
     private var monitor = RawMonitor()
     private var state = VimState.initial
@@ -106,6 +109,9 @@ public final class Controller {
 
     /// The bound field's beliefs, for the menu's Learned section; nil when unbound or forced.
     public var boundBeliefs: ResolvedBeliefs? { binding?.beliefs }
+
+    /// The model gaps counted at the bound field's rung since launch, for the menu: failures no way of acting was to blame for.
+    public var boundModelGaps: Int { binding?.surface.roleRung.map { counts[at: $0].tally.misfit } ?? 0 }
 
     /// What the menu configures and names; its bundle ID keeps rows to their own app, since overlays bind across apps.
     public var boundSurface: Surface? { binding?.surface }
@@ -389,6 +395,8 @@ public final class Controller {
             editor: binding.surface.editor, versions: binding.versions, audit: audit, compared: compared, result: result
         )
         Diag.evidence(epoch, seq, command.items)
+        let gaps = boundModelGaps
+        defer { if boundModelGaps != gaps { onModelGapsChange?() } }
         do {
             let outcome = try Learning.learn(from: command, counts: &counts[at: command.rung]) { change in
                 try Beliefs.shared.update { contents in

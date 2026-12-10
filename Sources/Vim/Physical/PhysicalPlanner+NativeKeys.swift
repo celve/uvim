@@ -276,15 +276,8 @@ extension PhysicalPlanner {
                 ? [] : [context.field(before)]
             // Chromium's rich text can split one paragraph into several `AXValue` lines (a mention chip); nothing else does.
             let offTarget = context.breaks == nil
-            var exemptions: [Expectation.Exemption] = []
-            if emptyParagraph { exemptions.append(.init(.emptyParagraph, unmoved: [context.field(before)])) }
-            if !offTarget { exemptions.append(.init(.paragraphLines, offTarget: true)) }
             let selects = !leavesCaret && !emptyParagraph && !context.field(landing).isEmpty
-            guard !unmoved.isEmpty || leavesCaret || selects || offTarget || !exemptions.isEmpty else { return nil }
-            return Expectation.Blame(
-                capability: atom, unmoved: unmoved, leavesCaret: leavesCaret, selects: selects, offTarget: offTarget,
-                exemptions: exemptions
-            )
+            return Expectation.Blame(capability: atom, unmoved: unmoved, leavesCaret: leavesCaret, selects: selects, offTarget: offTarget)
         }
         return counted(chords) + settle(context, profile: profile, blame: blame, route: route, landing: checking, stop: stop)
     }

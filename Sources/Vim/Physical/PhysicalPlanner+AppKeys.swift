@@ -29,11 +29,9 @@ extension PhysicalPlanner {
         forward ? p < model.length : p > 0
     }
 
-    /// Exempt in web content: raw reads cannot tell a key that did nothing (LIN-1564).
+    /// None in web content: raw reads cannot tell a key that did nothing (LIN-1564).
     private static func wordBlame(_ blame: Expectation.Blame?, context: Context) -> Expectation.Blame? {
-        guard context.webContent, let blame else { return blame }
-        return Expectation.Blame(capability: blame.capability, unmoved: blame.unmoved, leavesCaret: blame.leavesCaret,
-                                 selects: blame.selects, offTarget: blame.offTarget, exemptions: [.init(.webContent, all: true)])
+        context.webContent ? nil : blame
     }
 
     /// `j`/`k` press ↓/↑ only where neither a write nor ⌃E/⌃A can land a line.
@@ -255,10 +253,7 @@ extension PhysicalPlanner {
             // Blamed for leaving a selection, or, outside web content, for staying put.
             appSettle(landing, blame: key.atom.map {
                 let stuck = strict ? [context.field(p..<p)] : []
-                return context.webContent
-                    ? Expectation.Blame(capability: $0, unmoved: [], leavesCaret: true,
-                                        exemptions: stuck.isEmpty ? [] : [.init(.webContent, unmoved: stuck)])
-                    : Expectation.Blame(capability: $0, unmoved: stuck, leavesCaret: true)
+                return Expectation.Blame(capability: $0, unmoved: context.webContent ? [] : stuck, leavesCaret: true)
             }, context: context, profile: profile),
         ])
     }

@@ -272,43 +272,15 @@ public struct Expectation: Equatable, Sendable {
         public let selects: Bool
         /// A landing anywhere but the prediction is the key's too, where the field's lines are the model's.
         public let offTarget: Bool
-        /// Failures left unblamed on purpose, logged as neutral evidence.
-        public let exemptions: [Exemption]
 
         public init(
-            capability: Capability, unmoved: [Range<Int>], leavesCaret: Bool = false, selects: Bool = false,
-            offTarget: Bool = false, exemptions: [Exemption] = []
+            capability: Capability, unmoved: [Range<Int>], leavesCaret: Bool = false, selects: Bool = false, offTarget: Bool = false
         ) {
             self.capability = capability
             self.unmoved = unmoved
             self.leavesCaret = leavesCaret
             self.selects = selects
             self.offTarget = offTarget
-            self.exemptions = exemptions
-        }
-    }
-
-    /// A failure left unblamed: staying at `unmoved`, landing elsewhere with `offTarget`, or any with `all`.
-    public struct Exemption: Equatable, Sendable {
-        public enum Reason: Equatable, Sendable {
-            /// One Chromium paragraph can be several `AXValue` lines (a mention chip).
-            case paragraphLines
-            /// `AXValue` can leave an empty paragraph out, so a key from one can seem to do nothing.
-            case emptyParagraph
-            /// Raw reads in web content cannot tell a key that did nothing (LIN-1564).
-            case webContent
-        }
-
-        public let reason: Reason
-        public let unmoved: [Range<Int>]
-        public let offTarget: Bool
-        public let all: Bool
-
-        public init(_ reason: Reason, unmoved: [Range<Int>] = [], offTarget: Bool = false, all: Bool = false) {
-            self.reason = reason
-            self.unmoved = unmoved
-            self.offTarget = offTarget
-            self.all = all
         }
     }
 
@@ -471,7 +443,7 @@ public struct Expectation: Equatable, Sendable {
         }
         let widened = blame.map {
             Blame(capability: $0.capability, unmoved: $0.unmoved + [lower..<lower, upper..<upper], leavesCaret: $0.leavesCaret,
-                  selects: $0.selects, exemptions: $0.exemptions)
+                  selects: $0.selects)
         }
         var resolved = Expectation(landing: .exact(lower..<upper), length: length, edge: edge, blame: widened, selectedText: selectedText)
         resolved.longest = longest
