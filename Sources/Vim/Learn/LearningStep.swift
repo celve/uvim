@@ -3,7 +3,10 @@ public extension Learning {
     /// What a finished command saw, and the field it ran in.
     struct Command: Equatable, Sendable {
         public var observed: Observation
+        /// What the guard that stopped the run taught.
         public var run: [Evidence]
+        /// The ways of an attempt that met its goal, which clear their strikes.
+        public var passed: Set<Capability> = []
         public var missedRoute: Route?
         /// The focus left during the run, so its checks may have judged keys another field took.
         public var departed = false
@@ -18,6 +21,8 @@ public extension Learning {
         /// The audit's class for the attempt the run is from, and whether that attempt ran with every way the command put off off.
         public var audit: Audit.Verdict?
         public var compared = false
+        /// The text that attempt left, which tells two `textOff` results apart.
+        public var result: String?
 
         public var items: [Evidence] { (observed.evidence.map { [$0] } ?? []) + run }
         public var teaching: [Evidence] { items.filter(Learning.teaches) }
@@ -55,7 +60,7 @@ public extension Learning {
         from command: Command, counts: inout Counts, update: (Change) throws -> Void
     ) rethrows -> Outcome {
         // The command's ways close whatever it learns: a lesson outlasts the command only through the store or the strikes.
-        let (putOff, reach) = counts.verdicts.close(after: command.compared ? command.audit : nil)
+        let (putOff, reach) = counts.verdicts.close(after: command.compared ? command.audit : nil, result: command.result)
         guard !command.departed else { return .skipped(.left) }
         guard let model = command.model else { return .skipped(.unbound) }
         guard let rung = command.rung else { return .skipped(.noRung) }
@@ -63,9 +68,12 @@ public extension Learning {
         if observed.source.observes {
             for item in command.snapshotCounted ? command.run : command.items { counts.tally.count(item) }
         }
-        if reach == .withdrawn { counts.tally.misfit += 1 }
+        // Two ways that failed alike, or text off that no way is blamed for, is a gap in uvim's model of the field.
+        if reach == .withdrawn || command.audit == .textOff && putOff.isEmpty && command.teaching.isEmpty {
+            counts.tally.misfit += 1
+        }
         // A run that only passes teaches nothing, so it clears its strikes here or nowhere.
-        counts.verdicts.session.pass(command.run)
+        counts.verdicts.session.pass(command.passed)
         if let route = command.missedRoute {
             counts.verdicts.session.miss(route, judgedUnder: observed.after, app: command.versions.app)
         }
@@ -80,7 +88,8 @@ public extension Learning {
             after = before.verdicts.session
             lesson = learn(
                 store: &store, strikes: &after, rung: rung, editor: command.editor, versions: command.versions, model: model,
-                observed: observed, run: command.run, audit: command.audit, putOff: putOff, reach: reach, overridden: overridden,
+                observed: observed, run: command.run, passed: command.passed, audit: command.audit, putOff: putOff, reach: reach,
+                overridden: overridden,
                 provenance: provenance, tally: before.tally
             )
         }

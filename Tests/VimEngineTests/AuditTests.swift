@@ -141,9 +141,9 @@ func testAudit() {
 
     var beside = typingSim("hello world abc", caret: 12)
     beside.type("rx")
-    precondition(beside.text == "hello world abc", "the cleanup still takes the typing back")
-    precondition(beside.audits.last?.verdict == .textOff && beside.audits.last?.shape == Audit.Shape(at: 13, removed: 0, inserted: 1),
-                 "LIN-3277's typing beside the selection, read before the cleanup")
+    precondition(beside.text == "hello world xbc", "LIN-3694: the typing is undone and the command goes round")
+    precondition(beside.audits.first?.verdict == .textOff && beside.audits.first?.shape == Audit.Shape(at: 13, removed: 0, inserted: 1),
+                 "LIN-3277's typing beside the selection, read before the undo")
 
     var blind = Sim(text: "hello world", caret: 6, profile: blindProfile)
     blind.type("x")

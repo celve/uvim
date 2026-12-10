@@ -173,7 +173,7 @@ extension PhysicalPlanner {
             let pressed = positioning.last.map { if case .press = $0 { return true }; return false } ?? false
             let barrier = pressed && profile.has(.insertText) ? settle(context, profile: profile) : []
             context.applyEdit(range: selection, replacement: text)
-            // Blind (paste) insert is async: soft, so it never aborts what follows.
+            // A paste is async: it waits, so it never aborts what follows.
             return barrier + [action] + settle(context, profile: profile, hard: profile.has(.insertText))
         }
         context.invalidate()

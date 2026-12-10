@@ -109,7 +109,7 @@ func testGeneratedText() {
         empty.feed("<C-[>")
         for keys in ["dd", "dd", "dd", "dd", "dd", "dd", "dd", "0", "$", "a", "<C-[>", "x", "D", "gg", "G"] {
             if keys == "<C-[>" { empty.feed(keys) } else { empty.type(keys) }
-            precondition(empty.bells == 0 && empty.settleFailures == 0 && empty.softMisses == 0 && empty.unsupportedSteps == 0,
+            precondition(empty.bells == 0 && empty.settleFailures == 0 && empty.waitMisses == 0 && empty.unsupportedSteps == 0,
                          "\(keys) with the caret read at \(placeholderCaret)")
         }
         precondition(empty.text.isEmpty && empty.state.field.mode == .normal)
@@ -120,7 +120,7 @@ func testGeneratedText() {
     emptiedBox.feed("<C-[>")
     emptiedBox.type("dd")
     precondition(emptiedBox.text.isEmpty && emptiedBox.showsPlaceholder && emptiedBox.settleFailures == 0)
-    precondition(emptiedBox.softMisses == 0, "the dd that empties the box misses no check")
+    precondition(emptiedBox.waitMisses == 0, "the dd that empties the box misses no check")
     // An emptied rich-text box keeps its one empty paragraph's `<br>` in `AXValue` (LIN-3329).
     func emptied(_ value: String?) -> Bool {
         emptyingCheck.passes(selection: 0..<0, length: 1, selectedText: nil, side: nil, answered: true, generated: false,
@@ -134,7 +134,7 @@ func testGeneratedText() {
         box.readModel = .textContent
         box.learn(with: Sim.Learner(chromium: true, probed: profile))
         for key in keys { box.type(String(key)) }
-        precondition(box.text.isEmpty && box.shownValue == "\n" && box.settleFailures == 0 && box.softMisses == 0
+        precondition(box.text.isEmpty && box.shownValue == "\n" && box.settleFailures == 0 && box.waitMisses == 0
                      && box.learner!.evidence.allSatisfy { $0.outcome != .refutes }, "\(keys) empties \(text.debugDescription)")
     }
     // A line as long as the placeholder, put into the empty box: a write Chromium ignores leaves the length a put would.
@@ -165,5 +165,5 @@ func testGeneratedText() {
     stuck.ignoredChords = [.deleteBack]
     stuck.feed("<C-[>")
     stuck.type("x")
-    precondition(stuck.text == "x" && stuck.settleFailures == 1 && stuck.softMisses == 0, "the page's own text still fails")
+    precondition(stuck.text == "x" && stuck.audits.last?.verdict == .noEffect && stuck.bells == 1, "the page's own text still fails")
 }

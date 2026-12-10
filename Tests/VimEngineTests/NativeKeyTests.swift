@@ -527,7 +527,7 @@ func testNativeKeysInLaneB() {
     let webAbove = webPhysical("O", text: "ab\ncd", caret: 4, profile: keyProfile, breaks: ParagraphBreaks(offsets: [2])).steps
     let pasted = webAbove.firstIndex(of: .clipboardInsert("\n"))!
     precondition(chords(PhysicalPlan(steps: webAbove)) == [.paragraphStart, .paragraphStart, .left])
-    precondition(webAbove[pasted + 1] == .softSettle(Expectation(selection: nil, length: 6)))
+    precondition(webAbove[pasted + 1] == .settle(waiting(Expectation(selection: nil, length: 6))))
     precondition(webAbove[(pasted + 2)...].allSatisfy {
         guard case .settle(let expectation) = $0 else { return true }
         return expectation.length == nil && expectation.selection == nil
@@ -624,7 +624,8 @@ func testNativeKeysInLaneB() {
                     if same || ["x", "X", "3x"].contains(keys) { continue }
                     precondition(passedThrough.contains(keyed.text), context)
                     precondition([nil, reference.state.session.register("\"")].contains(register), context)
-                    precondition(keyed.settleFailures > 0 || keyed.text == doc && register == nil, context)
+                    // LIN-3694: or the audit found the text off and the run was taken as it is, with a beep.
+                    precondition(keyed.settleFailures > 0 || keyed.bells > reference.bells || keyed.text == doc && register == nil, context)
                 }
             }
         }

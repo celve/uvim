@@ -70,7 +70,7 @@ func testKeyDestinations() {
     var wordLeft = keyedSim(nativeThreeParagraphs, caret: 10)
     wordLeft.focusLeaves = (after: 0, unseen: 1, by: .click)
     wordLeft.type("w")
-    precondition(wordLeft.departure == .click && wordLeft.blamed.isEmpty && wordLeft.attribution.evidence.isEmpty)
+    precondition(wordLeft.departure == .click && wordLeft.blamed.isEmpty && wordLeft.stopped.isEmpty)
     precondition(wordLeft.caret == 10 && wordLeft.settleFailures == 0)
     var deleteLeft = keyedSim(nativeThreeParagraphs, caret: 0, profile: readProfile)
     deleteLeft.focusLeaves = (after: 1, unseen: 0, by: .click)

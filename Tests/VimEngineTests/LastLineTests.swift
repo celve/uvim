@@ -18,7 +18,7 @@ func testDeletingLastLines() {
         .settle(Expectation(selection: 4..<7, length: 7)),
         .settle(Expectation(selection: 4..<7, length: 7, selectedText: "two")),
         .press(.deleteBack, count: 1),
-        .softSettle(deleting(Expectation(selection: 4..<4, length: 4), 4..<7, before: 7)),
+        .settle(waiting(Expectation(selection: 4..<4, length: 4))),
         .press(.deleteBack, count: 1),
         .settle(Expectation(selection: 3..<3, length: 3)),
         .commit(.deleted(into: nil, content: .literal("two\n"), wise: .line)),
@@ -52,7 +52,7 @@ func testDeletingLastLines() {
             sim.emulatesKeys = true
             sim.type(keys)
             let context = "\(keys) in \(text.debugDescription)"
-            precondition(sim.text == after && sim.caret == cursor && sim.settleFailures == 0 && sim.softMisses == 0, context)
+            precondition(sim.text == after && sim.caret == cursor && sim.settleFailures == 0 && sim.waitMisses == 0, context)
             precondition(sim.state.session.register("\"") == .content(RegisterContent(text: register, wise: .line)), context)
         }
         var blackHole = Sim(text: lastThree, caret: 10, profile: profile)
@@ -102,7 +102,7 @@ func testDeletingLastLines() {
         chipAbove.emulatesKeys = true
         chipAbove.readModel = .textContent
         chipAbove.type("dd")
-        precondition(chipAbove.text == "Intro \u{2060}" && chipAbove.caret == 0 && chipAbove.settleFailures == 0 && chipAbove.softMisses == 0)
+        precondition(chipAbove.text == "Intro \u{2060}" && chipAbove.caret == 0 && chipAbove.settleFailures == 0 && chipAbove.waitMisses == 0)
     }
 
     // A removal that fails leaves the caret on the lines it was to delete.
@@ -243,8 +243,8 @@ func testDeletingLastLines() {
     precondition(PhysicalPlanner.undoLanding(
         before: "one\nthree", snapshot: FieldSnapshot(capabilities: axProfile, text: "one\ntwo\nthree", selection: 4..<8, length: 13)
     )?.ending == nil, "a middle line restored")
-    let onLines = PhysicalStep.softSettle(Expectation(landing: .caretWithin(8...13), length: 13))
-    let atEnd = PhysicalStep.softSettle(Expectation(selection: 13..<13, length: 13))
+    let onLines = PhysicalStep.settle(waiting(Expectation(landing: .caretWithin(8...13), length: 13)))
+    let atEnd = PhysicalStep.settle(waiting(Expectation(selection: 13..<13, length: 13)))
     let fallen = FieldSnapshot(capabilities: axProfile, text: "one\ntwo\nthree", selection: 7..<13, length: 13)
     precondition(PhysicalPlanner.undoFallback(onto: 8..<13, snapshot: fallen)?.steps == [
         .press(.down, count: 1), .press(.right, count: 1), .press(.documentEnd, count: 1), atEnd,
@@ -451,7 +451,7 @@ func testDeletingLastLines() {
             let pressed = steps.reduce(0) { if case .press(_, let count) = $1 { return $0 + count }; return $0 }
             precondition(pressed > 0 && pressed <= 21 && (selecting || steps.contains(.press(.documentEnd, count: 1))), "\(steps)")
             // Each stage's settle waits for its last key: ⌘↓'s text end, or a caret only → leaves.
-            guard case .softSettle(let last)? = steps.last else { preconditionFailure("\(steps)") }
+            guard case .settle(let last)? = steps.last, last.wait else { preconditionFailure("\(steps)") }
             let end = restoredTail.utf16.count
             precondition(last.landing == (selecting ? .caretWithin(119...end) : .exact(end..<end)), "\(String(describing: last.landing))")
         }

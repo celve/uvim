@@ -37,6 +37,9 @@ public enum Learning {
         case alreadyCommitted = "already-committed"
         /// Fewer refuted runs in a row than `Strikes.limit` asks for.
         case strike
+        /// A `textOff` no other way met the goal after, which stays in the session: kept, it would decide what a later command
+        /// does where this one could not.
+        case uncompared
     }
 
     public struct Lesson: Equatable, Sendable {
@@ -81,7 +84,8 @@ public enum Learning {
     /// The snapshot's offsets evidence already moved its answer, so `run` holds the command's settles alone.
     public static func learn(
         store: inout BeliefStore, strikes: inout Strikes, rung: String, editor: String? = nil, versions: Versions, model: ReadModel,
-        observed snapshot: Observation, run: [Evidence], audit: Audit.Verdict? = nil, putOff: [Verdicts.Way] = [],
+        observed snapshot: Observation, run: [Evidence], passed: Set<Capability> = [], audit: Audit.Verdict? = nil,
+        putOff: [Verdicts.Way] = [],
         reach: Verdicts.Reach? = nil,
         overridden: (Capability) -> Bool, provenance: Provenance, tally: Tally
     ) -> Lesson {
@@ -105,7 +109,7 @@ public enum Learning {
             if moved, let why { lesson.move = Move(from: snapshot.before, to: answer, why: why) }
         }
         lesson.republish = answer != model.answer || lesson.recorded
-        strikes.pass(run)
+        strikes.pass(passed)
         func settle(_ way: Verdicts.Way, _ reach: Verdicts.Reach) -> Settled {
             var settled = Settled(way: way, reach: reach)
             guard reach != .withdrawn else { return settled }
@@ -115,6 +119,10 @@ public enum Learning {
             }
             if reach == .session {
                 settled.strikes = strikes.strike(way.capability, judgedUnder: snapshot.after, app: versions.app)
+                guard way.failure != .textOff else {
+                    settled.skip = .uncompared
+                    return settled
+                }
                 guard settled.strikes >= Strikes.limit(for: way.capability, why: Evidence.Why(way.failure)) else {
                     settled.skip = .strike
                     return settled
@@ -154,7 +162,13 @@ public enum Learning {
                 return lesson
             }
             lesson.strikes = strikes.strike(capability, judgedUnder: snapshot.after, app: versions.app)
-            guard lesson.strikes >= Strikes.limit(for: capability, why: refuted.why) else {
+            guard audit != .textOff else {
+                lesson.skip = .uncompared
+                return lesson
+            }
+            // The audit, not the guard, says whether the write changed nothing.
+            let why = audit == .noEffect ? .noEffect : refuted.why
+            guard lesson.strikes >= Strikes.limit(for: capability, why: why) else {
                 lesson.skip = .strike
                 return lesson
             }

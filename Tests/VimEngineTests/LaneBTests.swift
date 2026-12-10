@@ -72,7 +72,7 @@ func testLaneBFromSelection() {
         .settle(Expectation(selection: 4..<9, length: 15)),
         .settle(Expectation(selection: 4..<9, length: 15, selectedText: "hello")),
         .press(.deleteBack, count: 1),
-        .softSettle(deleting(Expectation(selection: 4..<4, length: 10), 4..<9, before: 15)),
+        .settle(waiting(Expectation(selection: 4..<4, length: 10))),
         .commit(.deleted(into: nil, content: .literal("hello"), wise: .character)),
         .commit(.setMode(.insert)),
         .commit(.setInsertStart(4)),
@@ -105,7 +105,7 @@ func testLaneBFromSelection() {
         .press(.left, count: 1),
         .press(.right, count: 1),
         .clipboardInsert("XY"),
-        .softSettle(Expectation(selection: 8..<8, length: 17)),
+        .settle(waiting(Expectation(selection: 8..<8, length: 17))),
         .commit(.setCursor(nil)),
     ])
 
@@ -130,7 +130,7 @@ func testLaneBFromSelection() {
         .settle(Expectation(selection: 1..<2, length: 3)),
         .settle(Expectation(selection: 1..<2, length: 3, selectedText: "b")),
         .press(.deleteBack, count: 1),
-        .softSettle(deleting(Expectation(selection: 1..<1, length: 2), 1..<2, before: 3)),
+        .settle(waiting(Expectation(selection: 1..<1, length: 2))),
         .commit(.deleted(into: nil, content: .literal("b"), wise: .character)),
         .commit(.setCursor(nil)),
     ])

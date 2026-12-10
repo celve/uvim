@@ -2,11 +2,11 @@
 public struct Strikes: Equatable, Sendable {
     public static let limit = 3
 
-    /// The opt-in app keys (`nativeMotions`) keep the one-miss rule, and so do a text write that changed nothing and typing that
-    /// kept the selection.
+    /// The opt-in app keys (`nativeMotions`) keep the one-miss rule, and so do typing over a written selection and a text write
+    /// the audit found changed nothing.
     public static func limit(for capability: Capability, why: Evidence.Why) -> Int {
         if capability == .wordKeys || capability == .paragraphKeys || capability == .typeOver { return 1 }
-        return capability == .insertText && (why == .unchanged || why == .noEffect) ? 1 : limit
+        return capability == .insertText && why == .noEffect ? 1 : limit
     }
 
     private struct Count: Equatable, Sendable {
@@ -26,11 +26,9 @@ public struct Strikes: Equatable, Sendable {
 
     public func runs(_ capability: Capability) -> Int { counts[capability]?.runs ?? 0 }
 
-    /// A settle that passed on a write or key clears its count.
-    public mutating func pass(_ run: [Evidence]) {
-        for item in run where item.outcome == .supports(nil) {
-            if let capability = item.question.capability { counts[capability] = nil }
-        }
+    /// The ways of an attempt that met its goal clear their counts.
+    public mutating func pass(_ ways: Set<Capability>) {
+        for way in ways { counts[way] = nil }
     }
 
     /// One miss ends an optional route: counting reaches the same landing without it.

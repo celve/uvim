@@ -114,22 +114,22 @@ func testMisfits() {
                  "a caret before the prediction may be the line above's end")
     precondition(Expectation(landing: .exact(1..<1), length: 16).misfit(selection: 0..<0, length: 16, selectedText: nil, side: nil) == [0..<1])
 
-    var misfitting = RunAttribution()
+    var misfitting = Recorded()
     misfitting.record(.settle(k), passed: false, selection: 9..<9, length: 16, misfit: true)
     precondition(misfitting.evidence == [key(.lineStartKey, .neutral, .misfit)], "a misfit strikes nothing")
     precondition(!Learning.teaches(misfitting.evidence[0]))
     precondition(judged(k, 9..<9) == key(.lineStartKey, .refutes, .unmoved), "unexplained, the unmoved key strikes")
     let text = Expectation(landing: .exact(8..<8), length: 16, selectedText: "")
-    var written = RunAttribution()
+    var written = Recorded()
     written.record(.setSelection(8..<8))
     written.record(.settle(text), passed: false, selection: 9..<9, length: 16, selectedText: "x", misfit: true)
     precondition(written.evidence == [Evidence(.write(.writeSelection), .neutral, why: .misfit, seen: .settle(1))],
                  "a write's misfit is never offsets evidence")
-    var long = RunAttribution()
+    var long = Recorded()
     long.record(.setSelection(8..<8))
     long.record(.settle(Expectation(landing: .exact(8..<8), length: 16)), passed: false, selection: 8..<8, length: 15)
     precondition(long.evidence == [Evidence(.write(.writeSelection), .refutes, why: .length, seen: .settle(1))], "a wrong length")
-    var sided = RunAttribution()
+    var sided = Recorded()
     sided.record(.setSelection(8..<8))
     sided.record(.settle(Expectation(landing: .exact(8..<8), length: 16, edge: .paragraphStart)), passed: false, selection: 8..<8, length: 16)
     precondition(sided.evidence == [Evidence(.write(.writeSelection), .refutes, why: .edge, seen: .settle(1))], "a wrong side")
@@ -174,7 +174,7 @@ func testMisfits() {
         var misfits = 0
         for key in keys {
             slack.type(String(key))
-            misfits += slack.attribution.evidence.filter { $0.why == .misfit }.count
+            misfits += slack.stopped.filter { $0.why == .misfit }.count
         }
         precondition(misfits > 0 && slack.blamed.isEmpty && slack.learner!.verdicts.session.runs(.lineStartKey) == 0, "Slack's \(keys) in \(text)")
     }
@@ -214,7 +214,7 @@ func testMisfits() {
             slack.swallowsSelect = swallows
             slack.learn(with: Sim.Learner(chromium: true, probed: writeKeys))
             for key in keys { slack.type(String(key)) }
-            let writes = slack.attribution.evidence.filter { $0.question == .write(.writeSelection) }.map(\.outcome)
+            let writes = slack.stopped.filter { $0.question == .write(.writeSelection) }.map(\.outcome)
             precondition(swallows ? writes.contains(.refutes) : writes == [.neutral] && slack.learner!.verdicts.session.runs(.writeSelection) == 0,
                          "\(keys) at \(caret) in \(doc), writes \(swallows ? "swallowed" : "landing"): \(writes)")
         }
@@ -229,8 +229,8 @@ func testMisfits() {
     refused.selection = 0..<3
     refused.rejectsSelect = -25205
     _ = refused.execute([.setSelection(0..<5), .settle(line)])
-    precondition(refused.attribution.evidence == [Evidence(.write(.writeSelection), .refutes, why: .moved, seen: .settle(1))],
-                 "\(refused.attribution.evidence)")
+    precondition(refused.stopped == [Evidence(.write(.writeSelection), .refutes, why: .moved, seen: .settle(1))],
+                 "\(refused.stopped)")
     // And after the keys that finish it, where the settle checks the write (sol, round 2).
     var finished = Sim(text: "abc\ndef", caret: 0, profile: writeKeys)
     finished.emptyParagraphs = true
@@ -243,8 +243,8 @@ func testMisfits() {
     finished.rejectsSelect = -25205
     finished.type("c")
     finished.type("c")
-    let finishedWrites = finished.attribution.evidence.filter { $0.question == .write(.writeSelection) }.map(\.outcome)
-    precondition(finishedWrites == [.refutes], "cc: \(finished.attribution.evidence)")
+    let finishedWrites = finished.stopped.filter { $0.question == .write(.writeSelection) }.map(\.outcome)
+    precondition(finishedWrites == [.refutes], "cc: \(finished.stopped)")
 
     // With the model right and ⌃A really dead, `k` from mid-line still strikes it.
     var dead = Sim(text: "one\ntwo\nthree", caret: 10, profile: keyProfile)
