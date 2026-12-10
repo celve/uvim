@@ -12,6 +12,10 @@ final class Updater: NSObject, ObservableObject {
     /// whatever the user is doing: uvim has no window to raise.
     @Published private(set) var pendingVersion: String?
     @Published private(set) var receivesBetaUpdates = Prefs.receivesBetaUpdates
+    @Published private(set) var sessionInProgress = false
+    /// A beta Sparkle has downloaded or set to install on quit: no channel change reaches it, and this process
+    /// is the last that can hold it, since quitting installs or drops it.
+    @Published private(set) var holdsBeta = false
 
     private var controller: SPUStandardUpdaterController!
 
@@ -35,6 +39,8 @@ final class Updater: NSObject, ObservableObject {
         // Sparkle also writes this itself, when the user answers its second-launch prompt.
         controller.updater.publisher(for: \.automaticallyChecksForUpdates)
             .assign(to: &$automaticallyChecksForUpdates)
+        controller.updater.publisher(for: \.sessionInProgress)
+            .assign(to: &$sessionInProgress)
     }
 
     func checkForUpdates() {
@@ -45,7 +51,11 @@ final class Updater: NSObject, ObservableObject {
         controller.updater.automaticallyChecksForUpdates = enabled
     }
 
+    /// Sparkle keeps an update it has offered, downloaded or staged whatever the channels say later.
+    var canChangeChannel: Bool { !sessionInProgress && !holdsBeta }
+
     func setReceivesBetaUpdates(_ enabled: Bool) {
+        guard canChangeChannel, enabled != receivesBetaUpdates else { return }
         Prefs.receivesBetaUpdates = enabled
         receivesBetaUpdates = enabled
         controller.updater.checkForUpdatesInBackground()
@@ -56,6 +66,26 @@ extension Updater: SPUUpdaterDelegate {
     /// Sparkle asks at every check, so the menu's choice applies from the next one.
     nonisolated func allowedChannels(for updater: SPUUpdater) -> Set<String> {
         Prefs.updateChannels
+    }
+
+    nonisolated func updater(
+        _ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
+        immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
+    ) -> Bool {
+        hold(item)
+        return false
+    }
+
+    nonisolated func updater(
+        _ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem,
+        state: SPUUserUpdateState
+    ) {
+        if choice == .dismiss, state.stage != .notDownloaded { hold(updateItem) }
+    }
+
+    private nonisolated func hold(_ item: SUAppcastItem) {
+        guard item.channel != nil else { return }
+        MainActor.assumeIsolated { holdsBeta = true }
     }
 }
 

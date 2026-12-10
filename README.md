@@ -556,7 +556,9 @@ GitHub releases: the feed is the `appcast.xml` attached to the latest one.
 - **Betas are opt-in.** **Receive Beta Updates** in the menu has Sparkle offer the newest beta as well
   as the newest release, whichever is later, and checks at once. A uvim that never turns it on, and
   every uvim older than the item, sees releases alone. Turning it off leaves a beta installed until a release
-  later than it comes out; uvim never offers an older version.
+  later than it comes out; uvim never offers an older version. The item is dimmed while Sparkle is
+  checking, offering or installing an update, and after a beta has been downloaded until uvim quits, since
+  Sparkle would still install what it already has.
 - **Grants survive an update** because TCC holds them against the app's designated requirement,
   and `make publish` refuses a build that fails the current release's — see below.
 - **An update is notarized like a download.** Sparkle removes the quarantine mark from what it
@@ -673,10 +675,21 @@ certificate and Sparkle key, and `make publish CHANNEL=beta`:
    uploads the new one, so the feed is missing for that moment;
 3. writes no cask: the cask's `livecheck` reads the item with no channel.
 
+Homebrew's livecheck reads the same feed and, left alone, takes the newest item whatever its channel, so
+`make publish CHANNEL=beta` first checks that the tap's cask is one that skips the beta. Only a release
+published with this channel support writes that cask, and only such a release has the menu item, so the
+first beta follows one. A beta also stops when the repository has no release yet, since the feed is the
+latest release's.
+
 A release keeps the feed's beta only while that beta's build is the later one, so the first release after
-its betas drops them. Both keep one item per channel. A beta also stops when the repository has no release
-yet, since the feed is the latest release's. If the upload fails after the prerelease exists, `make
-publish` says so and exits 1: run the `gh release upload` it prints.
+its betas drops them. Both keep one item per channel. A beta install moves to a release only when the
+release's build is the higher, so release from a commit after the last beta's, such as the one adding
+`docs/release-notes/<version>.md`: a release of the beta's own commit reaches every other install but
+not that beta's.
+
+If the upload fails after the prerelease exists, `make publish` says so and exits 1: run the
+`gh release upload` it prints. In GitHub Actions a failed publish keeps `dist/` as the run's `dist`
+artifact, so download its `appcast.xml` with `gh run download <run> -n dist` and upload that.
 
 The cask is written last, after the release exists, so Homebrew never names a zip that is not there
 yet. If that write fails, `make publish` says so and exits 1 with the release already made: commit

@@ -59,7 +59,7 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
           GH_TOKEN: ${{ github.token }}
-          TAP_TOKEN: ${{ inputs.mode == 'publish' && inputs.channel == 'stable' && secrets.TAP_TOKEN || '' }}
+          TAP_TOKEN: ${{ inputs.mode == 'publish' && secrets.TAP_TOKEN || '' }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
           NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
@@ -79,6 +79,15 @@ jobs:
           name: dist
           path: dist/
           if-no-files-found: error
+          retention-days: 7
+      # A beta that failed after its prerelease exists needs this appcast.xml uploaded by hand.
+      - name: Keep what a failed publish staged
+        if: failure() && inputs.mode == 'publish'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: ignore
           retention-days: 7
       - name: Remove the keychain and the keys
         if: always()

@@ -87,6 +87,7 @@ private struct UpdateItems: View {
             get: { updater.receivesBetaUpdates },
             set: { updater.setReceivesBetaUpdates($0) }
         ))
+        .disabled(!updater.canChangeChannel)
     }
 }
 
