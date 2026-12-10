@@ -9,7 +9,10 @@ cask "uvim" do
 
   livecheck do
     url "https://github.com/celve/uvim/releases/latest/download/appcast.xml"
-    strategy :sparkle, &:short_version
+    # The feed also holds the beta, which only installs that opted in take.
+    strategy :sparkle do |items|
+      items.find { |item| item.channel.nil? }&.short_version
+    end
   end
 
   auto_updates true

@@ -11,6 +11,17 @@ SPARKLE := $(DERIVED)/SourcePackages/artifacts/sparkle/Sparkle/bin
 BUILD   := $(shell git rev-list --count HEAD 2>/dev/null)
 # The Homebrew tap `make publish` writes each release's cask to; empty stages and writes no cask.
 TAP     := celve/homebrew-tap
+# `beta` builds MARKETING_VERSION's next beta and publishes it to beta installs alone (README, Publishing an update).
+CHANNEL ?= stable
+ifeq ($(filter stable beta,$(CHANNEL)),)
+$(error CHANNEL is stable or beta, not '$(CHANNEL)')
+endif
+ifeq ($(CHANNEL),beta)
+VERSION := $(shell scripts/beta-version.sh)
+ifeq ($(VERSION),)
+$(error scripts/beta-version.sh found no version for the beta)
+endif
+endif
 # Empty signs as project.yml says; `-` signs ad-hoc, and any other value names a keychain identity.
 SIGN    :=
 # SIGN builds stay unhardened: without a team, the hardened runtime refuses the app's own frameworks.
@@ -21,7 +32,7 @@ ifneq ($(and $(SIGN),$(filter dist publish,$(MAKECMDGOALS))),)
 $(error SIGN is for local builds: installs keep their grants only under project.yml's identity)
 endif
 
-.PHONY: all gen build run release dist publish clean distclean test test-pasteboard test-beliefs test-prefs test-tap test-keys
+.PHONY: all gen build run release dist publish clean distclean test test-pasteboard test-beliefs test-prefs test-tap test-keys test-appcast
 
 all: build
 
@@ -55,7 +66,7 @@ test-beliefs:
 	@swiftc -o $(DERIVED)/beliefs-test $(VIM_PURE) $(CORE_PURE) Sources/Vim/Runtime/Beliefs.swift Tests/BeliefsTests/main.swift
 	@$(DERIVED)/beliefs-test
 
-# The Normal Mode Key's default and stored choices, with the argument domain as the store: nothing is written, no grant.
+# The Normal Mode Key's and update channels' default and stored choices, with the argument domain as the store: nothing is written, no grant.
 test-prefs:
 	@mkdir -p $(DERIVED)
 	@swiftc -o $(DERIVED)/prefs-test Sources/Core/Prefs.swift Tests/PrefsTests/main.swift
@@ -72,6 +83,12 @@ test-keys:
 	@mkdir -p $(DERIVED)
 	@swiftc -o $(DERIVED)/keys-test Sources/Core/KeyEvent.swift Sources/Core/Mods.swift Sources/Core/InputSource.swift Tests/KeyEventTests/main.swift
 	@$(DERIVED)/keys-test
+
+# The release script's merge of a new update into the live Sparkle feed, on feeds built in memory.
+test-appcast:
+	@mkdir -p $(DERIVED)
+	@swiftc -o $(DERIVED)/appcast-test scripts/appcast/Appcast.swift Tests/AppcastTests/main.swift
+	@$(DERIVED)/appcast-test
 
 gen:
 	xcodegen generate
@@ -97,6 +114,7 @@ release: gen
 		-configuration Release \
 		-derivedDataPath $(DERIVED) \
 		$(if $(BUILD),CURRENT_PROJECT_VERSION=$(BUILD)) \
+		$(if $(VERSION),MARKETING_VERSION=$(VERSION)) \
 		$(SIGNING) \
 		build
 	rm -rf $(RELAPP)
@@ -106,11 +124,11 @@ release: gen
 
 # Stages an update in dist/ without publishing it: the zipped app, the appcast pointing at it and the cask.
 dist: release
-	scripts/sparkle-release.sh dist $(RELAPP) $(SPARKLE) $(DIST) $(TAP)
+	CHANNEL=$(CHANNEL) scripts/sparkle-release.sh dist $(RELAPP) $(SPARKLE) $(DIST) $(TAP)
 
 # Stages as dist does, then releases it on GitHub, where every installed copy's feed looks, and writes the cask to $(TAP).
 publish: release
-	scripts/sparkle-release.sh publish $(RELAPP) $(SPARKLE) $(DIST) $(TAP)
+	CHANNEL=$(CHANNEL) scripts/sparkle-release.sh publish $(RELAPP) $(SPARKLE) $(DIST) $(TAP)
 
 # Spares $(RELEASE): SMAppService records the path of the bundle its login item was registered from.
 clean:

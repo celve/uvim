@@ -1,4 +1,5 @@
 import Combine
+import Core
 import Foundation
 import Sparkle
 
@@ -10,6 +11,11 @@ final class Updater: NSObject, ObservableObject {
     /// Found by a scheduled check away from launch, when Sparkle would open its alert behind
     /// whatever the user is doing: uvim has no window to raise.
     @Published private(set) var pendingVersion: String?
+    @Published private(set) var receivesBetaUpdates = Prefs.receivesBetaUpdates
+    @Published private(set) var sessionInProgress = false
+    /// Sparkle has downloaded an update or set it to install on quit, and resumes it before fetching the feed
+    /// again; it lasts the process, since quitting installs or drops it.
+    @Published private(set) var holdsUpdate = false
 
     private var controller: SPUStandardUpdaterController!
 
@@ -26,13 +32,15 @@ final class Updater: NSObject, ObservableObject {
     private override init() {
         super.init()
         controller = SPUStandardUpdaterController(
-            startingUpdater: true, updaterDelegate: nil, userDriverDelegate: self
+            startingUpdater: true, updaterDelegate: self, userDriverDelegate: self
         )
         controller.updater.publisher(for: \.canCheckForUpdates)
             .assign(to: &$canCheckForUpdates)
         // Sparkle also writes this itself, when the user answers its second-launch prompt.
         controller.updater.publisher(for: \.automaticallyChecksForUpdates)
             .assign(to: &$automaticallyChecksForUpdates)
+        controller.updater.publisher(for: \.sessionInProgress)
+            .assign(to: &$sessionInProgress)
     }
 
     func checkForUpdates() {
@@ -41,6 +49,39 @@ final class Updater: NSObject, ObservableObject {
 
     func setAutomaticallyChecksForUpdates(_ enabled: Bool) {
         controller.updater.automaticallyChecksForUpdates = enabled
+    }
+
+    /// Only then does the check a change starts fetch the feed with the new channels.
+    var canChangeChannel: Bool { !sessionInProgress && !holdsUpdate }
+
+    func setReceivesBetaUpdates(_ enabled: Bool) {
+        guard canChangeChannel, enabled != receivesBetaUpdates else { return }
+        Prefs.receivesBetaUpdates = enabled
+        receivesBetaUpdates = enabled
+        controller.updater.checkForUpdatesInBackground()
+    }
+}
+
+extension Updater: SPUUpdaterDelegate {
+    /// Sparkle asks at every check, so the menu's choice applies from the next one.
+    nonisolated func allowedChannels(for updater: SPUUpdater) -> Set<String> {
+        Prefs.updateChannels
+    }
+
+    nonisolated func updater(
+        _ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
+        immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
+    ) -> Bool {
+        MainActor.assumeIsolated { holdsUpdate = true }
+        return false
+    }
+
+    nonisolated func updater(
+        _ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem,
+        state: SPUUserUpdateState
+    ) {
+        guard choice == .dismiss, state.stage != .notDownloaded else { return }
+        MainActor.assumeIsolated { holdsUpdate = true }
     }
 }
 
