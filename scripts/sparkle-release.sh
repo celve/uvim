@@ -6,11 +6,11 @@
 # With TAP, a GitHub repository, it stages the release's Homebrew cask too, and `publish` writes it there,
 # with $TAP_TOKEN when that is set.
 # CHANNEL=beta takes a beta build: published as a prerelease, offered in the latest release's feed to beta
-# installs alone, and given no cask, once TAP's cask is one whose livecheck skips it.
+# installs alone, and given no cask, once the cask reading that feed, if any, has a livecheck that skips it.
 # Usage: sparkle-release.sh dist|publish APP SPARKLE_BIN DIR [TAP]
 set -euo pipefail
 
-mode=$1 app=$2 bin=$3 dir=$4 tap=${5:-} channel=${CHANNEL:-stable} cask_tap=${5:-}
+mode=$1 app=$2 bin=$3 dir=$4 tap=${5:-} channel=${CHANNEL:-stable}
 name=$(basename "$app" .app)
 die() { echo "error: $*" >&2; exit 1; }
 info() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Contents/Info.plist"; }
@@ -110,6 +110,21 @@ check_latest() {
             "(SPARKLE_NEW_IDENTITY=1 publishes anyway)"
 }
 
+# Homebrew's livecheck reads the feed through the cask in the feed owner's tap, whatever TAP names, and takes the
+# newest item unless the cask skips channels: a stable release with scripts/cask.rb's livecheck must write it first.
+check_feed_cask() {
+    local path=repos/${repo%%/*}/homebrew-tap/contents/Casks/$name.rb status
+    if [ -n "${TAP_TOKEN:-}" ]; then status=$(GH_TOKEN=$TAP_TOKEN http_status "$path"); else status=$(http_status "$path"); fi
+    case $status in
+        404) return ;;
+        200) ;;
+        *) die "could not read ${repo%%/*}/homebrew-tap's cask, whose livecheck reads this feed" ;;
+    esac
+    tap_api -H "Accept: application/vnd.github.raw" "$path" | grep -qF 'item.channel.nil?' ||
+        die "${repo%%/*}/homebrew-tap's cask would report the beta as the newest release: publish a stable release" \
+            "first, which writes scripts/cask.rb's livecheck there"
+}
+
 # Trusts the service's own Accepted in notarytool's answer, never its exit status alone.
 notarize() {
     local answer id status exited=0
@@ -175,12 +190,7 @@ if [ "$mode" = publish ]; then
         *) die "could not ask GitHub whether $tag exists" ;;
     esac
     if [ -n "$latest" ]; then check_latest; else echo "No release yet: $tag will be the first."; fi
-    # Homebrew's livecheck reads the same feed, so a release must first have written the cask that skips betas.
-    [ "$channel" = stable ] || [ -z "$cask_tap" ] ||
-        { tap_api -H "Accept: application/vnd.github.raw" "repos/$cask_tap/contents/Casks/$name.rb" 2>/dev/null || true; } |
-        grep -qF 'item.channel.nil?' ||
-        die "$cask_tap's cask would take the beta for the newest release: publish a stable release first, which writes" \
-            "scripts/cask.rb's livecheck there"
+    [ "$channel" = stable ] || check_feed_cask
     # Asked before the release exists: afterwards a cask that cannot be written leaves the tap a version behind.
     [ -z "$tap" ] || [ "$(tap_api "repos/$tap" --jq .permissions.push 2>/dev/null)" = true ] ||
         die "cannot push to $tap, the Homebrew tap this release's cask goes to (README, Publishing an update)"

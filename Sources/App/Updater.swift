@@ -13,9 +13,9 @@ final class Updater: NSObject, ObservableObject {
     @Published private(set) var pendingVersion: String?
     @Published private(set) var receivesBetaUpdates = Prefs.receivesBetaUpdates
     @Published private(set) var sessionInProgress = false
-    /// A beta Sparkle has downloaded or set to install on quit: no channel change reaches it, and this process
-    /// is the last that can hold it, since quitting installs or drops it.
-    @Published private(set) var holdsBeta = false
+    /// Sparkle has downloaded an update or set it to install on quit, and resumes it before fetching the feed
+    /// again; it lasts the process, since quitting installs or drops it.
+    @Published private(set) var holdsUpdate = false
 
     private var controller: SPUStandardUpdaterController!
 
@@ -51,8 +51,8 @@ final class Updater: NSObject, ObservableObject {
         controller.updater.automaticallyChecksForUpdates = enabled
     }
 
-    /// Sparkle keeps an update it has offered, downloaded or staged whatever the channels say later.
-    var canChangeChannel: Bool { !sessionInProgress && !holdsBeta }
+    /// Only then does the check a change starts fetch the feed with the new channels.
+    var canChangeChannel: Bool { !sessionInProgress && !holdsUpdate }
 
     func setReceivesBetaUpdates(_ enabled: Bool) {
         guard canChangeChannel, enabled != receivesBetaUpdates else { return }
@@ -72,7 +72,7 @@ extension Updater: SPUUpdaterDelegate {
         _ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
         immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
     ) -> Bool {
-        hold(item)
+        MainActor.assumeIsolated { holdsUpdate = true }
         return false
     }
 
@@ -80,12 +80,8 @@ extension Updater: SPUUpdaterDelegate {
         _ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem,
         state: SPUUserUpdateState
     ) {
-        if choice == .dismiss, state.stage != .notDownloaded { hold(updateItem) }
-    }
-
-    private nonisolated func hold(_ item: SUAppcastItem) {
-        guard item.channel != nil else { return }
-        MainActor.assumeIsolated { holdsBeta = true }
+        guard choice == .dismiss, state.stage != .notDownloaded else { return }
+        MainActor.assumeIsolated { holdsUpdate = true }
     }
 }
 

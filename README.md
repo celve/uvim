@@ -557,8 +557,8 @@ GitHub releases: the feed is the `appcast.xml` attached to the latest one.
   as the newest release, whichever is later, and checks at once. A uvim that never turns it on, and
   every uvim older than the item, sees releases alone. Turning it off leaves a beta installed until a release
   later than it comes out; uvim never offers an older version. The item is dimmed while Sparkle is
-  checking, offering or installing an update, and after a beta has been downloaded until uvim quits, since
-  Sparkle would still install what it already has.
+  checking, offering or installing an update, and from when Sparkle has downloaded one until uvim quits:
+  Sparkle offers what it already has before it reads the feed again, so the change would not reach it.
 - **Grants survive an update** because TCC holds them against the app's designated requirement,
   and `make publish` refuses a build that fails the current release's — see below.
 - **An update is notarized like a download.** Sparkle removes the quarantine mark from what it
@@ -676,7 +676,8 @@ certificate and Sparkle key, and `make publish CHANNEL=beta`:
 3. writes no cask: the cask's `livecheck` reads the item with no channel.
 
 Homebrew's livecheck reads the same feed and, left alone, takes the newest item whatever its channel, so
-`make publish CHANNEL=beta` first checks that the tap's cask is one that skips the beta. Only a release
+`make publish CHANNEL=beta` first checks that the cask in the feed owner's `homebrew-tap`, whatever `TAP`
+names, is one that skips the beta; a repository with no such cask has nothing to check. Only a release
 published with this channel support writes that cask, and only such a release has the menu item, so the
 first beta follows one. A beta also stops when the repository has no release yet, since the feed is the
 latest release's.
