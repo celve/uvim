@@ -26,14 +26,15 @@ func testTextOff() {
     var beside = textOffSim(axProfile) { $0.insertsBesideSelection = true }
     beside.type("rx")
     precondition(beside.text == "say hexlo world\nnext line" && beside.undos == [.restored] && beside.retries == 1 && beside.bells == 0)
-    precondition(beside.learner!.lessons.last!.kept == [.insertText] && !beside.profile.has(.insertText))
+    precondition(beside.learner!.lessons.last!.kept == [.insertText] && !beside.profile.has(.insertText) && beside.stays.isEmpty)
 
     // An undo that does nothing, or shows only after the wait, leaves text uvim cannot account for: no retry, one beep, and the
     // field as it is, the caret uvim's state follows; the way's failure stays in the session, as no other way met the goal.
     for (name, fault) in [("ignored", { (sim: inout Sim) in sim.ignoredChords = [.undo] }), ("late", { $0.undoesAfterWait = true })] {
         var unrestored = textOffSim(typing) { $0.typesBesideWrittenSelection = true; fault(&$0) }
         unrestored.type("rx")
-        precondition(unrestored.undos == [.unrestored] && unrestored.retries == 0 && unrestored.bells == 1, name)
+        precondition(unrestored.undos == [.unrestored] && unrestored.stays == [.unrestored] && unrestored.retries == 0, name)
+        precondition(unrestored.bells == 1, name)
         precondition(unrestored.text == "say hexllo world\nnext line" && unrestored.selection == 7..<7, name)
         let settled = unrestored.learner!.lessons.last!.settled
         precondition(settled.map(\.reach) == [.session] && settled[0].skip == .uncompared, name)
@@ -45,9 +46,15 @@ func testTextOff() {
     var bare = textOffSim(keyProfile) { $0.deletesBeforeSelection = true }
     bare.type("x")
     precondition(bare.text == "say hlo world\nnext line" && bare.audits.map(\.verdict) == [.textOff] && bare.undos.isEmpty)
+    precondition(bare.stays == [.blameless])
     precondition(bare.presses == 2 && bare.bells == 1 && bare.retries == 0 && bare.learner!.tally.misfit == 1)
     precondition(bare.state.field.mode == .normal && bare.selection == 5..<5)
     precondition(bare.state.session.register("\"") == nil && bare.state.session.lastChange == nil, "sol, round 1: the plan's bookkeeping goes")
+    // LIN-3845, Slack's `D` where `insertText` is off: ⌫ on a written selection is no way `Learn` names, so it stays the same.
+    var written = textOffSim(typing) { $0.deletesBeforeSelection = true }
+    written.type("D")
+    precondition(written.text == "say h\nnext line" && written.audits.map(\.verdict) == [.textOff] && written.stays == [.blameless])
+    precondition(written.undos.isEmpty && written.retries == 0 && written.bells == 1 && written.learner!.tally.misfit == 1)
     var bareChange = textOffSim(keyProfile) { $0.deletesBeforeSelection = true }
     typed("ciwbye<Esc>", into: &bareChange)
     precondition(bareChange.text == "saybye world\nnext line" && bareChange.bells == 1 && bareChange.undos.isEmpty,
@@ -57,6 +64,7 @@ func testTextOff() {
     var agreed = textOffSim(axProfile) { $0.insertsBesideSelection = true; $0.typesBesideWrittenSelection = true }
     agreed.type("rx")
     precondition(agreed.audits.map(\.verdict) == [.textOff, .textOff] && agreed.undos == [.restored] && agreed.bells == 0)
+    precondition(agreed.stays == [.refused], "the second way failed as the first did")
     precondition(agreed.learner!.lessons.last!.settled.map(\.reach) == [.withdrawn] && agreed.learner!.tally.misfit == 1)
     precondition(agreed.learner!.store == BeliefStore() && agreed.text == "say hexllo world\nnext line")
 
@@ -81,16 +89,19 @@ func testTextOff() {
     spent.retryBudget = 0
     spent.type("rx")
     precondition(spent.undos.isEmpty && spent.presses == 0 && spent.bells == 1 && !spent.profile.denies(.typeOver))
+    precondition(spent.stays == [.budget])
     precondition(spent.learner!.store == BeliefStore())
 
     // sol, round 3: the budget asked again after the hold, and the deadline before ⌘Z, send no ⌘Z.
     var spentInHold = textOffSim(typing) { $0.typesBesideWrittenSelection = true }
     spentInHold.retryBudget = 1
     spentInHold.type("rx")
+    precondition(spentInHold.stays == [.budget])
     precondition(spentInHold.undos.isEmpty && spentInHold.presses == 0 && spentInHold.bells == 1)
     var pastDeadline = textOffSim(typing) { $0.typesBesideWrittenSelection = true }
     pastDeadline.retryDeadlinePassed = true
     pastDeadline.type("rx")
+    precondition(pastDeadline.stays == [.unrestored])
     precondition(pastDeadline.undos == [.unrestored] && pastDeadline.presses == 0 && pastDeadline.text == "say hexllo world\nnext line")
 
     // sol, round 3: a guard that refuted the same way after three `textOff`s in one field keeps nothing either, so a field seeded

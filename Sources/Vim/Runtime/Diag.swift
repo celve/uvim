@@ -139,10 +139,10 @@ enum Diag {
 
     /// Every audited attempt at the default level, `met` included, so the classes can be counted where Debug is not kept; a
     /// `caretOff`'s repair adds the audit after the move and, where uvim's state took the caret as read, `state=read`; `retry`, the
-    /// way put off before the command plans again.
+    /// way put off before the command plans again; `stay`, why a failed attempt was the command's last.
     static func audit(
         _ epoch: UInt64, _ seq: UInt64, _ audit: Audit, goal: Goal?, milliseconds: Int?, document: Discovery.Origin?, executed: Bool,
-        retry: Capability? = nil, undo: String? = nil, repair: (audit: Audit?, held: String?, milliseconds: Int?, followed: Range<Int>?, leftInsert: Bool)? = nil
+        retry: Capability? = nil, undo: String? = nil, stay: String? = nil, repair: (audit: Audit?, held: String?, milliseconds: Int?, followed: Range<Int>?, leftInsert: Bool)? = nil
     ) {
         var line = "e\(epoch).c\(seq) audit \(audit.traceFields)"
         if let milliseconds { line += " ms=\(milliseconds)" }
@@ -151,6 +151,7 @@ enum Diag {
         if !executed { line += " ran=0" }
         if let retry { line += " retry=\(retry.rawValue)" }
         if let undo { line += " undo=\(undo)" }
+        if let stay { line += " stay=\(stay)" }
         if let repair {
             line += " " + Audit.repairFields(
                 repair.audit, held: repair.held, milliseconds: repair.milliseconds, followed: repair.followed, leftInsert: repair.leftInsert
