@@ -103,7 +103,11 @@ func testTextOff() {
     var pastDeadline = textOffSim(typing) { $0.typesBesideWrittenSelection = true }
     pastDeadline.retryDeadlinePassed = true
     pastDeadline.type("rx")
-    precondition(pastDeadline.stays == [.undoUnsent], "no ⌘Z was sent, unlike an undo the field ignored")
+    precondition(pastDeadline.stays == [.undoInterrupted], "the ⌘Z step was stopped, unlike an undo the field ignored")
+    // sol, LIN-3845 round 2: a ⌘Z whose step aborts on the focus check after it was posted is interrupted, not unsent.
+    var leftInUndo = textOffSim(typing) { $0.typesBesideWrittenSelection = true; $0.focusLeaves = (after: 1, unseen: 1, by: .click) }
+    leftInUndo.type("rx")
+    precondition(leftInUndo.audits.map(\.verdict) == [.textOff] && leftInUndo.stays == [.undoInterrupted] && leftInUndo.presses == 1)
     precondition(pastDeadline.undos == [.unrestored] && pastDeadline.presses == 0 && pastDeadline.text == "say hexllo world\nnext line")
 
     // sol, round 3: a guard that refuted the same way after three `textOff`s in one field keeps nothing either, so a field seeded

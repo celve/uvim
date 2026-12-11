@@ -77,7 +77,7 @@ struct CommandLoop<Host: CommandHost> {
     /// What an attempt that changed no text leads to.
     enum Round {
         /// Nothing put off: the attempt is the command's last, for `why` where it failed.
-        case stays(Stay?)
+        case stays(Stay)
         /// A way put off, but the field could not be put back where the command began, or the time ran out doing it.
         case putOff(Stay)
         /// A way put off and the field put back, read again for the next attempt.
@@ -114,9 +114,9 @@ struct CommandLoop<Host: CommandHost> {
         /// `Learn` keeps the way on: the field has no beliefs or rung, the way is off already, the attempt failed as the one
         /// before it did, the user set it, or the profile is the same without it.
         case refused
-        /// ⌘Z was not sent, as past the command's deadline.
-        case undoUnsent = "undo-unsent"
-        /// ⌘Z was sent and did not bring the text the command began with back.
+        /// The ⌘Z step did not run to its end, as past the command's deadline or with the focus gone.
+        case undoInterrupted = "undo-interrupted"
+        /// ⌘Z ran and did not bring the text the command began with back.
         case unrestored
         /// No move puts the caret back where the command began, as across an unconfirmed web field's break.
         case unplaced
@@ -505,9 +505,9 @@ extension CommandLoop {
             guard host.holdsStill(shown) else { return .stays(.unsteady) }
             guard !host.pastRetryBudget else { return .stays(.budget) }
             guard host.putOff(way, after: audit, result: result) else { return .stays(.refused) }
-            let (undone, sent) = undoAttempt(to: value, from: shown, start: field, host: &host)
+            let (undone, completed) = undoAttempt(to: value, from: shown, start: field, host: &host)
             undo = undone
-            guard sent else { return .putOff(.undoUnsent) }
+            guard completed else { return .putOff(.undoInterrupted) }
             guard undone != .unrestored else { return .putOff(.unrestored) }
             return host.retrying { host in
                 host.restore(checkpoint)
@@ -565,8 +565,8 @@ extension CommandLoop {
     /// ⌘Z under the command's deadline, then a wait for `value`, the text the command began with; where the undo took more or
     /// less, ⇧⌘Z and a wait for `shown`, the attempt's text, then that attempt's one inserted run deleted by keys and the same wait
     /// (LIN-3277). Once ⌘Z is sent the rest runs on its own bounds, as the deadline's refused reads would hide an undo that took
-    /// more and leave the user's earlier edits undone; `sent` where ⌘Z ran.
-    static func undoAttempt(to value: String, from shown: String, start: FieldSnapshot, host: inout Host) -> (Undo, sent: Bool) {
+    /// more and leave the user's earlier edits undone; `completed` where the ⌘Z step ran to its end.
+    static func undoAttempt(to value: String, from shown: String, start: FieldSnapshot, host: inout Host) -> (Undo, completed: Bool) {
         let paragraphs = start.breaks != nil
         guard host.retrying({ host in host.runRepair(PhysicalPlan(steps: [.press(.undo, count: 1)]), paragraphs: paragraphs) }) else {
             return (.unrestored, false)
