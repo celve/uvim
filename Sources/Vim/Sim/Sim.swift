@@ -39,6 +39,9 @@ public struct Sim {
     public var typesBesideWrittenSelection = false
     /// The same for an AX text write of some text over a selection: it goes in at the selection's start and leaves it.
     public var insertsBesideSelection = false
+    /// Slack's composer at times (LIN-3846): the first ← or ⇧← after a selection write does nothing.
+    public var writesHoldNextArrow = false
+    private var arrowHeld = false
     private var selectionWritten = false
     private var keysDead = false
 
@@ -545,7 +548,7 @@ extension Sim: CommandHost {
     mutating func record(
         _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning, from before: VimState.Mode,
         reading: CommandLoop<Sim>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool, result: String?,
-        passed: Set<Capability>
+        passed: Strikes.Pass
     ) {
         learn(from: reading.observed, audit: audit, compared: compared, result: result, passed: passed)
     }
@@ -756,6 +759,7 @@ extension Sim: StepHost {
         backward = false
         coalescing = false
         keysDead = writesDeadenKeys
+        arrowHeld = writesHoldNextArrow
         selectionWritten = true
         return nil
     }
@@ -783,6 +787,10 @@ extension Sim: StepHost {
         presses += 1
         selectionWritten = false
         guard takesKey, !pressUnsupported, !ignoredChords.contains(chord), !keysDead else { return }
+        if arrowHeld, [.left, .selectLeft].contains(chord) {
+            arrowHeld = false
+            return
+        }
         if undoesAfterWait, [.undo, .redo].contains(chord) {
             heldHistory.append(chord)
         } else if undoesLate, [.undo, .redo].contains(chord) {

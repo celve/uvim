@@ -1,4 +1,5 @@
 /// Refuted runs in a row of each write or key at one rung, this process, `Verdicts`' session reach; the `limit`th switches it off.
+/// A run that passes breaks the row only where it checked what struck it: a paragraph edge's strike outlasts passes elsewhere.
 public struct Strikes: Equatable, Sendable {
     public static let limit = 3
 
@@ -8,10 +9,27 @@ public struct Strikes: Equatable, Sendable {
         return capability == .insertText && why == .noEffect ? 1 : limit
     }
 
+    /// The ways an attempt that met its goal used, and those a settle of its checked at a paragraph's edge.
+    public struct Pass: Equatable, Sendable, ExpressibleByArrayLiteral {
+        public var ways: Set<Capability>
+        public var edges: Set<Capability>
+
+        public init(ways: Set<Capability> = [], edges: Set<Capability> = []) {
+            self.ways = ways
+            self.edges = edges
+        }
+
+        public init(arrayLiteral ways: Capability...) {
+            self.init(ways: Set(ways))
+        }
+    }
+
     private struct Count: Equatable, Sendable {
         var judgedUnder: OffsetsAnswer
         var app: String?
         var runs: Int
+        /// A run in the row failed a settle's paragraph edge.
+        var edge = false
     }
 
     private var counts: [Capability: Count] = [:]
@@ -25,9 +43,9 @@ public struct Strikes: Equatable, Sendable {
 
     public func runs(_ capability: Capability) -> Int { counts[capability]?.runs ?? 0 }
 
-    /// The ways of an attempt that met its goal clear their counts.
-    public mutating func pass(_ ways: Set<Capability>) {
-        for way in ways { counts[way] = nil }
+    /// The ways of an attempt that met its goal clear their counts, a count an edge struck only where the attempt checked one.
+    public mutating func pass(_ pass: Pass) {
+        for way in pass.ways where counts[way]?.edge != true || pass.edges.contains(way) { counts[way] = nil }
     }
 
     /// One miss ends an optional route: counting reaches the same landing without it.
@@ -41,10 +59,11 @@ public struct Strikes: Equatable, Sendable {
     }
 
     /// The runs in a row so far, this one included; a strike under another offsets answer or app version starts over.
-    mutating func strike(_ capability: Capability, judgedUnder offsets: OffsetsAnswer, app: String?) -> Int {
+    mutating func strike(_ capability: Capability, judgedUnder offsets: OffsetsAnswer, app: String?, why: Evidence.Why? = nil) -> Int {
         var count = counts[capability] ?? Count(judgedUnder: offsets, app: app, runs: 0)
         if count.judgedUnder != offsets || count.app != app { count = Count(judgedUnder: offsets, app: app, runs: 0) }
         count.runs += 1
+        count.edge = count.edge || why == .edge
         counts[capability] = count
         return count.runs
     }

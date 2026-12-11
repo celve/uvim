@@ -6,7 +6,7 @@ public extension Learning {
         /// What the guard that stopped the run taught.
         public var run: [Evidence]
         /// The ways of an attempt that met its goal, which clear their strikes.
-        public var passed: Set<Capability> = []
+        public var passed: Strikes.Pass = []
         public var missedRoute: Route?
         /// The focus left during the run, so its checks may have judged keys another field took.
         public var departed = false

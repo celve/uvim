@@ -387,7 +387,7 @@ public final class Controller {
     /// A change applies at once, keeping the session (`.sameElement`), so the next command routes around it.
     private func learn(
         from evidence: Executor.RunEvidence, observed: Learning.Observation, on binding: FocusTracker.Binding,
-        audit: Audit.Verdict?, compared: Bool, result: String?, passed: Set<Capability>, epoch: UInt64, seq: UInt64
+        audit: Audit.Verdict?, compared: Bool, result: String?, passed: Strikes.Pass, epoch: UInt64, seq: UInt64
     ) {
         let command = Learning.Command(
             observed: observed, run: evidence.stopped, passed: passed, missedRoute: evidence.missedRoute,
@@ -616,7 +616,7 @@ extension Controller {
         func record(
             _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning,
             from before: VimState.Mode, reading: CommandLoop<Host>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool,
-            result: String?, passed: Set<Capability>
+            result: String?, passed: Strikes.Pass
         ) {
             Diag.command(
                 epoch, seq,

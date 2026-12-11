@@ -180,7 +180,7 @@ extension Sim {
 
     mutating func learn(
         from observed: Learning.Observation, audit: Audit.Verdict? = nil, compared: Bool = false, result: String? = nil,
-        passed: Set<Capability> = []
+        passed: Strikes.Pass = []
     ) {
         guard var learner else { return }
         let command = Learning.Command(

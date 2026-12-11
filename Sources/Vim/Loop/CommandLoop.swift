@@ -229,7 +229,7 @@ protocol CommandHost {
     mutating func record(
         _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning, from before: VimState.Mode,
         reading: CommandLoop<Self>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool, result: String?,
-        passed: Set<Capability>
+        passed: Strikes.Pass
     )
     /// Records an attempt the loop goes round after, which teaches nothing: `Learn` judged its way already.
     mutating func recordAttempt(
@@ -415,7 +415,7 @@ extension CommandLoop {
             host.record(
                 completed, logical: logical, planned: planned, from: before, reading: reading, executed: ran.executed,
                 audit: outcome, compared: compared, result: attempt.read?.snapshot?.text,
-                passed: outcome == .met || attempt.audit == nil && ran.executed ? physical.ways : []
+                passed: outcome == .met || attempt.audit == nil && ran.executed ? physical.pass : []
             )
         }
         // Two ways that left the same text are the field's own behaviour, kept without a beep.

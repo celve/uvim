@@ -8,7 +8,7 @@ let learnVersions = Versions(app: "1.49.1")
 var passed = Recorded()
 
 func learned(_ store: inout BeliefStore, _ strikes: inout Strikes, _ run: [Evidence], under offsets: OffsetsAnswer = .value,
-             versions: Versions = learnVersions, overridden: Bool = false, passed: Set<Capability> = [],
+             versions: Versions = learnVersions, overridden: Bool = false, passed: Strikes.Pass = [],
              audit: Audit.Verdict? = nil) -> Learning.Lesson {
     Learning.learn(
         store: &store, strikes: &strikes, rung: learnRung, versions: versions, model: ReadModel(answer: offsets),
@@ -20,7 +20,7 @@ func learned(_ store: inout BeliefStore, _ strikes: inout Strikes, _ run: [Evide
 
 var struck = Recorded()
 
-func strikesAfter(_ runs: [(run: [Evidence], under: OffsetsAnswer, app: String)], passing: [Int: Set<Capability>] = [:]) -> (Strikes, BeliefStore) {
+func strikesAfter(_ runs: [(run: [Evidence], under: OffsetsAnswer, app: String)], passing: [Int: Strikes.Pass] = [:]) -> (Strikes, BeliefStore) {
     var store = BeliefStore()
     var strikes = Strikes()
     for (index, item) in runs.enumerated() {
@@ -122,7 +122,7 @@ func testCommitRule() {
     wrote.record(.settle(Expectation(selection: 4..<9)), passed: true, selection: 4..<9)
 
     let miss = (run: struck.evidence, under: OffsetsAnswer.value, app: "1.49.1")
-    let landedBetween = strikesAfter([miss, miss, (wrote.evidence, .value, "1.49.1"), miss], passing: [2: PhysicalPlan(steps: wrote.steps).ways])
+    let landedBetween = strikesAfter([miss, miss, (wrote.evidence, .value, "1.49.1"), miss], passing: [2: PhysicalPlan(steps: wrote.steps).pass])
     precondition(landedBetween.0.runs(.writeSelection) == 1 && landedBetween.1.beliefs.isEmpty, "a write that lands starts the count over")
     let otherPass = strikesAfter([miss, miss, (passed.evidence, .value, "1.49.1"), miss], passing: [2: [.insertText]])
     precondition(otherPass.0.isEmpty && broken(otherPass.1) == [.writeSelection], "another write's pass does not")

@@ -73,6 +73,17 @@ public extension PhysicalPlan {
         return ways
     }
 
+    /// What the plan shows of its ways once an attempt with it met its goal.
+    var pass: Strikes.Pass {
+        // The write an `edge` miss would strike, as `Guards.stopped` blames it.
+        let edges = steps.indices.compactMap { index -> Capability? in
+            guard case .settle(let expectation) = steps[index], !expectation.wait, expectation.edge != nil, expectation.blame == nil
+            else { return nil }
+            return Guards.write(checkedAt: index, in: steps)?.question.capability
+        }
+        return Strikes.Pass(ways: ways, edges: Set(edges))
+    }
+
     /// Whether the plan types over a selection an AX write made, with no key between them; `written` where the selection it began
     /// with was, as a Visual selection in a field whose selections are written.
     func typesOverWrite(written: Bool = false) -> Bool { steps.indices.contains { typesOverWrite(at: $0, written: written) } }

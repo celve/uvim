@@ -84,7 +84,7 @@ public enum Learning {
     /// The snapshot's offsets evidence already moved its answer, so `run` holds the command's settles alone.
     public static func learn(
         store: inout BeliefStore, strikes: inout Strikes, rung: String, editor: String? = nil, versions: Versions, model: ReadModel,
-        observed snapshot: Observation, run: [Evidence], passed: Set<Capability> = [], audit: Audit.Verdict? = nil,
+        observed snapshot: Observation, run: [Evidence], passed: Strikes.Pass = [], audit: Audit.Verdict? = nil,
         putOff: [Verdicts.Way] = [],
         reach: Verdicts.Reach? = nil,
         overridden: (Capability) -> Bool, provenance: Provenance, tally: Tally
@@ -118,7 +118,8 @@ public enum Learning {
                 return settled
             }
             if reach == .session {
-                settled.strikes = strikes.strike(way.capability, judgedUnder: snapshot.after, app: versions.app)
+                let refuted = run.first { $0.outcome == .refutes && $0.question.capability == way.capability }
+                settled.strikes = strikes.strike(way.capability, judgedUnder: snapshot.after, app: versions.app, why: refuted?.why)
                 guard way.failure != .textOff else {
                     settled.skip = .uncompared
                     return settled
@@ -161,7 +162,7 @@ public enum Learning {
                 lesson.skip = .userOverride
                 return lesson
             }
-            lesson.strikes = strikes.strike(capability, judgedUnder: snapshot.after, app: versions.app)
+            lesson.strikes = strikes.strike(capability, judgedUnder: snapshot.after, app: versions.app, why: refuted.why)
             guard audit != .textOff else {
                 lesson.skip = .uncompared
                 return lesson
