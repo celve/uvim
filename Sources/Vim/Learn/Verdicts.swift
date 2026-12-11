@@ -1,17 +1,19 @@
 /// The learner's verdicts on ways of acting at one rung, each with a reach: this command (`command`), this session (`session`,
 /// the strikes in a row), or kept in the beliefs file (`BeliefStore`, which `close` writes to through `Learning.learn`).
 public struct Verdicts: Equatable, Sendable {
-    /// A way the audit put off for the rest of the command, the class of the attempt that failed with it, and for a `textOff`
-    /// the text that attempt left.
+    /// A way the audit put off for the rest of the command, the class of the attempt that failed with it, for a `textOff` the text
+    /// that attempt left, and the paragraph edge a settle of that attempt missed it at.
     public struct Way: Equatable, Sendable {
         public let capability: Capability
         public let failure: Audit.Verdict
         public let result: String?
+        public let edge: Expectation.Edge?
 
-        public init(_ capability: Capability, failure: Audit.Verdict, result: String? = nil) {
+        public init(_ capability: Capability, failure: Audit.Verdict, result: String? = nil, edge: Expectation.Edge? = nil) {
             self.capability = capability
             self.failure = failure
             self.result = failure == .textOff ? result : nil
+            self.edge = edge
         }
 
         /// Another attempt failed as this one did: the same class, and for a `textOff` the same text.
@@ -55,10 +57,10 @@ public struct Verdicts: Equatable, Sendable {
 
     /// The table with `way` put off after `audit`, whose attempt left `result`; nil where it is off already, or the attempt failed
     /// as the one before it did.
-    public func putting(_ way: Capability, offAfter audit: Audit, result: String? = nil) -> Verdicts? {
+    public func putting(_ way: Capability, offAfter audit: Audit, result: String? = nil, edge: Expectation.Edge? = nil) -> Verdicts? {
         guard !putOff.contains(way), command.last?.alike(audit.verdict, result: result) != true else { return nil }
         var next = self
-        next.command.append(Way(way, failure: audit.verdict, result: result))
+        next.command.append(Way(way, failure: audit.verdict, result: result, edge: edge))
         return next
     }
 

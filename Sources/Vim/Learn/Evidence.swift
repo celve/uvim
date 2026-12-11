@@ -3,12 +3,15 @@ public struct Evidence: Equatable, Sendable {
     public var outcome: Outcome
     public var why: Why
     public var seen: Seen
+    /// For an `edge` miss, the paragraph edge its settle checked.
+    public var edge: Expectation.Edge?
 
-    public init(_ question: Question, _ outcome: Outcome, why: Why, seen: Seen = .snapshot) {
+    public init(_ question: Question, _ outcome: Outcome, why: Why, seen: Seen = .snapshot, edge: Expectation.Edge? = nil) {
         self.question = question
         self.outcome = outcome
         self.why = why
         self.seen = seen
+        self.edge = edge
     }
 
     public static func offsets(_ outcome: Outcome, _ why: Why, seen: Seen = .snapshot) -> Evidence {

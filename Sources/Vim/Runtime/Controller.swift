@@ -568,7 +568,8 @@ extension Controller {
             evidence = controller.executor.lastRun
             return CommandLoop.Ran(
                 executed: executed, abortedAt: evidence.abortedAt, learned: evidence.learnedStops,
-                refuted: evidence.failedCapability, heldBell: evidence.heldBell, departed: evidence.departure != nil
+                refuted: evidence.failedCapability, heldBell: evidence.heldBell, departed: evidence.departure != nil,
+                edge: evidence.stopped.first { $0.outcome == .refutes }?.edge
             )
         }
 
@@ -583,9 +584,10 @@ extension Controller {
             )
         }
 
-        mutating func putOff(_ way: Capability, after audit: Audit, result: String?) -> Bool {
+        mutating func putOff(_ way: Capability, after audit: Audit, result: String?, edge: Expectation.Edge?) -> Bool {
             guard binding.beliefs != nil, let rung = binding.surface.roleRung,
-                  let table = controller.counts[at: rung].verdicts.putting(way, offAfter: audit, result: result) else { return false }
+                  let table = controller.counts[at: rung].verdicts.putting(way, offAfter: audit, result: result, edge: edge)
+            else { return false }
             // The learner's own test for the user's say, which the report cannot give: an On over a probed atom reads `probed` there.
             let overrides = Beliefs.shared.current().contents.overrides
             let reduced = CapabilityResolver.putting(off: table.putOff, from: binding.capabilities) {

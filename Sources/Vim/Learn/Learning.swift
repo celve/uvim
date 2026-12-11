@@ -118,8 +118,7 @@ public enum Learning {
                 return settled
             }
             if reach == .session {
-                let refuted = run.first { $0.outcome == .refutes && $0.question.capability == way.capability }
-                settled.strikes = strikes.strike(way.capability, judgedUnder: snapshot.after, app: versions.app, why: refuted?.why)
+                settled.strikes = strikes.strike(way.capability, judgedUnder: snapshot.after, app: versions.app, edge: way.edge)
                 guard way.failure != .textOff else {
                     settled.skip = .uncompared
                     return settled
@@ -162,7 +161,7 @@ public enum Learning {
                 lesson.skip = .userOverride
                 return lesson
             }
-            lesson.strikes = strikes.strike(capability, judgedUnder: snapshot.after, app: versions.app, why: refuted.why)
+            lesson.strikes = strikes.strike(capability, judgedUnder: snapshot.after, app: versions.app, edge: refuted.edge)
             guard audit != .textOff else {
                 lesson.skip = .uncompared
                 return lesson

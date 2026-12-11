@@ -1,5 +1,5 @@
 /// Refuted runs in a row of each write or key at one rung, this process, `Verdicts`' session reach; the `limit`th switches it off.
-/// A run that passes breaks the row only where it checked what struck it: a paragraph edge's strike outlasts passes elsewhere.
+/// A pass breaks the row, except for runs a paragraph edge struck, which only a pass that checked that edge for the way breaks.
 public struct Strikes: Equatable, Sendable {
     public static let limit = 3
 
@@ -9,12 +9,12 @@ public struct Strikes: Equatable, Sendable {
         return capability == .insertText && why == .noEffect ? 1 : limit
     }
 
-    /// The ways an attempt that met its goal used, and those a settle of its checked at a paragraph's edge.
+    /// The ways an attempt that met its goal used, and the paragraph edges its settles checked each at.
     public struct Pass: Equatable, Sendable, ExpressibleByArrayLiteral {
         public var ways: Set<Capability>
-        public var edges: Set<Capability>
+        public var edges: [Capability: Set<Expectation.Edge>]
 
-        public init(ways: Set<Capability> = [], edges: Set<Capability> = []) {
+        public init(ways: Set<Capability> = [], edges: [Capability: Set<Expectation.Edge>] = [:]) {
             self.ways = ways
             self.edges = edges
         }
@@ -28,8 +28,11 @@ public struct Strikes: Equatable, Sendable {
         var judgedUnder: OffsetsAnswer
         var app: String?
         var runs: Int
-        /// A run in the row failed a settle's paragraph edge.
-        var edge = false
+        /// The runs a paragraph edge struck, and at which edges.
+        var edgeRuns = 0
+        var edges: Set<Expectation.Edge> = []
+
+        var total: Int { runs + edgeRuns }
     }
 
     private var counts: [Capability: Count] = [:]
@@ -41,11 +44,16 @@ public struct Strikes: Equatable, Sendable {
 
     public var isEmpty: Bool { counts.isEmpty && missed.isEmpty }
 
-    public func runs(_ capability: Capability) -> Int { counts[capability]?.runs ?? 0 }
+    public func runs(_ capability: Capability) -> Int { counts[capability]?.total ?? 0 }
 
-    /// The ways of an attempt that met its goal clear their counts, a count an edge struck only where the attempt checked one.
+    /// The ways of an attempt that met its goal clear their counts, the runs an edge struck only where it checked every such edge.
     public mutating func pass(_ pass: Pass) {
-        for way in pass.ways where counts[way]?.edge != true || pass.edges.contains(way) { counts[way] = nil }
+        for way in pass.ways {
+            guard var count = counts[way] else { continue }
+            count.runs = 0
+            if count.edges.isSubset(of: pass.edges[way] ?? []) { (count.edgeRuns, count.edges) = (0, []) }
+            counts[way] = count.total == 0 ? nil : count
+        }
     }
 
     /// One miss ends an optional route: counting reaches the same landing without it.
@@ -58,14 +66,19 @@ public struct Strikes: Equatable, Sendable {
         Set(missed.filter { $0.value.judgedUnder == offsets && $0.value.app == app }.keys)
     }
 
-    /// The runs in a row so far, this one included; a strike under another offsets answer or app version starts over.
-    mutating func strike(_ capability: Capability, judgedUnder offsets: OffsetsAnswer, app: String?, why: Evidence.Why? = nil) -> Int {
+    /// The runs in a row so far, this one included, `edge` where a paragraph edge struck it; a strike under another offsets answer
+    /// or app version starts over.
+    mutating func strike(_ capability: Capability, judgedUnder offsets: OffsetsAnswer, app: String?, edge: Expectation.Edge? = nil) -> Int {
         var count = counts[capability] ?? Count(judgedUnder: offsets, app: app, runs: 0)
         if count.judgedUnder != offsets || count.app != app { count = Count(judgedUnder: offsets, app: app, runs: 0) }
-        count.runs += 1
-        count.edge = count.edge || why == .edge
+        if let edge {
+            count.edgeRuns += 1
+            count.edges.insert(edge)
+        } else {
+            count.runs += 1
+        }
         counts[capability] = count
-        return count.runs
+        return count.total
     }
 
     mutating func clear(_ capability: Capability) {

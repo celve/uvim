@@ -538,10 +538,10 @@ extension Sim: CommandHost {
         defer { self.quiet = false }
         let abortedAt = execute(plan.steps, generated: generated)
         abortedStep = abortedAt.map { plan.steps[$0] }
-        let refuted = stopped.first { $0.outcome == .refutes }?.question.capability
+        let refuting = stopped.first { $0.outcome == .refutes }
         return CommandLoop.Ran(
-            executed: abortedAt == nil, abortedAt: abortedAt, learned: lastLearned, refuted: refuted, heldBell: heldBell,
-            departed: departure != nil
+            executed: abortedAt == nil, abortedAt: abortedAt, learned: lastLearned, refuted: refuting?.question.capability,
+            heldBell: heldBell, departed: departure != nil, edge: refuting?.edge
         )
     }
 
@@ -560,8 +560,8 @@ extension Sim: CommandHost {
         retries += 1
     }
 
-    mutating func putOff(_ way: Capability, after audit: Audit, result: String?) -> Bool {
-        guard var learner, let table = learner.verdicts.putting(way, offAfter: audit, result: result) else { return false }
+    mutating func putOff(_ way: Capability, after audit: Audit, result: String?, edge: Expectation.Edge?) -> Bool {
+        guard var learner, let table = learner.verdicts.putting(way, offAfter: audit, result: result, edge: edge) else { return false }
         let config = learner.config
         let reduced = CapabilityResolver.putting(off: table.putOff, from: commandProfile ?? profile) { config[$0]?.override != nil }
         guard reduced != profile else { return false }

@@ -56,6 +56,8 @@ struct CommandLoop<Host: CommandHost> {
         let heldBell: Bool
         /// The focus left during it, so its keys may have gone to another field.
         let departed: Bool
+        /// The paragraph edge the settle that refuted `refuted` missed at.
+        var edge: Expectation.Edge? = nil
     }
 
     /// One attempt at a command: the field it planned on, its plan and run, and its audit, read and caret repair where it had one.
@@ -238,7 +240,7 @@ protocol CommandHost {
     )
     /// Puts `way` off for the rest of the command, where `Learn` judges it may after `audit`, whose attempt left `result`: whether
     /// the profile changed.
-    mutating func putOff(_ way: Capability, after audit: Audit, result: String?) -> Bool
+    mutating func putOff(_ way: Capability, after audit: Audit, result: String?, edge: Expectation.Edge?) -> Bool
     /// Puts uvim's state back to the command's checkpoint.
     mutating func restore(_ state: VimState)
     /// The command has spent the time its attempts may take.
@@ -497,6 +499,7 @@ extension CommandLoop {
         // Step 2's rule: an unconfirmed web field's offsets past a break are not acted on, so only counts along a line are.
         let unconfirmed = field.webContent && field.breaks == nil && attempt.reading.observed.source == .start
         let result = attempt.read?.snapshot?.text
+        let edge = way == ran.refuted ? ran.edge : nil
         if audit.verdict == .textOff {
             // Only text read before the command says an undo brought it back, and only a field that holds still is undone.
             // The hold spends time, so the budget is asked again before anything is put off or undone.
@@ -504,7 +507,7 @@ extension CommandLoop {
             guard let value = start.value, let shown = host.value() else { return .stays(.unanswered) }
             guard host.holdsStill(shown) else { return .stays(.unsteady) }
             guard !host.pastRetryBudget else { return .stays(.budget) }
-            guard host.putOff(way, after: audit, result: result) else { return .stays(.refused) }
+            guard host.putOff(way, after: audit, result: result, edge: edge) else { return .stays(.refused) }
             let (undone, completed) = undoAttempt(to: value, from: shown, start: field, host: &host)
             undo = undone
             guard completed else { return .putOff(.undoInterrupted) }
@@ -530,7 +533,7 @@ extension CommandLoop {
         }
         let along = got == field.selection ? PhysicalPlan(steps: []) : caret.flatMap { putBack(from: got, to: $0, in: field.text) }
         guard along != nil || (caret != nil && !unconfirmed) else { return .stays(.unplaced) }
-        guard host.putOff(way, after: audit, result: result) else { return .stays(.refused) }
+        guard host.putOff(way, after: audit, result: result, edge: edge) else { return .stays(.refused) }
         host.restore(checkpoint)
         return host.retrying { host in
             placeBack(from: got, along: along, caret: caret, way: way, start: field, attempt: attempt, anchor: anchor, host: &host)

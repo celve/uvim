@@ -50,7 +50,7 @@ public enum Guards {
         }
         guard let blame = expectation.blame else {
             let why = expectation.miss(selection: selection, length: length)
-            return (pending.map { Evidence($0, .refutes, why: why, seen: seen) }, route)
+            return (pending.map { Evidence($0, .refutes, why: why, seen: seen, edge: why == .edge ? expectation.edge : nil) }, route)
         }
         guard let selection else { return (nil, route) }
         return (expectation.strike(selection).map { Evidence(Question(blame.capability), .refutes, why: $0, seen: seen) }, route)
@@ -75,13 +75,14 @@ public extension PhysicalPlan {
 
     /// What the plan shows of its ways once an attempt with it met its goal.
     var pass: Strikes.Pass {
-        // The write an `edge` miss would strike, as `Guards.stopped` blames it.
-        let edges = steps.indices.compactMap { index -> Capability? in
-            guard case .settle(let expectation) = steps[index], !expectation.wait, expectation.edge != nil, expectation.blame == nil
-            else { return nil }
-            return Guards.write(checkedAt: index, in: steps)?.question.capability
+        var edges: [Capability: Set<Expectation.Edge>] = [:]
+        for index in steps.indices {
+            // The write an `edge` miss would strike, as `stopped` blames it.
+            guard case .settle(let expectation) = steps[index], !expectation.wait, let edge = expectation.edge, expectation.blame == nil,
+                  let way = Guards.write(checkedAt: index, in: steps)?.question.capability else { continue }
+            edges[way, default: []].insert(edge)
         }
-        return Strikes.Pass(ways: ways, edges: Set(edges))
+        return Strikes.Pass(ways: ways, edges: edges)
     }
 
     /// Whether the plan types over a selection an AX write made, with no key between them; `written` where the selection it began

@@ -18,23 +18,27 @@ private func pressed(_ keys: String, _ sim: inout Sim) {
     sim.type(keys)
 }
 
+private func runs(_ sim: Sim) -> Int { sim.learner!.verdicts.session.runs(.writeSelection) }
+
 func testEdgeStrikes() {
     var strikes = Strikes()
-    _ = strikes.strike(.writeSelection, judgedUnder: .value, app: "1", why: .edge)
+    _ = strikes.strike(.writeSelection, judgedUnder: .value, app: "1", edge: .paragraphEnd)
     strikes.pass([.writeSelection])
     precondition(strikes.runs(.writeSelection) == 1, "a pass that checked no edge")
-    strikes.pass(Strikes.Pass(ways: [.writeSelection], edges: [.writeSelection]))
-    precondition(strikes.isEmpty, "one that checked an edge")
-    _ = strikes.strike(.writeSelection, judgedUnder: .value, app: "1", why: .moved)
+    precondition(strikes.strike(.writeSelection, judgedUnder: .value, app: "1") == 2)
     strikes.pass([.writeSelection])
-    precondition(strikes.isEmpty, "another rule's strike clears as before")
+    precondition(strikes.runs(.writeSelection) == 1, "sol, round 1: a run no edge struck clears as before")
+    strikes.pass(Strikes.Pass(ways: [.writeSelection], edges: [.writeSelection: [.paragraphStart]]))
+    precondition(strikes.runs(.writeSelection) == 1, "sol, round 1: nor does another edge")
+    strikes.pass(Strikes.Pass(ways: [.writeSelection], edges: [.writeSelection: [.paragraphEnd]]))
+    precondition(strikes.isEmpty, "one that checked the same edge")
 
     let plan = { (keys: String, caret: Int) -> PhysicalPlan in
         let snapshot = FieldSnapshot(capabilities: axProfile, text: "say hello\nnext line\nthird", selection: caret..<caret,
                                      webContent: true, breaks: ParagraphBreaks(offsets: [9, 19]))
         return PhysicalPlanner.planning(LogicalPlanner.plan(RawCommand(keys), state: .initial), snapshot: snapshot).plan
     }
-    precondition(plan("D", 5).pass.edges.contains(.writeSelection) && plan("h", 5).pass.edges.isEmpty)
+    precondition(plan("D", 5).pass.edges[.writeSelection] == [.paragraphEnd] && plan("h", 5).pass.edges.isEmpty)
 
     // Where the field can be put back, the first failure is compared at once and kept.
     var compared = slackSim()
@@ -49,7 +53,7 @@ func testEdgeStrikes() {
     precondition(audits.filter { $0 == .selectionOff }.count == 3 && burst.retries == 0, "\(audits)")
     precondition(burst.learner!.lessons.last!.traceLines(rung: "r", versions: Versions(app: "1")).first
         == "commit q=writeSelection why=selection-off rung=r ver=1 → republish")
-    precondition(!burst.profile.has(.writeSelection) && burst.learner!.verdicts.session.isEmpty)
+    precondition(!burst.profile.has(.writeSelection) && runs(burst) == 0)
 
     // A write at a line's end that lands breaks the row.
     var landed = slackSim()
@@ -59,5 +63,27 @@ func testEdgeStrikes() {
     landed.writesHoldNextArrow = true
     pressed("b", &landed)
     pressed("D", &landed)
-    precondition(landed.learner!.verdicts.session.runs(.writeSelection) == 1 && landed.profile.has(.writeSelection))
+    precondition(runs(landed) == 1 && landed.profile.has(.writeSelection))
+
+    // sol, round 1: one at a paragraph's start does not, as it checks the other edge.
+    var started = slackSim()
+    pressed("D", &started)
+    pressed("j0", &started)
+    precondition(runs(started) == 1 && started.audits.count == 1, "\(started.audits.map(\.verdict))")
+
+    // sol, round 1: an edge's strike keeps no other failure past a pass.
+    var mixed = slackSim()
+    pressed("D", &mixed)
+    for index in 0..<4 {
+        mixed.swallowsSelect = index.isMultiple(of: 2)
+        pressed("h", &mixed)
+        mixed.swallowsSelect = false
+    }
+    precondition(runs(mixed) == 1 && mixed.profile.has(.writeSelection), "\(runs(mixed))")
+
+    // sol, round 1: a retry that ends in another failure keeps the edge the first attempt missed at.
+    var retried = slackSim()
+    retried.ignoredChords = [.selectRight]
+    for keys in ["D", "h", "D", "h", "D"] { retried.type(keys) }
+    precondition(retried.retries == 3 && !retried.profile.has(.writeSelection), "\(retried.audits.map(\.verdict)) \(runs(retried))")
 }
