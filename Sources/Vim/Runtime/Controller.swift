@@ -664,11 +664,11 @@ extension Controller {
 
         func audited(
             _ audit: Audit, goal: Goal?, read: CommandLoop<Host>.AuditRead?, executed: Bool, repair: CommandLoop<Host>.CaretRepair?,
-            retry: Capability?, undo: CommandLoop<Host>.Undo?
+            retry: Capability?, undo: CommandLoop<Host>.Undo?, stay: CommandLoop<Host>.Stay?
         ) {
             Diag.audit(
                 controller.tracker.epoch, seq, audit, goal: goal, milliseconds: read?.milliseconds, document: read?.document,
-                executed: executed, retry: retry, undo: undo?.rawValue,
+                executed: executed, retry: retry, undo: undo?.rawValue, stay: stay?.rawValue,
                 repair: repair.map { ($0.audit, $0.held?.rawValue, $0.read?.milliseconds, $0.followed, $0.leftInsert) }
             )
         }

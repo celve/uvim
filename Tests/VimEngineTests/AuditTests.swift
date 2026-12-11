@@ -18,6 +18,10 @@ private func goal(_ keys: String, text: String?, caret: Int?, profile: Capabilit
 let deleteBackTyping = removing([.insertText], from: noCursorProfile)
 
 func testAudit() {
+    // LIN-3845: the audit line names why a failed attempt stayed, beside what the loop did.
+    precondition(Audit.roundFields(retry: nil, undo: nil, stay: "blameless") == " stay=blameless")
+    precondition(Audit.roundFields(retry: .typeOver, undo: "restored", stay: nil) == " retry=typeOver undo=restored")
+    precondition(Audit.roundFields(retry: nil, undo: nil, stay: nil).isEmpty)
     precondition(goal("x", text: "hello world", caret: 6, profile: noCursorProfile)
         == Goal(text: "hello orld", selection: 6..<6, acted: 6..<7))
     precondition(goal("x", text: "hello world", caret: 6, profile: axProfile) == Goal(text: "hello orld", selection: 6..<6, cursor: 6..<7, acted: 6..<7),

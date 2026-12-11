@@ -233,6 +233,9 @@ public struct Sim {
     /// What each undo of a `textOff` attempt did, in order.
     var undos: [CommandLoop<Sim>.Undo] = []
 
+    /// Why each failed attempt that ended its command was not gone round.
+    var stays: [CommandLoop<Sim>.Stay] = []
+
     /// An input method is selected, so what Insert-mode keys type is not what the typed log says.
     public var inputMethod = false
 
@@ -681,9 +684,10 @@ extension Sim: CommandHost {
 
     mutating func audited(
         _ audit: Audit, goal: Goal?, read: CommandLoop<Sim>.AuditRead?, executed: Bool, repair: CommandLoop<Sim>.CaretRepair?,
-        retry: Capability?, undo: CommandLoop<Sim>.Undo?
+        retry: Capability?, undo: CommandLoop<Sim>.Undo?, stay: CommandLoop<Sim>.Stay?
     ) {
         audits.append(audit)
+        if let stay { stays.append(stay) }
         if let repair { repairs.append(repair) }
         if let undo { undos.append(undo) }
     }

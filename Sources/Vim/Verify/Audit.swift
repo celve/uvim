@@ -92,6 +92,15 @@ public struct Audit: Equatable, Sendable {
         return line
     }
 
+    /// What the loop did after the attempt: the way put off to go round, the undo's outcome, and why a failed attempt stayed.
+    public static func roundFields(retry: Capability?, undo: String?, stay: String?) -> String {
+        var line = ""
+        if let retry { line += " retry=\(retry.rawValue)" }
+        if let undo { line += " undo=\(undo)" }
+        if let stay { line += " stay=\(stay)" }
+        return line
+    }
+
     /// A `caretOff`'s repair: `fix=none` where no move was made and `held` says why, and `state=read` where uvim's state took
     /// the caret as read.
     public static func repairFields(_ audit: Audit?, held: String?, milliseconds: Int?, followed: Range<Int>?, leftInsert: Bool) -> String {
