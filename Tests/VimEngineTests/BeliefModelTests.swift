@@ -569,3 +569,74 @@ func testBeliefsEndToEnd() {
     precondition(chipKey.stopped.isEmpty)
     precondition(chipKey.learner!.lessons.last?.committed == nil && chipKey.profile.has(.lineStartKey))
 }
+
+// MARK: - An engine update on an anchored rung (LIN-3847)
+
+func testEngineUpdateOnAnchoredRung() {
+    // Linear's comment box on macbook14 after 1.32.8 → 1.32.9 took Electron 44.9.1 → 44.12.0.
+    let (old, new) = (Versions(app: "1.32.8", engine: "44.9.1"), Versions(app: "1.32.9", engine: "44.12.0"))
+    let rung = "sim|role:AXTextArea"
+    var store = BeliefStore()
+    precondition(store.record(offsets: .textContent, at: rung, anchor: true, versions: old, provenance: Provenance(), tally: Tally()))
+    precondition(store.commit(broken: .insertText, at: rung, judgedUnder: .textContent, versions: old, provenance: Provenance()))
+
+    func bind(_ text: String, children: Bool, editor: Bool, store: BeliefStore) -> Sim {
+        var field = Sim(text: text, caret: 0, profile: axProfile)
+        field.hasChildren = children
+        if editor { field.fieldClasses = ["ProseMirror"] }
+        field.learn(with: Sim.Learner(store: store, rung: rung, versions: new, chromium: true, probed: axProfile))
+        return field
+    }
+    var comment = bind("", children: false, editor: true, store: store)
+    let bound = comment.learner!.resolved!
+    precondition(bound.readModel.source == .plain && bound.readModel.newEngine)
+    precondition(bound.broken == [.insertText] && bound.reopened.isEmpty, "an empty editor keeps its rung's verdicts")
+    precondition(bind("hello world", children: true, editor: true, store: store).learner!.resolved!.broken == [.insertText])
+    for (text, children) in [("hello world", true), ("", false), ("hello again", true)] {
+        let lessons = comment.learner!.lessons.count
+        (comment.text, comment.selection, comment.hasChildren) = (text, 0..<0, children)
+        comment.type("0")
+        precondition(comment.learner!.lessons.count == lessons + 1 && !comment.learner!.lessons.last!.republish,
+                     "filling or emptying the editor republishes nothing")
+        precondition(!comment.profile.has(.insertText))
+    }
+
+    var valueJudged = BeliefStore()
+    precondition(valueJudged.commit(broken: .writeSelection, at: rung, judgedUnder: .value, versions: new, provenance: Provenance()))
+    precondition(bind("say hello", children: false, editor: false, store: valueJudged).learner!.resolved!.broken == [.writeSelection],
+                 "a textarea keeps the verdicts it judged under value")
+    precondition(bind("say hello", children: false, editor: false, store: store).learner!.resolved!.broken.isEmpty,
+                 "a textarea beside a rich sibling reopens the sibling's verdicts")
+    precondition(bind("", children: false, editor: true, store: valueJudged).learner!.resolved!.broken.isEmpty)
+
+    let textarea = bind("say hello", children: false, editor: false, store: store).learner!.resolved!.readModel
+    for (model, judged) in [(bound.readModel, OffsetsAnswer.textContent), (textarea, .value)] {
+        var (struckStore, strikes) = (store, Strikes())
+        let struck = Learning.learn(
+            store: &struckStore, strikes: &strikes, rung: rung, versions: new, model: model,
+            observed: Learning.Observation(before: .value, source: .plain),
+            run: [Evidence(.write(.writeSelection), .refutes, why: .moved, seen: .settle(1))], overridden: { _ in false },
+            provenance: Provenance(), tally: Tally()
+        )
+        precondition(struck.skip == .strike && !struck.republish)
+        precondition(strikes.strike(.writeSelection, judgedUnder: judged, app: new.app) == 2,
+                     "an empty editor strikes under its rung's answer, a textarea under value")
+    }
+
+    var dating = chromiumSim("a\nb\nc\nd\ne\nhello world", caret: 16, profile: axProfile, markers: true, chromium: true, store: store)
+    dating.update(to: new)
+    precondition(dating.learner!.model.newEngine)
+    dating.type("l")
+    let dated = dating.learner!.store.offsetsBelief(at: "sim|role:AXTextArea")
+    precondition(dating.learner!.lessons.last?.recorded == true && dated?.anchor == true && dated?.engineVersion == "44.12.0",
+                 "a read past a break at the new engine dates the anchor to it")
+    precondition(!dating.learner!.model.newEngine && dating.learner!.resolved!.traceLines.last?.hasSuffix(" dates-engine") == true)
+
+    var fixed = chromiumSim("a\nb\nc\nd\ne\nhello world", caret: 16, profile: axProfile, markers: true, chromium: true, store: store)
+    fixed.reads = nil
+    fixed.writesInReadOffsets = false
+    fixed.update(to: new)
+    fixed.type("l")
+    precondition(fixed.learner!.lessons.last?.move == Learning.Move(from: .textContent, to: .value, why: .plainIsValue),
+                 "a stale anchor lets the new engine's value reads restore value at once")
+}

@@ -1,3 +1,8 @@
+// The app's Vim framework links Core; `make test` builds Surface into the same module, where there is no Core to import.
+#if canImport(Core)
+import Core
+#endif
+
 // MARK: - The learner
 
 public extension Sim {
@@ -210,7 +215,8 @@ extension Sim {
         guard var learner else { return }
         let resolved = learner.store.resolve(
             rungs: [learner.rung], rung: learner.rung, versions: learner.versions, start: learner.start,
-            children: hasChildren, userPinsOffsets: learner.config[.readCaret]?.override != nil
+            children: hasChildren, userPinsOffsets: learner.config[.readCaret]?.override != nil,
+            editor: Surface.editor(classes: fieldClasses) != nil
         )
         learner.resolved = resolved
         profile = CapabilityResolver.resolve(probed: learner.probed, config: learner.config, beliefs: resolved).profile

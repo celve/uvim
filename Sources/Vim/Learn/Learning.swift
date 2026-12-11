@@ -90,6 +90,7 @@ public enum Learning {
         overridden: (Capability) -> Bool, provenance: Provenance, tally: Tally
     ) -> Lesson {
         var lesson = Lesson()
+        let judged = model.judging(snapshot.after, source: snapshot.source)
         var answer = snapshot.after
         var why = snapshot.evidence?.why
         if snapshot.source.observes {
@@ -108,7 +109,7 @@ public enum Learning {
             }
             if moved, let why { lesson.move = Move(from: snapshot.before, to: answer, why: why) }
         }
-        lesson.republish = answer != model.answer || lesson.recorded
+        lesson.republish = !model.resolvesAlike(answer, source: snapshot.source) || lesson.recorded
         strikes.pass(passed)
         func settle(_ way: Verdicts.Way, _ reach: Verdicts.Reach) -> Settled {
             var settled = Settled(way: way, reach: reach)
@@ -118,7 +119,7 @@ public enum Learning {
                 return settled
             }
             if reach == .session {
-                settled.strikes = strikes.strike(way.capability, judgedUnder: snapshot.after, app: versions.app, edge: way.edge)
+                settled.strikes = strikes.strike(way.capability, judgedUnder: judged, app: versions.app, edge: way.edge)
                 guard way.failure != .textOff else {
                     settled.skip = .uncompared
                     return settled
@@ -130,7 +131,7 @@ public enum Learning {
             }
             strikes.clear(way.capability)
             guard store.commit(
-                broken: way.capability, at: rung, editor: editor, judgedUnder: snapshot.after, failure: way.failure,
+                broken: way.capability, at: rung, editor: editor, judgedUnder: judged, failure: way.failure,
                 versions: versions, provenance: provenance
             ) else {
                 settled.skip = .alreadyCommitted
@@ -138,7 +139,7 @@ public enum Learning {
             }
             settled.committed = true
             settled.promoted = store.promote(
-                broken: way.capability, from: rung, editor: editor, judgedUnder: snapshot.after, versions: versions,
+                broken: way.capability, from: rung, editor: editor, judgedUnder: judged, versions: versions,
                 provenance: provenance
             )
             return settled
@@ -161,7 +162,7 @@ public enum Learning {
                 lesson.skip = .userOverride
                 return lesson
             }
-            lesson.strikes = strikes.strike(capability, judgedUnder: snapshot.after, app: versions.app, edge: refuted.edge)
+            lesson.strikes = strikes.strike(capability, judgedUnder: judged, app: versions.app, edge: refuted.edge)
             guard audit != .textOff else {
                 lesson.skip = .uncompared
                 return lesson
@@ -176,12 +177,12 @@ public enum Learning {
             // A run the audit found changed no text was harmless, so a later app version tries its way again.
             let harmless = audit == .noEffect || audit == .selectionOff ? audit : nil
             if store.commit(
-                broken: capability, at: rung, editor: editor, judgedUnder: snapshot.after, failure: harmless, versions: versions,
+                broken: capability, at: rung, editor: editor, judgedUnder: judged, failure: harmless, versions: versions,
                 provenance: provenance
             ) {
                 lesson.republish = true
                 lesson.promoted = store.promote(
-                    broken: capability, from: rung, editor: editor, judgedUnder: snapshot.after, versions: versions,
+                    broken: capability, from: rung, editor: editor, judgedUnder: judged, versions: versions,
                     provenance: provenance
                 )
             } else {
