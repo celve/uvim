@@ -132,7 +132,8 @@ func testMisfits() {
     var sided = Recorded()
     sided.record(.setSelection(8..<8))
     sided.record(.settle(Expectation(landing: .exact(8..<8), length: 16, edge: .paragraphStart)), passed: false, selection: 8..<8, length: 16)
-    precondition(sided.evidence == [Evidence(.write(.writeSelection), .refutes, why: .edge, seen: .settle(1))], "a wrong side")
+    precondition(sided.evidence == [Evidence(.write(.writeSelection), .refutes, why: .edge, seen: .settle(1), edge: .paragraphStart)],
+                 "a wrong side")
 
     // Quill's tree, as `UnreachableLineTests` has it: each item's `::before` group holds a generated `•`.
     let quillTree = fakeTree("0/L/0/12 0.0/G/0/4 0.0.0/G/0/1 0.0.0.0/Tg/0/1 0.0.1/T/1/4 0.1/G/4/6 0.1.0/G/4/5 0.1.0.0/Tg/4/5 0.2/G/6/12 0.2.0/G/6/7 0.2.0.0/Tg/6/7 0.2.1/T/7/12", linear: false)

@@ -39,6 +39,9 @@ public struct Sim {
     public var typesBesideWrittenSelection = false
     /// The same for an AX text write of some text over a selection: it goes in at the selection's start and leaves it.
     public var insertsBesideSelection = false
+    /// Slack's composer at times (LIN-3846): the first ← or ⇧← after a selection write does nothing.
+    public var writesHoldNextArrow = false
+    private var arrowHeld = false
     private var selectionWritten = false
     private var keysDead = false
 
@@ -535,17 +538,17 @@ extension Sim: CommandHost {
         defer { self.quiet = false }
         let abortedAt = execute(plan.steps, generated: generated)
         abortedStep = abortedAt.map { plan.steps[$0] }
-        let refuted = stopped.first { $0.outcome == .refutes }?.question.capability
+        let refuting = stopped.first { $0.outcome == .refutes }
         return CommandLoop.Ran(
-            executed: abortedAt == nil, abortedAt: abortedAt, learned: lastLearned, refuted: refuted, heldBell: heldBell,
-            departed: departure != nil
+            executed: abortedAt == nil, abortedAt: abortedAt, learned: lastLearned, refuted: refuting?.question.capability,
+            heldBell: heldBell, departed: departure != nil, edge: refuting?.edge
         )
     }
 
     mutating func record(
         _ completed: RawMonitor.Completed, logical: LogicalPlan, planned: PhysicalPlanner.Planning, from before: VimState.Mode,
         reading: CommandLoop<Sim>.Reading, executed: Bool, audit: Audit.Verdict?, compared: Bool, result: String?,
-        passed: Set<Capability>
+        passed: Strikes.Pass
     ) {
         learn(from: reading.observed, audit: audit, compared: compared, result: result, passed: passed)
     }
@@ -557,8 +560,8 @@ extension Sim: CommandHost {
         retries += 1
     }
 
-    mutating func putOff(_ way: Capability, after audit: Audit, result: String?) -> Bool {
-        guard var learner, let table = learner.verdicts.putting(way, offAfter: audit, result: result) else { return false }
+    mutating func putOff(_ way: Capability, after audit: Audit, result: String?, edge: Expectation.Edge?) -> Bool {
+        guard var learner, let table = learner.verdicts.putting(way, offAfter: audit, result: result, edge: edge) else { return false }
         let config = learner.config
         let reduced = CapabilityResolver.putting(off: table.putOff, from: commandProfile ?? profile) { config[$0]?.override != nil }
         guard reduced != profile else { return false }
@@ -756,6 +759,7 @@ extension Sim: StepHost {
         backward = false
         coalescing = false
         keysDead = writesDeadenKeys
+        arrowHeld = writesHoldNextArrow
         selectionWritten = true
         return nil
     }
@@ -783,6 +787,10 @@ extension Sim: StepHost {
         presses += 1
         selectionWritten = false
         guard takesKey, !pressUnsupported, !ignoredChords.contains(chord), !keysDead else { return }
+        if arrowHeld, [.left, .selectLeft].contains(chord) {
+            arrowHeld = false
+            return
+        }
         if undoesAfterWait, [.undo, .redo].contains(chord) {
             heldHistory.append(chord)
         } else if undoesLate, [.undo, .redo].contains(chord) {
