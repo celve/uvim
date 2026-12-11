@@ -580,30 +580,48 @@ func testEngineUpdateOnAnchoredRung() {
     precondition(store.record(offsets: .textContent, at: rung, anchor: true, versions: old, provenance: Provenance(), tally: Tally()))
     precondition(store.commit(broken: .insertText, at: rung, judgedUnder: .textContent, versions: old, provenance: Provenance()))
 
-    var comment = Sim(text: "", caret: 0, profile: axProfile)
-    comment.hasChildren = false
-    comment.learn(with: Sim.Learner(store: store, rung: rung, versions: new, chromium: true, probed: axProfile))
+    func bind(_ text: String, children: Bool, editor: Bool, store: BeliefStore) -> Sim {
+        var field = Sim(text: text, caret: 0, profile: axProfile)
+        field.hasChildren = children
+        if editor { field.fieldClasses = ["ProseMirror"] }
+        field.learn(with: Sim.Learner(store: store, rung: rung, versions: new, chromium: true, probed: axProfile))
+        return field
+    }
+    var comment = bind("", children: false, editor: true, store: store)
     let bound = comment.learner!.resolved!
-    precondition(bound.readModel.source == .plain && bound.readModel.newEngine && bound.readModel.judging == .textContent)
-    precondition(bound.broken == [.insertText] && bound.reopened.isEmpty, "an empty field keeps its rung's verdicts")
+    precondition(bound.readModel.source == .plain && bound.readModel.newEngine)
+    precondition(bound.broken == [.insertText] && bound.reopened.isEmpty, "an empty editor keeps its rung's verdicts")
+    precondition(bind("hello world", children: true, editor: true, store: store).learner!.resolved!.broken == [.insertText])
     for (text, children) in [("hello world", true), ("", false), ("hello again", true)] {
+        let lessons = comment.learner!.lessons.count
         (comment.text, comment.selection, comment.hasChildren) = (text, 0..<0, children)
         comment.type("0")
-        precondition(comment.learner!.lessons.last?.republish == false, "filling or emptying the field republishes nothing")
-        precondition(!comment.profile.has(.insertText) && comment.learner!.resolved == bound)
+        precondition(comment.learner!.lessons.count == lessons + 1 && !comment.learner!.lessons.last!.republish,
+                     "filling or emptying the editor republishes nothing")
+        precondition(!comment.profile.has(.insertText))
     }
 
-    var plainStrike = store
-    var strikes = Strikes()
-    let plain = Learning.Observation(before: .value, source: .plain)
-    let struck = Learning.learn(
-        store: &plainStrike, strikes: &strikes, rung: rung, versions: new, model: bound.readModel, observed: plain,
-        run: [Evidence(.write(.writeSelection), .refutes, why: .moved, seen: .settle(1))], overridden: { _ in false },
-        provenance: Provenance(), tally: Tally()
-    )
-    precondition(struck.skip == .strike && !struck.republish)
-    precondition(strikes.strike(.writeSelection, judgedUnder: .textContent, app: new.app) == 2,
-                 "a strike in an empty field counts with those in a full one")
+    var valueJudged = BeliefStore()
+    precondition(valueJudged.commit(broken: .writeSelection, at: rung, judgedUnder: .value, versions: new, provenance: Provenance()))
+    precondition(bind("say hello", children: false, editor: false, store: valueJudged).learner!.resolved!.broken == [.writeSelection],
+                 "a textarea keeps the verdicts it judged under value")
+    precondition(bind("say hello", children: false, editor: false, store: store).learner!.resolved!.broken.isEmpty,
+                 "a textarea beside a rich sibling reopens the sibling's verdicts")
+    precondition(bind("", children: false, editor: true, store: valueJudged).learner!.resolved!.broken.isEmpty)
+
+    let textarea = bind("say hello", children: false, editor: false, store: store).learner!.resolved!.readModel
+    for (model, judged) in [(bound.readModel, OffsetsAnswer.textContent), (textarea, .value)] {
+        var (struckStore, strikes) = (store, Strikes())
+        let struck = Learning.learn(
+            store: &struckStore, strikes: &strikes, rung: rung, versions: new, model: model,
+            observed: Learning.Observation(before: .value, source: .plain),
+            run: [Evidence(.write(.writeSelection), .refutes, why: .moved, seen: .settle(1))], overridden: { _ in false },
+            provenance: Provenance(), tally: Tally()
+        )
+        precondition(struck.skip == .strike && !struck.republish)
+        precondition(strikes.strike(.writeSelection, judgedUnder: judged, app: new.app) == 2,
+                     "an empty editor strikes under its rung's answer, a textarea under value")
+    }
 
     var dating = chromiumSim("a\nb\nc\nd\ne\nhello world", caret: 16, profile: axProfile, markers: true, chromium: true, store: store)
     dating.update(to: new)

@@ -55,7 +55,8 @@ public enum FieldProber {
         })
         let beliefs = contents.store.resolve(
             rungs: surface.rungs, rung: surface.roleRung, versions: versions, start: surface.adapter.startingOffsets,
-            children: Snapshotter.hasParagraphs(element), userPinsOffsets: choices[.readCaret]?.override != nil
+            children: Snapshotter.hasParagraphs(element), userPinsOffsets: choices[.readCaret]?.override != nil,
+            editor: surface.editor != nil
         )
         let resolved = CapabilityResolver.resolve(
             probed: probed.profile, enclosed: probed.enclosing != nil, keysOnly: keysOnly(element, editor: surface.editor),

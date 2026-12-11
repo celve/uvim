@@ -210,8 +210,8 @@ public struct ReadModel: Equatable, Sendable {
     /// The stored belief, in force or not.
     public var belief: Belief?
     public var newEngine: Bool
-    /// The rung's answer, which verdicts are judged under even in a field with no children, as it reads so once it has some.
-    public var judging: OffsetsAnswer
+    /// The rung's answer in an editor whose children come and go with its text, which verdicts keep while it is empty; nil elsewhere.
+    public var judging: OffsetsAnswer?
 
     public init(
         answer: OffsetsAnswer, source: OffsetsSource = .start, learned: OffsetsAnswer? = nil, pinned: Bool = false,
@@ -223,7 +223,7 @@ public struct ReadModel: Equatable, Sendable {
         self.pinned = pinned
         self.belief = belief
         self.newEngine = newEngine
-        self.judging = judging ?? answer
+        self.judging = judging
     }
 
     /// One snapshot's answer, since a field gains children as it fills; `start` is the engine's before anything is learned.
@@ -235,12 +235,15 @@ public struct ReadModel: Equatable, Sendable {
 
     /// The answer a snapshot read under `answer` judges verdicts under.
     public func judging(_ answer: OffsetsAnswer, source: OffsetsSource) -> OffsetsAnswer {
-        source == .plain ? judging : answer
+        source == .plain ? judging ?? answer : answer
     }
 
-    /// Whether such a snapshot resolves the field's capabilities as the bind did, so a field filling or emptying republishes nothing.
+    /// The answer the bind resolved verdicts under.
+    public var resolvedUnder: OffsetsAnswer { judging(answer, source: source) }
+
+    /// Whether such a snapshot resolves the field's capabilities as the bind did, so an editor filling or emptying republishes nothing.
     public func resolvesAlike(_ answer: OffsetsAnswer, source: OffsetsSource) -> Bool {
-        judging(answer, source: source) == judging && (answer == .untrusted) == (self.answer == .untrusted)
+        judging(answer, source: source) == resolvedUnder && (answer == .untrusted) == (self.answer == .untrusted)
     }
 }
 
@@ -254,22 +257,24 @@ public struct ResolvedBeliefs: Equatable, Sendable {
 
 public extension BeliefStore {
     /// Verdicts apply across the ladder, as curation does; the read model only at `rung`.
+    /// `editor`: the field is an editor whose children come and go with its text, unlike a `<textarea>`, which never has any.
     func resolve(
-        rungs: [String], rung: String?, versions: Versions, start: OffsetsAnswer, children: Bool, userPinsOffsets: Bool
+        rungs: [String], rung: String?, versions: Versions, start: OffsetsAnswer, children: Bool, userPinsOffsets: Bool,
+        editor: Bool = false
     ) -> ResolvedBeliefs {
         let stored = rung.flatMap { offsetsBelief(at: $0) }
         let newEngine = stored.map { $0.engineKey != versions.engineKey } ?? false
         var model = ReadModel(answer: .value, pinned: userPinsOffsets, belief: stored, newEngine: newEngine)
         if !userPinsOffsets, !newEngine, stored?.anchor != true { model.learned = stored?.offsetsAnswer }
         (model.answer, model.source) = model.reading(start: start, children: children)
-        model.judging = model.reading(start: start, children: true).answer
+        if editor { model.judging = model.reading(start: start, children: true).answer }
         let app = versions.app ?? ""
         var broken: Set<Capability> = []
         var inForce: [Belief] = []
         var reopened: [Belief] = []
         for belief in beliefs where rungs.contains(belief.rung) && belief.answer == Belief.broken && belief.current {
             guard let capability = belief.capability else { continue }
-            if (belief.judgedUnder ?? .value) == model.judging, !belief.onTrial(app: app) {
+            if (belief.judgedUnder ?? .value) == model.resolvedUnder, !belief.onTrial(app: app) {
                 broken.insert(capability)
                 inForce.append(belief)
             } else {
@@ -416,7 +421,7 @@ extension Tally {
 extension ResolvedBeliefs {
     var traceLines: [String] {
         var lines = inForce.map { "belief \($0.traceFields) in-force" }
-        lines += reopened.map { "belief \($0.traceFields) reopened offsets=\(readModel.judging.rawValue)" }
+        lines += reopened.map { "belief \($0.traceFields) reopened offsets=\(readModel.resolvedUnder.rawValue)" }
         if let belief = readModel.belief {
             let state = readModel.newEngine ? "stale" : readModel.pinned ? "retired" : belief.anchor == true ? "dates-engine"
                 : readModel.source == .plain ? "not-this-field" : "in-force"
