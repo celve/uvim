@@ -149,9 +149,7 @@ enum Diag {
         if let document { line += " \(document.traceField)" }
         if goal?.unsureLength == true { line += " unsure=length" }
         if !executed { line += " ran=0" }
-        if let retry { line += " retry=\(retry.rawValue)" }
-        if let undo { line += " undo=\(undo)" }
-        if let stay { line += " stay=\(stay)" }
+        line += Audit.roundFields(retry: retry, undo: undo, stay: stay)
         if let repair {
             line += " " + Audit.repairFields(
                 repair.audit, held: repair.held, milliseconds: repair.milliseconds, followed: repair.followed, leftInsert: repair.leftInsert

@@ -57,6 +57,7 @@ func testTextOff() {
     precondition(written.undos.isEmpty && written.retries == 0 && written.bells == 1 && written.learner!.tally.misfit == 1)
     var bareChange = textOffSim(keyProfile) { $0.deletesBeforeSelection = true }
     typed("ciwbye<Esc>", into: &bareChange)
+    precondition(bareChange.stays == [.blameless])
     precondition(bareChange.text == "saybye world\nnext line" && bareChange.bells == 1 && bareChange.undos.isEmpty,
                  "the Insert mode it entered stays, from where the caret read")
 
@@ -73,6 +74,7 @@ func testTextOff() {
     overUndone.type("x")
     overUndone.retryDeadlinePassesInUndo = true
     overUndone.type("rb")
+    precondition(overUndone.stays == [.blameless], "the retry's run stopped at the deadline, which blames no way")
     precondition(overUndone.text == "say helo world\nnext line" && overUndone.undos == [.redone], "the earlier x is not left undone")
     precondition(overUndone.audits.last?.verdict == .noEffect && overUndone.bells == 1, "the retry past the deadline types nothing")
 
@@ -101,7 +103,7 @@ func testTextOff() {
     var pastDeadline = textOffSim(typing) { $0.typesBesideWrittenSelection = true }
     pastDeadline.retryDeadlinePassed = true
     pastDeadline.type("rx")
-    precondition(pastDeadline.stays == [.unrestored])
+    precondition(pastDeadline.stays == [.undoUnsent], "no ⌘Z was sent, unlike an undo the field ignored")
     precondition(pastDeadline.undos == [.unrestored] && pastDeadline.presses == 0 && pastDeadline.text == "say hexllo world\nnext line")
 
     // sol, round 3: a guard that refuted the same way after three `textOff`s in one field keeps nothing either, so a field seeded
@@ -114,6 +116,7 @@ func testTextOff() {
     }
     var seeded = textOffSim(axProfile, store: repeated.learner!.store) { $0.insertsBesideSelection = true; $0.retryBudget = 0 }
     seeded.type("rx")
+    precondition(repeated.stays == Array(repeating: .budget, count: Strikes.limit) && seeded.stays == [.budget])
     precondition(repeated.learner!.store == BeliefStore() && seeded.text == repeated.text && seeded.bells == 1)
 
     // sol, round 2: the runtime's wait for the undo keeps the last text it read past an unanswered read, and reads one again.
@@ -135,6 +138,7 @@ func testTextOff() {
     var visual = textOffSim(typing) { $0.typesBesideWrittenSelection = true }
     visual.type("viwU")
     precondition(visual.text == "say HELLO world\nnext line" && visual.undos == [.restored] && visual.retries == 1 && visual.bells == 0)
+    precondition(visual.stays.isEmpty)
     precondition(visual.state.field.mode == .normal && visual.profile.denies(.typeOver))
     // sol, round 2: an unconfirmed web field's Visual selection past a break is not written again: restored, a beep, nothing kept.
     var pastBreak = Sim(text: "one\nsay hello world", caret: 10, profile: typing)
@@ -142,6 +146,7 @@ func testTextOff() {
     pastBreak.learn(with: Sim.Learner(versions: Versions(app: "1"), probed: typing))
     pastBreak.type("viwU")
     precondition(pastBreak.text == "one\nsay hello world" && pastBreak.undos == [.restored] && pastBreak.retries == 0)
+    precondition(pastBreak.stays == [.unplaced])
     precondition(pastBreak.bells == 1 && pastBreak.learner!.store == BeliefStore())
 
     // The fault matrix: from an empty store a command ends as Vim's does, retrying at most once and ringing nothing; or, where the

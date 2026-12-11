@@ -109,16 +109,18 @@ struct CommandLoop<Host: CommandHost> {
         case noCaret = "no-caret"
         /// The text before the command, or the attempt's, went unanswered, so no undo can be checked.
         case unanswered
-        /// The field's text still moved, so an undo could take its own edit with the attempt's.
-        case moving
-        /// `Learn` keeps the way on: it is off already, the attempt failed as the one before it did, the user set it, or the
-        /// profile is the same without it.
+        /// `AXValue` did not read the attempt's text throughout the hold: it moved, or a read went unanswered.
+        case unsteady
+        /// `Learn` keeps the way on: the field has no beliefs or rung, the way is off already, the attempt failed as the one
+        /// before it did, the user set it, or the profile is the same without it.
         case refused
-        /// ⌘Z did not bring the text the command began with back.
+        /// ⌘Z was not sent, as past the command's deadline.
+        case undoUnsent = "undo-unsent"
+        /// ⌘Z was sent and did not bring the text the command began with back.
         case unrestored
         /// No move puts the caret back where the command began, as across an unconfirmed web field's break.
         case unplaced
-        /// The read after putting the field back shows it elsewhere.
+        /// The read after putting the field back answered a selection elsewhere.
         case misplaced
     }
 
@@ -381,8 +383,7 @@ extension CommandLoop {
         while let audit = attempt.audit {
             if putOff != nil { compared = true }
             undo = nil
-            let round: Round = !Audit.failures.contains(audit.verdict) ? .stays(nil)
-                : count < Verdicts.attempts
+            let round = count < Verdicts.attempts
                 ? goRound(
                     after: audit, attempt: attempt, start: start, checkpoint: checkpoint, anchor: anchor, visual: visual,
                     undo: &undo, host: &host
@@ -392,7 +393,8 @@ extension CommandLoop {
             if case .again(let way, let next) = round { retry = (way, next) }
             host.audited(
                 audit, goal: attempt.planned.goal, read: attempt.read, executed: attempt.ran.executed, repair: attempt.repair,
-                retry: retry?.way, undo: undo, stay: round.stay
+                retry: retry?.way, undo: undo,
+                stay: Audit.failures.contains(audit.verdict) ? round.stay : nil
             )
             if case .stays = round { break }
             (putOff, putOffText, compared) = (audit.verdict, attempt.read?.snapshot?.text, false)
@@ -484,12 +486,12 @@ extension CommandLoop {
     ) -> Round {
         let ran = attempt.ran
         guard !ran.departed else { return .stays(.left) }
+        guard !host.pastRetryBudget else { return .stays(.budget) }
         guard let got = audit.got else { return .stays(.unread) }
         guard let way = Verdicts.blame(
             audit, plan: attempt.planned.plan, refuted: ran.refuted, abortedAt: ran.abortedAt,
             written: visual && host.profile.has(.writeSelection)
         ) else { return .stays(.blameless) }
-        guard !host.pastRetryBudget else { return .stays(.budget) }
         let field = start.snapshot
         let caret = field.cursor?.lowerBound ?? field.selection.flatMap { $0.isEmpty ? $0.lowerBound : nil }
         // Step 2's rule: an unconfirmed web field's offsets past a break are not acted on, so only counts along a line are.
@@ -500,11 +502,13 @@ extension CommandLoop {
             // The hold spends time, so the budget is asked again before anything is put off or undone.
             guard caret != nil || visual else { return .stays(.noCaret) }
             guard let value = start.value, let shown = host.value() else { return .stays(.unanswered) }
-            guard host.holdsStill(shown) else { return .stays(.moving) }
+            guard host.holdsStill(shown) else { return .stays(.unsteady) }
             guard !host.pastRetryBudget else { return .stays(.budget) }
             guard host.putOff(way, after: audit, result: result) else { return .stays(.refused) }
-            undo = undoAttempt(to: value, from: shown, start: field, host: &host)
-            guard undo != .unrestored else { return .putOff(.unrestored) }
+            let (undone, sent) = undoAttempt(to: value, from: shown, start: field, host: &host)
+            undo = undone
+            guard sent else { return .putOff(.undoUnsent) }
+            guard undone != .unrestored else { return .putOff(.unrestored) }
             return host.retrying { host in
                 host.restore(checkpoint)
                 let now = host.snapshotAside()
@@ -552,7 +556,8 @@ extension CommandLoop {
         }
         let reading = host.snapshot(anchor: anchor)
         // Putting the field back spends time too, so the budget is asked again before the next attempt.
-        guard reading.snapshot.selection == at else { return .putOff(.misplaced) }
+        guard let read = reading.snapshot.selection else { return .putOff(.unread) }
+        guard read == at else { return .putOff(.misplaced) }
         guard !host.pastRetryBudget else { return .putOff(.budget) }
         return .again(way, reading)
     }
@@ -560,21 +565,21 @@ extension CommandLoop {
     /// ⌘Z under the command's deadline, then a wait for `value`, the text the command began with; where the undo took more or
     /// less, ⇧⌘Z and a wait for `shown`, the attempt's text, then that attempt's one inserted run deleted by keys and the same wait
     /// (LIN-3277). Once ⌘Z is sent the rest runs on its own bounds, as the deadline's refused reads would hide an undo that took
-    /// more and leave the user's earlier edits undone.
-    static func undoAttempt(to value: String, from shown: String, start: FieldSnapshot, host: inout Host) -> Undo {
+    /// more and leave the user's earlier edits undone; `sent` where ⌘Z ran.
+    static func undoAttempt(to value: String, from shown: String, start: FieldSnapshot, host: inout Host) -> (Undo, sent: Bool) {
         let paragraphs = start.breaks != nil
         guard host.retrying({ host in host.runRepair(PhysicalPlan(steps: [.press(.undo, count: 1)]), paragraphs: paragraphs) }) else {
-            return .unrestored
+            return (.unrestored, false)
         }
         let undone = host.awaitValue(value, from: shown)
-        if undone == value { return .restored }
+        if undone == value { return (.restored, true) }
         // An undo that did nothing, or no answer, leaves text no step after it could account for.
-        guard let undone, undone != shown else { return .unrestored }
+        guard let undone, undone != shown else { return (.unrestored, true) }
         host.runRepair(PhysicalPlan(steps: [.press(.redo, count: 1)]), paragraphs: paragraphs)
         guard host.awaitValue(shown, from: undone) == shown,
-              let removal = PhysicalPlanner.removeInsertion(from: host.snapshotAside(), leaving: start) else { return .unrestored }
+              let removal = PhysicalPlanner.removeInsertion(from: host.snapshotAside(), leaving: start) else { return (.unrestored, true) }
         host.runRepair(removal, paragraphs: paragraphs)
-        return host.awaitValue(value, from: shown) == value ? .redone : .unrestored
+        return (host.awaitValue(value, from: shown) == value ? .redone : .unrestored, true)
     }
 
     /// A move to `caret` across lines, planned on the field as it reads now without the ways put off; nil where none plans within
