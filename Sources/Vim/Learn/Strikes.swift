@@ -28,11 +28,10 @@ public struct Strikes: Equatable, Sendable {
         var judgedUnder: OffsetsAnswer
         var app: String?
         var runs: Int
-        /// The runs a paragraph edge struck, and at which edges.
-        var edgeRuns = 0
-        var edges: Set<Expectation.Edge> = []
+        /// The runs a paragraph edge struck, by edge.
+        var edgeRuns: [Expectation.Edge: Int] = [:]
 
-        var total: Int { runs + edgeRuns }
+        var total: Int { runs + edgeRuns.values.reduce(0, +) }
     }
 
     private var counts: [Capability: Count] = [:]
@@ -46,12 +45,12 @@ public struct Strikes: Equatable, Sendable {
 
     public func runs(_ capability: Capability) -> Int { counts[capability]?.total ?? 0 }
 
-    /// The ways of an attempt that met its goal clear their counts, the runs an edge struck only where it checked every such edge.
+    /// The ways of an attempt that met its goal clear their counts, the runs an edge struck only where it checked that edge.
     public mutating func pass(_ pass: Pass) {
         for way in pass.ways {
             guard var count = counts[way] else { continue }
             count.runs = 0
-            if count.edges.isSubset(of: pass.edges[way] ?? []) { (count.edgeRuns, count.edges) = (0, []) }
+            for edge in pass.edges[way] ?? [] { count.edgeRuns[edge] = nil }
             counts[way] = count.total == 0 ? nil : count
         }
     }
@@ -71,12 +70,7 @@ public struct Strikes: Equatable, Sendable {
     mutating func strike(_ capability: Capability, judgedUnder offsets: OffsetsAnswer, app: String?, edge: Expectation.Edge? = nil) -> Int {
         var count = counts[capability] ?? Count(judgedUnder: offsets, app: app, runs: 0)
         if count.judgedUnder != offsets || count.app != app { count = Count(judgedUnder: offsets, app: app, runs: 0) }
-        if let edge {
-            count.edgeRuns += 1
-            count.edges.insert(edge)
-        } else {
-            count.runs += 1
-        }
+        if let edge { count.edgeRuns[edge, default: 0] += 1 } else { count.runs += 1 }
         counts[capability] = count
         return count.total
     }

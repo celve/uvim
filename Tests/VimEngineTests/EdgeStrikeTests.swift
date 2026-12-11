@@ -32,6 +32,10 @@ func testEdgeStrikes() {
     precondition(strikes.runs(.writeSelection) == 1, "sol, round 1: nor does another edge")
     strikes.pass(Strikes.Pass(ways: [.writeSelection], edges: [.writeSelection: [.paragraphEnd]]))
     precondition(strikes.isEmpty, "one that checked the same edge")
+    _ = strikes.strike(.writeSelection, judgedUnder: .value, app: "1", edge: .paragraphEnd)
+    _ = strikes.strike(.writeSelection, judgedUnder: .value, app: "1", edge: .paragraphStart)
+    strikes.pass(Strikes.Pass(ways: [.writeSelection], edges: [.writeSelection: [.paragraphEnd]]))
+    precondition(strikes.runs(.writeSelection) == 1, "sol, round 2: each edge's runs clear apart")
 
     let plan = { (keys: String, caret: Int) -> PhysicalPlan in
         let snapshot = FieldSnapshot(capabilities: axProfile, text: "say hello\nnext line\nthird", selection: caret..<caret,
@@ -70,6 +74,22 @@ func testEdgeStrikes() {
     pressed("D", &started)
     pressed("j0", &started)
     precondition(runs(started) == 1 && started.audits.count == 1, "\(started.audits.map(\.verdict))")
+
+    // sol, round 2: with both edges struck, a pass at one clears that edge's runs alone.
+    var sides = slackSim()
+    pressed("D", &sides)
+    sides.writesHoldNextArrow = false
+    sides.selection = 9..<9
+    sides.swallowsSelect = true
+    pressed("w", &sides)
+    sides.swallowsSelect = false
+    pressed("b", &sides)
+    precondition(runs(sides) == 2, "\(runs(sides))")
+    pressed("$", &sides)
+    sides.writesHoldNextArrow = true
+    pressed("b", &sides)
+    pressed("D", &sides)
+    precondition(runs(sides) == 2 && sides.profile.has(.writeSelection), "\(runs(sides))")
 
     // sol, round 1: an edge's strike keeps no other failure past a pass.
     var mixed = slackSim()
