@@ -78,7 +78,7 @@ public extension Learning {
             counts.verdicts.session.miss(route, judgedUnder: observed.after, app: command.versions.app)
         }
         var lesson = Lesson()
-        guard !command.teaching.isEmpty || observed.after != model.answer || !putOff.isEmpty else {
+        guard !command.teaching.isEmpty || !model.resolvesAlike(observed.after, source: observed.source) || !putOff.isEmpty else {
             return .learned(lesson, rung: rung)
         }
         let before = counts
