@@ -3,6 +3,7 @@ func slackSim(_ text: String, caret: Int, drops: Bool = true) -> Sim {
     var field = Sim(text: text, caret: caret, profile: typingProfile)
     field.webContent = true
     field.dropsPastedBreak = drops
+    field.writesHoldNextArrow = true
     field.learn(with: Sim.Learner(probed: typingProfile))
     return field
 }

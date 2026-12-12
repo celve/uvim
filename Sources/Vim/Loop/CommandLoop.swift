@@ -557,9 +557,17 @@ extension CommandLoop {
             guard let along else { return .putOff(.unplaced) }
             host.runRepair(along, paragraphs: start.breaks != nil)
         }
-        let reading = host.snapshot(anchor: anchor)
+        var reading = host.snapshot(anchor: anchor)
         // Putting the field back spends time too, so the budget is asked again before the next attempt.
-        guard let read = reading.snapshot.selection else { return .putOff(.unread) }
+        guard var read = reading.snapshot.selection else { return .putOff(.unread) }
+        // Slack takes no ← right after a selection write (LIN-3846), so a caret the move left short goes on once from where it reads.
+        if read != at, let caret, at == caret..<caret, got != start.selection,
+           let on = putBack(from: read, to: caret, in: start.text), !on.steps.isEmpty {
+            host.runRepair(on, paragraphs: start.breaks != nil)
+            reading = host.snapshot(anchor: anchor)
+            guard let again = reading.snapshot.selection else { return .putOff(.unread) }
+            read = again
+        }
         guard read == at else { return .putOff(.misplaced) }
         guard !host.pastRetryBudget else { return .putOff(.budget) }
         return .again(way, reading)
