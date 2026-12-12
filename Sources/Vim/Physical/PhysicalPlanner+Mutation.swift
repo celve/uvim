@@ -120,7 +120,8 @@ extension PhysicalPlanner {
         if let selection = context.selection, context.retypesStructure(selection) { return nil }
         // `r` with no character under the cursor rings, as Vim's does, rather than type an insertion.
         if replacing, context.selection?.isEmpty == true { return nil }
-        let action = profile.has(.insertText) ? .replaceSelection(replacement) : blindText(replacement, context: context, profile: profile)
+        let action = profile.has(.insertText)
+            ? .replaceSelection(replacement) : blindText(replacement, context: context, profile: profile)
         if let selection = context.selection, let model = context.model {
             let check = selectingByKeys(selection, context: &context, profile: profile)
                 + checkSelectedText(model.substring(selection), context: context, profile: profile)
@@ -196,7 +197,8 @@ extension PhysicalPlanner {
                 return String(trimmed)
             }
         }
-        let action = profile.has(.insertText) ? .replaceSelection(transformed) : blindText(transformed, context: context, profile: profile)
+        let action = profile.has(.insertText)
+            ? .replaceSelection(transformed) : blindText(transformed, context: context, profile: profile)
         let check = selectingByKeys(selection, context: &context, profile: profile)
             + checkSelectedText(original, context: context, profile: profile)
         context.applyEdit(range: selection, replacement: transformed)

@@ -551,19 +551,19 @@ extension CommandLoop {
             // The block cursor is drawn again by the next attempt's plan, from the caret.
             if host.state.field.cursor != nil { host.commit(.setCursor(nil)) }
             guard let back = along ?? move(to: caret, from: attempt.reading, host: &host) else { return .putOff(.unplaced) }
-            host.runRepair(back, paragraphs: start.breaks != nil)
+            host.runRepair(shown(back, at: caret..<caret, in: start), paragraphs: start.breaks != nil)
             at = caret..<caret
         } else if got != start.selection {
             guard let along else { return .putOff(.unplaced) }
-            host.runRepair(along, paragraphs: start.breaks != nil)
+            host.runRepair(shown(along, at: at, in: start), paragraphs: start.breaks != nil)
         }
         var reading = host.snapshot(anchor: anchor)
         // Putting the field back spends time too, so the budget is asked again before the next attempt.
         guard var read = reading.snapshot.selection else { return .putOff(.unread) }
-        // Slack takes no ← right after a selection write (LIN-3846), so a caret left short moves on once from where it reads.
+        // Slack can drop a ← after a selection write (LIN-3846), so a caret the keys left short moves on once from its read.
         if read != at, let caret, at == caret..<caret, got != start.selection,
            let on = putBack(from: read, to: caret, in: start.text), !on.steps.isEmpty {
-            host.runRepair(on, paragraphs: start.breaks != nil)
+            host.runRepair(shown(on, at: at, in: start), paragraphs: start.breaks != nil)
             reading = host.snapshot(anchor: anchor)
             guard let again = reading.snapshot.selection else { return .putOff(.unread) }
             read = again
@@ -571,6 +571,14 @@ extension CommandLoop {
         guard read == at else { return .putOff(.misplaced) }
         guard !host.pastRetryBudget else { return .putOff(.budget) }
         return .again(way, reading)
+    }
+
+    /// `plan`, then a wait for the field to show `at` where it presses keys, which Chromium shows late (LIN-3922).
+    static func shown(_ plan: PhysicalPlan, at: Range<Int>?, in field: FieldSnapshot) -> PhysicalPlan {
+        guard let at, PhysicalPlanner.presses(plan.steps) else { return plan }
+        var shown = Expectation(selection: field.breaks?.fieldRange(at) ?? at)
+        shown.wait = true
+        return PhysicalPlan(steps: plan.steps + [.settle(shown)])
     }
 
     /// ⌘Z under the command's deadline, then a wait for `value`, the text the command began with; where the undo took more or
