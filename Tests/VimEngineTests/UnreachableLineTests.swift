@@ -539,6 +539,20 @@ func testUnreachableLines() {
             }
         }
     }
+    // sol, round 1: in Slack's Quill list the first item's written caret reads before its marker, which is still where it was put.
+    let slackKeys = removing([.insertText, .typeOver], from: writeKeys)
+    for (caret, left) in [(0, "\nsecond line\nend"), (8, "abcdef\ns\nend")] {
+        var list = Sim(text: "abcdef\nsecond line\nend", caret: caret, profile: slackKeys)
+        list.emptyParagraphs = true
+        list.quill = true
+        list.listLines = ["1.", "2.", nil].map { Sim.ListLine(marker: $0, inline: true) }
+        list.emulatesKeys = true
+        list.readModel = .textContent
+        list.learn(with: Sim.Learner(chromium: true, probed: slackKeys))
+        list.ignoredChords = [Chord.paragraphEnd.shifted]
+        list.type("D")
+        precondition(list.text == left && list.blamed == [.lineEndKey] && list.retries == 1 && list.bells == 0, "caret \(caret)")
+    }
 
     let nativeDoc: [(String, String?)] = [
         ("Top paragraph", nil), ("First bullet", "\u{2022} "), ("Second bullet", "\u{2022} "), ("Nested one", "\u{25E6} "),

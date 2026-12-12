@@ -360,6 +360,13 @@ public struct Expectation: Equatable, Sendable {
         equivalences.filter { $0.afterBreak && $0.run.lowerBound == offset }.map(\.run.upperBound)
     }
 
+    /// `observed` reads as `range` at the places the model holds, a held run's lower end after a break kept as its own place.
+    func samePlace(_ observed: Range<Int>, as range: Range<Int>) -> Bool {
+        observed == range || observed.isEmpty == range.isEmpty
+            && place(observed.lowerBound, onStart: false) == place(range.lowerBound, onStart: false)
+            && place(observed.upperBound, onStart: false) == place(range.upperBound, onStart: false)
+    }
+
     /// The place `offset` is: a held run's upper end for any caret across it, but its lower end after a break only on its start side.
     private func place(_ offset: Int, onStart: Bool) -> Int {
         guard let held = equivalences.first(where: { ($0.run.lowerBound...$0.run.upperBound).contains(offset) }) else {
