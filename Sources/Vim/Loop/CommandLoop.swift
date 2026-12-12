@@ -406,7 +406,9 @@ extension CommandLoop {
             count += 1
             ways.insert(retry.way)
             attempt = host.retrying { [ways] host in
-                Self.attempt(logical, reading: retry.reading, visual: visual, quiet: true, comparing: true, putOff: ways, host: &host)
+                Self.attempt(
+                    logical, reading: retry.reading, visual: visual, quiet: true, comparing: true, putOff: ways, host: &host
+                )
             }
             ended = host.state.field.mode
         }
