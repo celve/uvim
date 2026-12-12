@@ -126,7 +126,7 @@ extension PhysicalPlanner {
         if action.position == .after {
             return [.press(.lineEnd, count: 1), .clipboardInsert("\n" + String(text.dropLast()))]
         }
-        return [.press(.lineStart, count: 1)] + paste(text, profile: profile)
+        return [.press(.lineStart, count: 1), .clipboardInsert(text)]
     }
 
     /// What a linewise put's target is to the native keys; nil for the next line's start, which is a hop.
@@ -165,16 +165,18 @@ extension PhysicalPlanner {
         context: inout Context,
         profile: CapabilityProfile
     ) -> [PhysicalStep] {
-        let action: [PhysicalStep] = profile.has(.insertText) ? [.replaceSelection(text)] : paste(text, profile: profile)
+        let action: PhysicalStep = profile.has(.insertText)
+            ? .replaceSelection(text)
+            : .clipboardInsert(text)
         if let selection = context.selection, context.text != nil {
             // An AX insertion can overtake queued keys; a paste cannot, and native keys already settled.
             let pressed = positioning.last.map { if case .press = $0 { return true }; return false } ?? false
             let barrier = pressed && profile.has(.insertText) ? settle(context, profile: profile) : []
             context.applyEdit(range: selection, replacement: text)
             // A paste is async: it waits, so it never aborts what follows.
-            return barrier + action + settle(context, profile: profile, hard: profile.has(.insertText))
+            return barrier + [action] + settle(context, profile: profile, hard: profile.has(.insertText))
         }
         context.invalidate()
-        return action
+        return [action]
     }
 }

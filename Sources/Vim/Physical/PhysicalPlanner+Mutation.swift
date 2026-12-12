@@ -120,14 +120,13 @@ extension PhysicalPlanner {
         if let selection = context.selection, context.retypesStructure(selection) { return nil }
         // `r` with no character under the cursor rings, as Vim's does, rather than type an insertion.
         if replacing, context.selection?.isEmpty == true { return nil }
-        let action = profile.has(.insertText)
-            ? [.replaceSelection(replacement)] : blindText(replacement, context: context, profile: profile)
+        let action = profile.has(.insertText) ? .replaceSelection(replacement) : blindText(replacement, context: context, profile: profile)
         if let selection = context.selection, let model = context.model {
             let check = selectingByKeys(selection, context: &context, profile: profile)
                 + checkSelectedText(model.substring(selection), context: context, profile: profile)
             context.applyEdit(range: selection, replacement: replacement)
             // Typing waits, so a mismatch does not abort the `setMode(.insert)` behind an `o`/`O`/`i`.
-            let steps = check + action + settle(context, profile: profile, hard: profile.has(.insertText))
+            let steps = check + [action] + settle(context, profile: profile, hard: profile.has(.insertText))
             // Chromium leaves a new empty paragraph out of `AXValue` until it holds text, so later settles stop checking the length.
             if !profile.has(.insertText), context.breaks != nil, replacement.contains("\n") {
                 context.unknown.insert(.length)
@@ -136,7 +135,7 @@ extension PhysicalPlanner {
         }
         context.invalidate()
         // Blind keys may still be queued, and typing or pasting rides the same queue.
-        return context.keysQueued ? blindText(replacement, context: context, profile: profile) : action
+        return [context.keysQueued ? blindText(replacement, context: context, profile: profile) : action]
     }
 
     /// Where typing kept an AX-written selection, the selection is made again as a person makes one: a caret at its start, then ⇧→.
@@ -153,15 +152,10 @@ extension PhysicalPlanner {
     }
 
     /// A typed `\n` makes no paragraph in Chromium's rich text, and ⏎ would send a chat message, so web content pastes it.
-    private static func blindText(_ text: String, context: Context, profile: CapabilityProfile) -> [PhysicalStep] {
-        context.webContent && text.contains("\n") ? paste(text, profile: profile) : [.typeText(text)]
-    }
-
-    /// A paste whose final line break, where pasting drops it as Slack's composer does, is ⇧⏎ instead.
-    static func paste(_ text: String, profile: CapabilityProfile) -> [PhysicalStep] {
-        guard profile.denies(.pasteBreak), text.hasSuffix("\n") else { return [.clipboardInsert(text)] }
-        let head = String(text.dropLast())
-        return (head.isEmpty ? [] : [.clipboardInsert(head)]) + [.press(.newline, count: 1)]
+    private static func blindText(_ text: String, context: Context, profile: CapabilityProfile) -> PhysicalStep {
+        guard context.webContent, text.contains("\n") else { return .typeText(text) }
+        // Slack drops a pasted lone break, but keeps one a U+200B follows and drops the U+200B (LIN-3922).
+        return .clipboardInsert(text == "\n" && profile.denies(.pasteBreak) ? "\n\u{200B}" : text)
     }
 
     static func lowerTransform(
@@ -202,13 +196,12 @@ extension PhysicalPlanner {
                 return String(trimmed)
             }
         }
-        let action = profile.has(.insertText)
-            ? [.replaceSelection(transformed)] : blindText(transformed, context: context, profile: profile)
+        let action = profile.has(.insertText) ? .replaceSelection(transformed) : blindText(transformed, context: context, profile: profile)
         let check = selectingByKeys(selection, context: &context, profile: profile)
             + checkSelectedText(original, context: context, profile: profile)
         context.applyEdit(range: selection, replacement: transformed)
         // Typing waits, which lets the following `collapseSelection` land its caret on a settled field.
-        return check + action + settle(context, profile: profile, hard: profile.has(.insertText))
+        return check + [action] + settle(context, profile: profile, hard: profile.has(.insertText))
     }
 
     private static let indentUnit = "    "

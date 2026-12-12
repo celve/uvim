@@ -58,7 +58,7 @@ public enum Guards {
 }
 
 public extension PhysicalPlan {
-    /// The ways its steps act by: the AX writes, typing over a selection an AX write made, a paste's final line break, and the
+    /// The ways its steps act by: the AX writes, typing over a selection an AX write made, a pasted lone line break, and the
     /// keys its guards check.
     var ways: Set<Capability> {
         var ways: Set<Capability> = []
@@ -66,10 +66,9 @@ public extension PhysicalPlan {
             switch step {
             case .setSelection: ways.insert(.writeSelection)
             case .replaceSelection: ways.insert(.insertText)
-            case .typeText: if typesOverWrite(at: index, written: false) { ways.insert(.typeOver) }
-            case .clipboardInsert(let text):
+            case .typeText, .clipboardInsert:
                 if typesOverWrite(at: index, written: false) { ways.insert(.typeOver) }
-                if text?.hasSuffix("\n") == true { ways.insert(.pasteBreak) }
+                if step == .clipboardInsert("\n") { ways.insert(.pasteBreak) }
             case .settle(let expectation): if !expectation.wait, let key = expectation.checkedKey { ways.insert(key) }
             default: break
             }
@@ -89,10 +88,8 @@ public extension PhysicalPlan {
         return Strikes.Pass(ways: ways, edges: edges)
     }
 
-    /// Whether the plan pastes a text ending in a line break.
-    var pastesBreak: Bool {
-        steps.contains { if case .clipboardInsert(let text?) = $0 { text.hasSuffix("\n") } else { false } }
-    }
+    /// Whether the plan pastes a lone line break, as `o` and `O` do where text writes are broken.
+    var pastesBreak: Bool { steps.contains(.clipboardInsert("\n")) }
 
     /// Whether the plan types over a selection an AX write made, with no key between them; `written` where the selection it began
     /// with was, as a Visual selection in a field whose selections are written.

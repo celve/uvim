@@ -144,8 +144,6 @@ public extension Chord {
     static let paragraphEnd = Chord(.character("e"), [.control])
     static let selectAll = Chord(.character("a"), [.command])
     static let deleteBack = Chord(.delete)
-    /// ⇧⏎: a line break where ⏎ would send a chat message.
-    static let newline = Chord(.enter, [.shift])
     static let undo = Chord(.character("z"), [.command])
     static let redo = Chord(.character("z"), [.command, .shift])
 }

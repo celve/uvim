@@ -1,4 +1,4 @@
-/// Slack's composer drops the line break ending a paste, so `o`'s pasted `\n` changed nothing and nothing was blamed (LIN-3922).
+/// Slack's composer drops a pasted lone line break, so `o`'s paste changed nothing and nothing was blamed (LIN-3922).
 func slackSim(_ text: String, caret: Int, drops: Bool = true) -> Sim {
     var field = Sim(text: text, caret: caret, profile: typingProfile)
     field.webContent = true
@@ -14,28 +14,25 @@ func testPasteBreak() {
     precondition(CapabilityResolver.resolve(probed: typingProfile, config: [:], learned: [.pasteBreak]).profile.denies(.pasteBreak))
 
     let pasted = PhysicalPlan(steps: [.setSelection(3..<3), .settle(Expectation(selection: 3..<3)), .clipboardInsert("\n")])
-    precondition(Verdicts.blame(Audit(.noEffect, want: nil, got: 3..<3), plan: pasted, refuted: nil, abortedAt: nil) == .pasteBreak)
-    precondition(Verdicts.blame(Audit(.textOff, want: 4..<4, got: 3..<3), plan: pasted, refuted: nil, abortedAt: nil) == .pasteBreak)
-    precondition(Verdicts.blame(Audit(.selectionOff, want: 4..<4, got: 2..<2), plan: pasted, refuted: nil, abortedAt: nil) == nil,
-                 "the text came out right")
-    let inline = PhysicalPlan(steps: [.setSelection(3..<3), .clipboardInsert("a\nb")])
-    precondition(Verdicts.blame(Audit(.noEffect, want: nil, got: 3..<3), plan: inline, refuted: nil, abortedAt: nil) == nil)
-    precondition(pasted.ways.contains(.pasteBreak) && !inline.ways.contains(.pasteBreak))
+    let unchanged = Audit(.noEffect, want: nil, got: 3..<3)
+    precondition(Verdicts.blame(unchanged, plan: pasted, refuted: nil, abortedAt: nil) == .pasteBreak)
+    precondition(Verdicts.blame(Audit(.textOff, want: 4..<4, got: 3..<3), plan: pasted, refuted: nil, abortedAt: nil) == nil,
+                 "a text that changed is no lost break")
+    let lines = PhysicalPlan(steps: [.setSelection(3..<3), .clipboardInsert("a\n")])
+    precondition(Verdicts.blame(unchanged, plan: lines, refuted: nil, abortedAt: nil) == nil, "only a lone break")
+    precondition(pasted.ways.contains(.pasteBreak) && !lines.ways.contains(.pasteBreak))
 
     var denied = typingProfile
     denied.statuses[.pasteBreak] = .unavailable
     let snapshot = { (profile: CapabilityProfile) in
         FieldSnapshot(capabilities: profile, text: "abc\ndef", selection: 1..<1, webContent: true)
     }
-    let unknownO = PhysicalPlanner.plan(plan("o"), snapshot: snapshot(typingProfile)).steps
-    precondition(unknownO.contains(.clipboardInsert("\n")) && !unknownO.contains(.press(.newline, count: 1)))
     for keys in ["o", "O"] {
+        precondition(PhysicalPlanner.plan(plan(keys), snapshot: snapshot(typingProfile)).steps.contains(.clipboardInsert("\n")))
         let steps = PhysicalPlanner.plan(plan(keys), snapshot: snapshot(denied)).steps
-        precondition(steps.contains(.press(.newline, count: 1)) && !steps.contains { if case .clipboardInsert = $0 { true } else { false } },
+        precondition(steps.contains(.clipboardInsert("\n\u{200B}")) && !steps.contains(.clipboardInsert("\n")),
                      "\(keys): \(steps.map(\.traceCode).joined())")
     }
-    precondition(PhysicalPlanner.paste("x\n", profile: denied) == [.clipboardInsert("x"), .press(.newline, count: 1)])
-    precondition(PhysicalPlanner.paste("x\ny", profile: denied) == [.clipboardInsert("x\ny")])
 
     var field = slackSim("abc\ndef", caret: 1)
     field.type("o")
@@ -48,7 +45,7 @@ func testPasteBreak() {
     field.feed("<Esc>")
     field.type("jO")
     precondition(field.text == "abc\n\n\ndef" && field.caret == 5 && field.state.field.mode == .insert, "\(field.text.debugDescription)")
-    precondition(field.retries == 1 && field.audits.last?.verdict == .met, "⇧⏎ at once, with nothing to retry")
+    precondition(field.retries == 1 && field.audits.last?.verdict == .met, "the denied way at once, with nothing to retry")
 
     var pastes = slackSim("abc\ndef", caret: 1, drops: false)
     pastes.type("o")

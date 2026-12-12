@@ -39,7 +39,7 @@ public struct Sim {
     public var typesBesideWrittenSelection = false
     /// The same for an AX text write of some text over a selection: it goes in at the selection's start and leaves it.
     public var insertsBesideSelection = false
-    /// Slack's composer (LIN-3922): a pasted text loses the line break that ends it.
+    /// Slack's composer (LIN-3922): a pasted text loses the line break ending it, and every U+200B.
     public var dropsPastedBreak = false
     /// Slack's composer at times (LIN-3846): the first ← or ⇧← after a selection write does nothing.
     public var writesHoldNextArrow = false
@@ -849,7 +849,11 @@ extension Sim: StepHost {
         if inRetry, retryDeadlinePassesInPaste { return .late }
         guard takesKey else { return .posted }
         let pasted = content ?? pasteboard ?? ""
-        applyReplace(dropsPastedBreak && pasted.hasSuffix("\n") ? String(pasted.dropLast()) : pasted)
+        guard dropsPastedBreak else {
+            applyReplace(pasted)
+            return .posted
+        }
+        applyReplace((pasted.hasSuffix("\n") ? String(pasted.dropLast()) : pasted).replacingOccurrences(of: "\u{200B}", with: ""))
         return .posted
     }
 

@@ -32,7 +32,7 @@ public enum Capability: String, CaseIterable, Equatable, Hashable, Sendable {
     /// Typing replaces the AX selection: never probed, so unknown until a typed over-type that kept the selection denies it.
     case typeOver
 
-    /// A paste keeps the line break ending it: never probed, so unknown until a paste that lost it denies it, as in Slack.
+    /// A pasted lone line break lands: never probed, so unknown until one that changed nothing denies it, as in Slack.
     case pasteBreak
 
     /// The standing-cursor *role* of `writeSelection`'s mechanism: may the
