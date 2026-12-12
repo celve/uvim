@@ -68,7 +68,7 @@ public extension PhysicalPlan {
             case .replaceSelection: ways.insert(.insertText)
             case .typeText, .clipboardInsert:
                 if typesOverWrite(at: index, written: false) { ways.insert(.typeOver) }
-                if step == .clipboardInsert("\n") { ways.insert(.pasteBreak) }
+                if pastesBreak, step == .clipboardInsert("\n") { ways.insert(.pasteBreak) }
             case .settle(let expectation): if !expectation.wait, let key = expectation.checkedKey { ways.insert(key) }
             default: break
             }
@@ -87,9 +87,6 @@ public extension PhysicalPlan {
         }
         return Strikes.Pass(ways: ways, edges: edges)
     }
-
-    /// Whether the plan pastes a lone line break, as `o` and `O` do where text writes are broken.
-    var pastesBreak: Bool { steps.contains(.clipboardInsert("\n")) }
 
     /// Whether the plan types over a selection an AX write made, with no key between them; `written` where the selection it began
     /// with was, as a Visual selection in a field whose selections are written.

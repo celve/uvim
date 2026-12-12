@@ -44,8 +44,8 @@ public struct Verdicts: Equatable, Sendable {
 
     /// The way a failed attempt failed by: the write or key its run refuted, else, in a run every check passed, typing over a
     /// selection an AX write made where the text is off (`written` where the one it began with was), else its text write, else
-    /// a pasted lone line break where the text is unchanged; nil where its audit is no failure, or where a check the
-    /// run blamed on nothing stopped it.
+    /// a lone break pasted by the route `pasteBreak` decides, where the text is unchanged; nil where its audit is no failure,
+    /// or where a check the run blamed on nothing stopped it.
     public static func blame(
         _ audit: Audit, plan: PhysicalPlan, refuted: Capability?, abortedAt: Int?, written: Bool = false
     ) -> Capability? {

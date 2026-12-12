@@ -27,13 +27,14 @@ func testPasteBreak() {
     precondition(EditorFacts(classes: ["ql-editor"]).isEmpty, "classes alone never name Slack's composer")
     precondition(CapabilityResolver.resolve(probed: typingProfile, config: [:], learned: []).profile.statuses[.pasteBreak] == .unknown)
 
-    let pasted = PhysicalPlan(steps: [.setSelection(3..<3), .settle(Expectation(selection: 3..<3)), .clipboardInsert("\n")])
+    let literal = PhysicalPlan(steps: [.setSelection(3..<3), .settle(Expectation(selection: 3..<3)), .clipboardInsert("\n")])
+    var routed = literal
+    routed.pastesBreak = true
     let unchanged = Audit(.noEffect, want: nil, got: 3..<3)
-    precondition(Verdicts.blame(unchanged, plan: pasted, refuted: nil, abortedAt: nil) == .pasteBreak)
-    precondition(Verdicts.blame(Audit(.textOff, want: 4..<4, got: 3..<3), plan: pasted, refuted: nil, abortedAt: nil) == nil)
-    let lines = PhysicalPlan(steps: [.setSelection(3..<3), .clipboardInsert("a\n")])
-    precondition(Verdicts.blame(unchanged, plan: lines, refuted: nil, abortedAt: nil) == nil, "only a lone break")
-    precondition(pasted.ways.contains(.pasteBreak) && !lines.ways.contains(.pasteBreak))
+    precondition(Verdicts.blame(unchanged, plan: routed, refuted: nil, abortedAt: nil) == .pasteBreak)
+    precondition(Verdicts.blame(Audit(.textOff, want: 4..<4, got: 3..<3), plan: routed, refuted: nil, abortedAt: nil) == nil)
+    precondition(Verdicts.blame(unchanged, plan: literal, refuted: nil, abortedAt: nil) == nil, "a paste no route replaces")
+    precondition(routed.ways.contains(.pasteBreak) && !literal.ways.contains(.pasteBreak))
 
     var denied = typingProfile
     denied.statuses[.pasteBreak] = .unavailable
@@ -41,8 +42,9 @@ func testPasteBreak() {
         FieldSnapshot(capabilities: profile, text: "abc\ndef", selection: 1..<1, webContent: true, editor: editor)
     }
     for keys in ["o", "O"] {
-        let trial = PhysicalPlanner.plan(plan(keys), snapshot: snapshot(typingProfile, .slackComposer)).steps
-        precondition(trial.contains(.clipboardInsert("\n")), "unknown, the plain paste is tried")
+        let trial = PhysicalPlanner.plan(plan(keys), snapshot: snapshot(typingProfile, .slackComposer))
+        precondition(trial.steps.contains(.clipboardInsert("\n")) && trial.pastesBreak, "unknown, the plain paste is tried")
+        precondition(!PhysicalPlanner.plan(plan(keys), snapshot: snapshot(typingProfile, [])).pastesBreak)
         precondition(PhysicalPlanner.plan(plan(keys), snapshot: snapshot(denied, [])).steps.contains(.clipboardInsert("\n")),
                      "outside Slack's composer a lone break pastes as it is")
         let steps = PhysicalPlanner.plan(plan(keys), snapshot: snapshot(denied, .slackComposer)).steps
@@ -88,4 +90,14 @@ func testPasteBreak() {
     precondition(quill.profile.denies(.pasteBreak))
     quill.type("o")
     precondition(quill.text == "abc\n\ndef" && quill.audits.map(\.verdict) == [.met], "another Quill field gets no U+200B")
+
+    // sol, round 4: a lone break no route pastes another way is not blamed, so its retry cannot compare the same paste.
+    var blank = slackSim("abc\n\ndef", caret: 4, profile: removing([.drawCursor], from: typingProfile))
+    blank.type("yyjP")
+    precondition(blank.retries == 0 && blank.stays == [.blameless] && blank.learner!.tally.misfit == 0
+                 && !blank.profile.denies(.pasteBreak), outcome(blank))
+    var other = slackSim("abc\ndef", caret: 1, origin: "example.com")
+    other.type("o")
+    precondition(other.audits.map(\.verdict) == [.noEffect] && other.retries == 0 && other.stays == [.blameless]
+                 && other.learner!.tally.misfit == 0 && !other.profile.denies(.pasteBreak), outcome(other))
 }

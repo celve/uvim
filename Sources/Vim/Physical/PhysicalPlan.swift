@@ -5,6 +5,8 @@
 /// program.
 public struct PhysicalPlan: Equatable, Sendable {
     public let steps: [PhysicalStep]
+    /// It pastes a lone break in Slack's composer by the lowering that pastes another way where `pasteBreak` is off (LIN-3922).
+    public var pastesBreak = false
 
     public init(steps: [PhysicalStep]) {
         self.steps = steps

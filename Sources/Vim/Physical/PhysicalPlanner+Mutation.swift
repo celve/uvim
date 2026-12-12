@@ -121,7 +121,7 @@ extension PhysicalPlanner {
         // `r` with no character under the cursor rings, as Vim's does, rather than type an insertion.
         if replacing, context.selection?.isEmpty == true { return nil }
         let action = profile.has(.insertText)
-            ? .replaceSelection(replacement) : blindText(replacement, context: context, profile: profile)
+            ? .replaceSelection(replacement) : blindText(replacement, context: &context, profile: profile)
         if let selection = context.selection, let model = context.model {
             let check = selectingByKeys(selection, context: &context, profile: profile)
                 + checkSelectedText(model.substring(selection), context: context, profile: profile)
@@ -136,7 +136,7 @@ extension PhysicalPlanner {
         }
         context.invalidate()
         // Blind keys may still be queued, and typing or pasting rides the same queue.
-        return [context.keysQueued ? blindText(replacement, context: context, profile: profile) : action]
+        return [context.keysQueued ? blindText(replacement, context: &context, profile: profile) : action]
     }
 
     /// Where typing kept an AX-written selection, the selection is made again as a person makes one: a caret at its start, then ⇧→.
@@ -153,14 +153,15 @@ extension PhysicalPlanner {
     }
 
     /// A typed `\n` makes no paragraph in Chromium's rich text, and ⏎ would send a chat message, so web content pastes it.
-    private static func blindText(_ text: String, context: Context, profile: CapabilityProfile) -> PhysicalStep {
+    private static func blindText(_ text: String, context: inout Context, profile: CapabilityProfile) -> PhysicalStep {
         guard context.webContent, text.contains("\n") else { return .typeText(text) }
         // Slack's composer drops a pasted lone break but keeps one a U+200B follows, dropping it (LIN-3922): pasted so where a
         // plain paste is learned to fail there, or as the retry of a text write this command put off, which a plain paste would
         // fail alike.
         let fallback = profile.denies(.pasteBreak) || context.putOff.contains(.insertText) && !profile.has(.pasteBreak)
-        let dropped = text == "\n" && context.editor.contains(.slackComposer) && fallback
-        return .clipboardInsert(dropped ? "\n\u{200B}" : text)
+        let slack = text == "\n" && context.editor.contains(.slackComposer)
+        if slack && !fallback { context.pastesBreak = true }
+        return .clipboardInsert(slack && fallback ? "\n\u{200B}" : text)
     }
 
     static func lowerTransform(
@@ -202,7 +203,7 @@ extension PhysicalPlanner {
             }
         }
         let action = profile.has(.insertText)
-            ? .replaceSelection(transformed) : blindText(transformed, context: context, profile: profile)
+            ? .replaceSelection(transformed) : blindText(transformed, context: &context, profile: profile)
         let check = selectingByKeys(selection, context: &context, profile: profile)
             + checkSelectedText(original, context: context, profile: profile)
         context.applyEdit(range: selection, replacement: transformed)

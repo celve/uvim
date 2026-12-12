@@ -167,9 +167,10 @@ public enum PhysicalPlanner {
            [.paragraphStart, .paragraphEnd].contains(chord) {
             uncover = []
         }
+        var plan = PhysicalPlan(steps: uncover + steps)
+        plan.pastesBreak = context.pastesBreak
         return Planning(
-            plan: PhysicalPlan(steps: uncover + steps), rejection: nil, operand: context.operand,
-            collapsesToEnd: context.collapsesToEnd, goal: context.goal
+            plan: plan, rejection: nil, operand: context.operand, collapsesToEnd: context.collapsesToEnd, goal: context.goal
         )
     }
 
