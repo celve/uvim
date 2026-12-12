@@ -39,6 +39,10 @@ extension PhysicalPlanner {
 
         /// Optional routes that missed at this field's rung, where counting takes over again (LIN-1686).
         var missed: Set<Route> = []
+        /// The ways this command put off after an attempt failed with them, as against ways learned broken.
+        var putOff: Set<Capability> = []
+        /// A lone break is pasted where `pasteBreak` off would paste another way (`PhysicalPlan.pastesBreak`).
+        var pastesBreak = false
 
         mutating func queue(_ steps: [PhysicalStep]) {
             for step in steps {

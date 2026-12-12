@@ -58,14 +58,17 @@ public enum Guards {
 }
 
 public extension PhysicalPlan {
-    /// The ways its steps act by: the AX writes, typing over a selection an AX write made, and the keys its guards check.
+    /// The ways its steps act by: the AX writes, typing over a selection an AX write made, a pasted lone line break, and the
+    /// keys its guards check.
     var ways: Set<Capability> {
         var ways: Set<Capability> = []
         for (index, step) in steps.enumerated() {
             switch step {
             case .setSelection: ways.insert(.writeSelection)
             case .replaceSelection: ways.insert(.insertText)
-            case .typeText, .clipboardInsert: if typesOverWrite(at: index, written: false) { ways.insert(.typeOver) }
+            case .typeText, .clipboardInsert:
+                if typesOverWrite(at: index, written: false) { ways.insert(.typeOver) }
+                if pastesBreak, step == .clipboardInsert("\n") { ways.insert(.pasteBreak) }
             case .settle(let expectation): if !expectation.wait, let key = expectation.checkedKey { ways.insert(key) }
             default: break
             }

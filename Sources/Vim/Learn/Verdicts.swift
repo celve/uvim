@@ -43,8 +43,9 @@ public struct Verdicts: Equatable, Sendable {
     public static let attempts = 3
 
     /// The way a failed attempt failed by: the write or key its run refuted, else, in a run every check passed, typing over a
-    /// selection an AX write made where the text is off (`written` where the one it began with was), else its text write; nil
-    /// where its audit is no failure, or where a check the run blamed on nothing stopped it.
+    /// selection an AX write made where the text is off (`written` where the one it began with was), else its text write, else
+    /// a lone break pasted by the route `pasteBreak` decides, where the text is unchanged; nil where its audit is no failure,
+    /// or where a check the run blamed on nothing stopped it.
     public static func blame(
         _ audit: Audit, plan: PhysicalPlan, refuted: Capability?, abortedAt: Int?, written: Bool = false
     ) -> Capability? {
@@ -52,7 +53,8 @@ public struct Verdicts: Equatable, Sendable {
         if let refuted { return refuted }
         guard abortedAt == nil else { return nil }
         if audit.verdict == .textOff, plan.typesOverWrite(written: written) { return .typeOver }
-        return plan.steps.contains { if case .replaceSelection = $0 { return true } else { return false } } ? .insertText : nil
+        if plan.steps.contains(where: { if case .replaceSelection = $0 { true } else { false } }) { return .insertText }
+        return audit.verdict == .noEffect && plan.pastesBreak ? .pasteBreak : nil
     }
 
     /// The table with `way` put off after `audit`, whose attempt left `result`; nil where it is off already, or the attempt failed

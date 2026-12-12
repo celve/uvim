@@ -141,16 +141,17 @@ public enum Snapshotter {
         adapter: any EngineAdapter = AppKitAdapter(),
         model: ReadModel = ReadModel(answer: .value),
         sampling: OffsetsSampling = OffsetsSampling(),
-        known: FieldDocument.Memo? = nil
+        known: FieldDocument.Memo? = nil,
+        facts: EditorFacts = []
     ) -> Reading {
         func stable(_ known: FieldDocument.Memo?) -> Reading {
             var reading = read(of: element, capabilities: capabilities, anchor: anchor, cursor: cursor, adapter: adapter,
-                               model: model, sampling: sampling, known: known)
+                               model: model, sampling: sampling, known: known, facts: facts)
             for _ in 0..<2 {
                 // Linear draws and removes carets beside code spans while a read runs, which leaves its parts disagreeing.
                 guard reading.snapshot.breaks != nil, AX.value(of: element) != reading.value else { break }
                 reading = read(of: element, capabilities: capabilities, anchor: anchor, cursor: cursor, adapter: adapter,
-                               model: model, sampling: sampling, known: known)
+                               model: model, sampling: sampling, known: known, facts: facts)
             }
             return reading
         }
@@ -165,7 +166,8 @@ public enum Snapshotter {
         adapter: any EngineAdapter,
         model: ReadModel,
         sampling: OffsetsSampling,
-        known: FieldDocument.Memo?
+        known: FieldDocument.Memo?,
+        facts: EditorFacts
     ) -> Reading {
         let roots = adapter.roots(of: element)
         let blocks = roots.flatMap { $0.isEmpty ? nil : $0.count } ?? AX.childCount(of: element)
@@ -210,7 +212,7 @@ public enum Snapshotter {
             )
         let classList = adapter.readsFieldClasses ? reads.strings(classes) ?? [] : []
         snapshotReads.proseMirror = Surface.editor(classes: classList) == "prosemirror"
-        snapshotReads.editor = EditorFacts(classes: classList)
+        snapshotReads.editor = EditorFacts(classes: classList).union(facts)
         // A quote's or open section's children decide stops too, and one changing kind keeps the roots (LIN-1780).
         func witness(_ found: UnreachableLines.Found?) -> Int? {
             roots.flatMap { roots in

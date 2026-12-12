@@ -15,6 +15,13 @@ extension Sim {
         coalescing = typing
     }
 
+    /// The arrows Chromium shows late, which a settle, a write or another key waits out and a read does not.
+    mutating func landLateArrows() {
+        let arrows = lateArrows
+        lateArrows = []
+        for chord in arrows { _ = press(chord) }
+    }
+
     mutating func landLateHistory() {
         for chord in lateHistory where !ignoredChords.contains(chord) { _ = press(chord) }
         lateHistory = []

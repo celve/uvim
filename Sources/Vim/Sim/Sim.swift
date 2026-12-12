@@ -39,6 +39,11 @@ public struct Sim {
     public var typesBesideWrittenSelection = false
     /// The same for an AX text write of some text over a selection: it goes in at the selection's start and leaves it.
     public var insertsBesideSelection = false
+    /// Slack's composer (LIN-3922): a pasted text loses the line break ending it, and every U+200B.
+    public var dropsPastedBreak = false
+    /// Chromium shows ← and → only after a read taken at once, which a settle waits out (LIN-3922).
+    public var showsArrowsLate = false
+    var lateArrows: [Chord] = []
     /// Slack's composer at times (LIN-3846): the first ← or ⇧← after a selection write does nothing.
     public var writesHoldNextArrow = false
     private var arrowHeld = false
@@ -740,6 +745,7 @@ extension Sim: StepHost {
     // Each read or write first lands the ⌘Z Chrome runs late, as a key or a commit does not.
 
     mutating func setSelection(_ range: Range<Int>) -> Int32? {
+        landLateArrows()
         landLateHistory()
         if let rejectsSelect { return rejectsSelect }
         guard !swallowsSelect, !(landing && swallowsLandingSelect) else { return nil }
@@ -765,6 +771,7 @@ extension Sim: StepHost {
     }
 
     mutating func replaceSelection(_ replacement: String) -> Int32? {
+        landLateArrows()
         landLateHistory()
         guard !swallowsReplace else { return nil }
         guard insertsBesideSelection, !selection.isEmpty, !replacement.isEmpty else {
@@ -791,6 +798,11 @@ extension Sim: StepHost {
             arrowHeld = false
             return
         }
+        if showsArrowsLate, [.left, .right].contains(chord) {
+            lateArrows.append(chord)
+            return
+        }
+        landLateArrows()
         if undoesAfterWait, [.undo, .redo].contains(chord) {
             heldHistory.append(chord)
         } else if undoesLate, [.undo, .redo].contains(chord) {
@@ -821,6 +833,7 @@ extension Sim: StepHost {
     }
 
     mutating func typeText(_ typed: String) {
+        landLateArrows()
         landLateHistory()
         guard takesKey else { return }
         guard typesBesideWrittenSelection, selectionWritten, !selection.isEmpty else { return applyReplace(typed) }
@@ -831,6 +844,7 @@ extension Sim: StepHost {
     }
 
     mutating func cut() {
+        landLateArrows()
         landLateHistory()
         guard takesKey else { return }
         pasteboard = TextModel(text).substring(selection)
@@ -838,14 +852,22 @@ extension Sim: StepHost {
     }
 
     mutating func copy() {
+        landLateArrows()
         landLateHistory()
         if takesKey { pasteboard = TextModel(text).substring(selection) }
     }
 
     mutating func paste(_ content: String?, at index: Int) -> Paste {
+        landLateArrows()
         landLateHistory()
         if inRetry, retryDeadlinePassesInPaste { return .late }
-        if takesKey { applyReplace(content ?? pasteboard ?? "") }
+        guard takesKey else { return .posted }
+        let pasted = content ?? pasteboard ?? ""
+        guard dropsPastedBreak else {
+            applyReplace(pasted)
+            return .posted
+        }
+        applyReplace((pasted.hasSuffix("\n") ? String(pasted.dropLast()) : pasted).replacingOccurrences(of: "\u{200B}", with: ""))
         return .posted
     }
 
@@ -855,6 +877,7 @@ extension Sim: StepHost {
     }
 
     mutating func settle(_ expectation: Expectation, at index: Int, generated: Bool) -> Read {
+        landLateArrows()
         landLateHistory()
         editorCaret = nil
         let (passed, observed, length, misfit) = settles(expectation, generated: generated)

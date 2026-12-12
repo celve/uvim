@@ -752,6 +752,7 @@ final class AppModel: ObservableObject {
         case .writeSelection: return "Set selection (AX)"
         case .insertText: return "Replace text (AX)"
         case .typeOver: return "Typing replaces the selection"
+        case .pasteBreak: return "Pasted line break lands"
         case .drawCursor: return "Draw block cursor"
         // Phrased so the row's *denial* is the legible half: "Off by default"
         // then reads as the block-editor fact.
