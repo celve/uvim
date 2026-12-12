@@ -73,7 +73,7 @@ extension Sim {
     }
 
     /// The keys lane B counts with, which run whether or not `emulatesKeys` is on.
-    static let countedKeys: Set<Chord> = [.left, .right, .up, .down, .lineStart, .selectRight, .selectLeft, .deleteBack]
+    static let countedKeys: Set<Chord> = [.left, .right, .up, .down, .lineStart, .selectRight, .selectLeft, .deleteBack, .newline]
 
     /// ⌘ menu equivalents, which an app the focus has left ignores (LIN-1105).
     static let menuChords: Set<Chord> = [.selectAll, .undo, .redo]
@@ -86,6 +86,10 @@ extension Sim {
             return undo()
         }
         if chord == .redo { return redo() }
+        if chord == .newline {
+            applyReplace("\n")
+            return true
+        }
         if atChipStart, [Key.arrowLeft, .arrowRight].contains(chord.key), !chord.modifiers.contains(.option) {
             atChipStart = false
             return true
