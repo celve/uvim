@@ -32,6 +32,9 @@ public enum Capability: String, CaseIterable, Equatable, Hashable, Sendable {
     /// Typing replaces the AX selection: never probed, so unknown until a typed over-type that kept the selection denies it.
     case typeOver
 
+    /// ⌫ deletes the AX selection: never probed, so unknown until a ⌫ over a written selection that left the text off denies it.
+    case deleteOver
+
     /// The standing-cursor *role* of `writeSelection`'s mechanism: may the
     /// Normal-mode block cursor be left drawn as a persistent selection?
     /// Never probed; "available" means *permitted*, resolved by the runtime
@@ -101,7 +104,7 @@ public extension Capability {
         switch self {
         case .drawCursor, .wholeDocument, .fieldIsSession, .nativeMotions:
             return .policy
-        case .readText, .readLength, .readCaret, .readSelectedText, .writeSelection, .insertText, .typeOver,
+        case .readText, .readLength, .readCaret, .readSelectedText, .writeSelection, .insertText, .typeOver, .deleteOver,
              .lineStartKey, .lineEndKey, .documentStartKey, .documentEndKey, .wordKeys, .paragraphKeys:
             return .mechanism
         }
@@ -113,7 +116,7 @@ public extension Capability {
     ]
 
     /// Mechanisms no probe tries, which stay unknown until learned or set.
-    static let unprobed: Set<Capability> = [.typeOver]
+    static let unprobed: Set<Capability> = [.typeOver, .deleteOver]
 
     /// What a field denies by naming a bigger editable field around itself: one block of that document, moved in by the app's ↓ and ↑.
     static let blockScoped: Set<Capability> = [.drawCursor, .wholeDocument, .fieldIsSession]
@@ -229,6 +232,7 @@ extension Capability {
         case .writeSelection: return "WS"
         case .insertText: return "IT"
         case .typeOver: return "TO"
+        case .deleteOver: return "DO"
         case .drawCursor: return "DC"
         case .wholeDocument: return "WD"
         case .fieldIsSession: return "FS"
