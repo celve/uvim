@@ -50,11 +50,14 @@ func testTextOff() {
     precondition(bare.presses == 2 && bare.bells == 1 && bare.retries == 0 && bare.learner!.tally.misfit == 1)
     precondition(bare.state.field.mode == .normal && bare.selection == 5..<5)
     precondition(bare.state.session.register("\"") == nil && bare.state.session.lastChange == nil, "sol, round 1: the plan's bookkeeping goes")
-    // LIN-3845, Slack's `D` where `insertText` is off: ⌫ on a written selection is no way `Learn` names, so it stays the same.
+    // LIN-3920, Slack's `D` where `insertText` is off: ⌫ on a written selection is put off, and ⌫ on one made by ⇧→ takes as much,
+    // so the two agree and nothing is kept.
     var written = textOffSim(typing) { $0.deletesBeforeSelection = true }
     written.type("D")
-    precondition(written.text == "say h\nnext line" && written.audits.map(\.verdict) == [.textOff] && written.stays == [.blameless])
-    precondition(written.undos.isEmpty && written.retries == 0 && written.bells == 1 && written.learner!.tally.misfit == 1)
+    precondition(written.text == "say h\nnext line" && written.audits.map(\.verdict) == [.textOff, .textOff])
+    precondition(written.stays == [.blameless] && written.undos == [.restored] && written.retries == 1 && written.bells == 0)
+    precondition(written.learner!.lessons.last!.settled.map(\.reach) == [.withdrawn] && written.learner!.store == BeliefStore())
+    precondition(written.learner!.tally.misfit == 1 && !written.profile.denies(.deleteOver))
     var bareChange = textOffSim(keyProfile) { $0.deletesBeforeSelection = true }
     typed("ciwbye<Esc>", into: &bareChange)
     precondition(bareChange.stays == [.blameless])
@@ -162,6 +165,8 @@ func testTextOff() {
         ("typesBesideWrittenSelection", typing, { $0.typesBesideWrittenSelection = true }),
         ("insertsBesideSelection", axProfile, { $0.insertsBesideSelection = true }),
         ("both", axProfile, { $0.insertsBesideSelection = true; $0.typesBesideWrittenSelection = true }),
+        ("deletesBesideWrittenSelection", typing, { $0.deletesBesideWrittenSelection = true }),
+        ("typesAndDeletes", typing, { $0.typesBesideWrittenSelection = true; $0.deletesBesideWrittenSelection = true }),
     ]
     let undos: [(String, (inout Sim) -> Void)] = [
         ("restores", { _ in }), ("together", { $0.undoesEditsTogether = true }), ("ignored", { $0.ignoredChords = [.undo] }),

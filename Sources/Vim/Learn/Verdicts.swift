@@ -42,7 +42,7 @@ public struct Verdicts: Equatable, Sendable {
     /// Attempts a command makes at most, the first included.
     public static let attempts = 3
 
-    /// The way a failed attempt failed by: the write or key its run refuted, else, in a run every check passed, typing over a
+    /// The way a failed attempt failed by: the write or key its run refuted, else, in a run every check passed, typing or ⌫ over a
     /// selection an AX write made where the text is off (`written` where the one it began with was), else its text write; nil
     /// where its audit is no failure, or where a check the run blamed on nothing stopped it.
     public static func blame(
@@ -52,6 +52,7 @@ public struct Verdicts: Equatable, Sendable {
         if let refuted { return refuted }
         guard abortedAt == nil else { return nil }
         if audit.verdict == .textOff, plan.typesOverWrite(written: written) { return .typeOver }
+        if audit.verdict == .textOff, plan.deletesOverWrite(written: written) { return .deleteOver }
         return plan.steps.contains { if case .replaceSelection = $0 { return true } else { return false } } ? .insertText : nil
     }
 
