@@ -125,6 +125,11 @@ extension PhysicalPlanner {
                 return .steps([])   // already selected (Visual operators)
             }
             if profile.has(.writeSelection) {
+                if context.deletesNext, context.breakAbove != nil || !profile.has(.insertText) {
+                    let keyed = selectingByKeys(range, before: .deleteOver, context: &context, profile: profile)
+                    context.keyedOperand = !keyed.isEmpty
+                    if context.keyedOperand { return .steps(keyed) }
+                }
                 context.selection = range
                 let caret = selection.isEmpty ? selection.lowerBound : nil
                 return .steps(write(range, from: caret, context: context) + settle(context, profile: profile))

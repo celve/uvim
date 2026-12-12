@@ -21,6 +21,12 @@ extension PhysicalPlanner {
         /// The plan deletes lines that end the text.
         var collapsesToEnd = false
 
+        /// The next step deletes the selection this one makes, and where that takes ⌫ a field denying `deleteOver` needs it keyed.
+        var deletesNext = false
+
+        /// The operand was selected by keys for that delete.
+        var keyedOperand = false
+
         /// Non-nil when the snapshot's selection is our drawn block cursor:
         /// the gap to collapse to before the plan acts.
         var cursorCollapse: Int?

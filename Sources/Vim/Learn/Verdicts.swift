@@ -44,13 +44,18 @@ public struct Verdicts: Equatable, Sendable {
 
     /// The way a failed attempt failed by: the write or key its run refuted, else, in a run every check passed, typing or ⌫ over a
     /// selection an AX write made where the text is off (`written` where the one it began with was), else its text write; nil
-    /// where its audit is no failure, or where a check the run blamed on nothing stopped it.
+    /// where its audit is no failure, or where a check the run blamed on nothing stopped it, unless ⌫ over a written selection came
+    /// before that check.
     public static func blame(
         _ audit: Audit, plan: PhysicalPlan, refuted: Capability?, abortedAt: Int?, written: Bool = false
     ) -> Capability? {
         guard Audit.failures.contains(audit.verdict) else { return nil }
         if let refuted { return refuted }
-        guard abortedAt == nil else { return nil }
+        // A check after a ⌫ over a written selection that stopped the run judged what that ⌫ left.
+        if let abortedAt {
+            let reached = PhysicalPlan(steps: Array(plan.steps.prefix(abortedAt)))
+            return audit.verdict == .textOff && reached.deletesOverWrite(written: written) ? .deleteOver : nil
+        }
         if audit.verdict == .textOff, plan.typesOverWrite(written: written) { return .typeOver }
         if audit.verdict == .textOff, plan.deletesOverWrite(written: written) { return .deleteOver }
         return plan.steps.contains { if case .replaceSelection = $0 { return true } else { return false } } ? .insertText : nil

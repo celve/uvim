@@ -45,6 +45,7 @@ public struct Sim {
     public var writesHoldNextArrow = false
     private var arrowHeld = false
     private var selectionWritten = false
+    private var trimmed = false
     private var keysDead = false
 
     /// The same, for the writes of a landing after `u` alone (LIN-2104).
@@ -762,7 +763,7 @@ extension Sim: StepHost {
         coalescing = false
         keysDead = writesDeadenKeys
         arrowHeld = writesHoldNextArrow
-        selectionWritten = true
+        (selectionWritten, trimmed) = (true, false)
         return nil
     }
 
@@ -788,7 +789,9 @@ extension Sim: StepHost {
     mutating func sendKey(_ chord: Chord) {
         presses += 1
         let written = selectionWritten
-        selectionWritten = false
+        // A ⇧← that trims a written range leaves it the write's, as `PhysicalPlan.ways` judges it.
+        selectionWritten = written && chord == .selectLeft && selection.count > 1 && !trimmed
+        trimmed = selectionWritten
         guard takesKey, !pressUnsupported, !ignoredChords.contains(chord), !keysDead else { return }
         if deletesBesideWrittenSelection, written, chord == .deleteBack, !selection.isEmpty, selection.lowerBound > 0 {
             let model = TextModel(text)
