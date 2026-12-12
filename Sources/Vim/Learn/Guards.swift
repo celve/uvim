@@ -131,7 +131,7 @@ extension Expectation {
     public var checkedKey: Capability? { blame?.capability }
 
     private func broken(_ blame: Blame, _ observed: Range<Int>) -> Evidence.Why? {
-        if blame.unmoved.contains(observed) { return .unmoved }
+        if blame.unmoved.contains(where: { samePlace(observed, as: $0) }) { return .unmoved }
         if blame.leavesCaret && !observed.isEmpty { return .leftSelection }
         if blame.selects && observed.isEmpty { return .leftCaret }
         if let longest, observed.count > longest { return .tooLong }
