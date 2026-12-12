@@ -521,6 +521,25 @@ func testUnreachableLines() {
     chipStart.perform([.setSelection(firstChip..<firstChip), .press(.right, count: 1)])
     precondition(chipStart.readSelection == firstChip..<firstChip, "the Sim's caret written at a chip's start stops the next arrow")
 
+    // LIN-3921, Slack's `D` on a folded line whose ⇧⌃E left the written caret: the key is blamed and ⇧→ selects in the same command.
+    for profile in [writeKeys, removing([.insertText, .typeOver], from: writeKeys)] {
+        for deaf in [false, true] {
+            var line = linearSim(profile)
+            line.learn(with: Sim.Learner(chromium: true, probed: profile))
+            line.type("j4l")
+            line.ignoredChords = deaf ? [Chord.paragraphEnd.shifted, .selectRight] : [Chord.paragraphEnd.shifted]
+            line.type("D")
+            precondition(line.blamed == [.lineEndKey] && line.retries == 1 && line.caret == 18)
+            if deaf {
+                precondition(line.text == linearSim(profile).text && line.audits.suffix(2).map(\.verdict) == [.noEffect, .noEffect])
+                precondition(line.bells == 1 && line.learner!.lessons.last!.settled.map(\.reach) == [.withdrawn] && line.profile.has(.lineEndKey))
+            } else {
+                precondition(line.text.split(separator: "\n")[1] == "Numb" && line.audits.suffix(2).map(\.verdict) == [.noEffect, .met])
+                precondition(line.bells == 0 && line.stays.isEmpty && line.learner!.lessons.last!.kept == [.lineEndKey])
+            }
+        }
+    }
+
     let nativeDoc: [(String, String?)] = [
         ("Top paragraph", nil), ("First bullet", "\u{2022} "), ("Second bullet", "\u{2022} "), ("Nested one", "\u{25E6} "),
         ("", "\u{2022} "), ("After empty", "\u{2022} "), ("Middle paragraph", nil), ("Nine", "9. "), ("Ten longer", "10. "),

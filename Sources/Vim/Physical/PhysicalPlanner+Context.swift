@@ -355,6 +355,14 @@ extension PhysicalPlanner {
         return [.settle(expectation)]
     }
 
+    /// `range` written and settled; a caret left where the write put it before a ⇧⌃E is that key's failure, as in the key lane.
+    static func settledWrite(_ range: Range<Int>, from current: Int? = nil, context: Context, profile: CapabilityProfile) -> [PhysicalStep] {
+        let steps = write(range, from: current, context: context)
+        let extends = steps.contains { if case .press(Chord.paragraphEnd.shifted, _) = $0 { true } else { false } }
+        let start = context.field(range.lowerBound..<range.lowerBound)
+        return steps + settle(context, profile: profile, blame: extends ? Expectation.Blame(capability: .lineEndKey, unmoved: [start]) : nil)
+    }
+
     /// Chromium lands a write at a boundary on the next paragraph, so paragraph ends are reached by keys.
     static func write(_ range: Range<Int>, from current: Int? = nil, context: Context) -> [PhysicalStep] {
         if context.folded, let model = context.model {
