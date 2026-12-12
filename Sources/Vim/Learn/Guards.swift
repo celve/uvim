@@ -58,14 +58,15 @@ public enum Guards {
 }
 
 public extension PhysicalPlan {
-    /// The ways its steps act by: the AX writes, typing over a selection an AX write made, and the keys its guards check.
+    /// The ways its steps act by: the AX writes, typing or ⌫ over a selection an AX write made, and the keys its guards check.
     var ways: Set<Capability> {
         var ways: Set<Capability> = []
         for (index, step) in steps.enumerated() {
             switch step {
             case .setSelection: ways.insert(.writeSelection)
             case .replaceSelection: ways.insert(.insertText)
-            case .typeText, .clipboardInsert: if typesOverWrite(at: index, written: false) { ways.insert(.typeOver) }
+            case .typeText, .clipboardInsert: if actsOverWrite(at: index, written: false) { ways.insert(.typeOver) }
+            case .press(.deleteBack, _): if actsOverWrite(at: index, written: false) { ways.insert(.deleteOver) }
             case .settle(let expectation): if !expectation.wait, let key = expectation.checkedKey { ways.insert(key) }
             default: break
             }
@@ -87,17 +88,35 @@ public extension PhysicalPlan {
 
     /// Whether the plan types over a selection an AX write made, with no key between them; `written` where the selection it began
     /// with was, as a Visual selection in a field whose selections are written.
-    func typesOverWrite(written: Bool = false) -> Bool { steps.indices.contains { typesOverWrite(at: $0, written: written) } }
-
-    private func typesOverWrite(at index: Int, written: Bool) -> Bool {
-        switch steps[index] {
-        case .typeText, .clipboardInsert: break
-        default: return false
+    func typesOverWrite(written: Bool = false) -> Bool {
+        steps.indices.contains { index in
+            switch steps[index] {
+            case .typeText, .clipboardInsert: return actsOverWrite(at: index, written: written)
+            default: return false
+            }
         }
-        for step in steps[..<index].reversed() {
-            switch step {
+    }
+
+    /// Whether the plan presses ⌫ over a selection an AX write made, as `typesOverWrite` judges typing.
+    func deletesOverWrite(written: Bool = false) -> Bool {
+        steps.indices.contains { index in
+            if case .press(.deleteBack, _) = steps[index] { return actsOverWrite(at: index, written: written) }
+            return false
+        }
+    }
+
+    private static func writesRange(_ step: PhysicalStep) -> Bool {
+        if case .setSelection(let range) = step { return !range.isEmpty }
+        return false
+    }
+
+    private func actsOverWrite(at index: Int, written: Bool) -> Bool {
+        for at in steps[..<index].indices.reversed() {
+            switch steps[at] {
             case .setSelection(let range): return !range.isEmpty
             case .settle, .captureSelectedText, .commit: continue
+            // `write`'s ⇧← back from the next paragraph only trims the selection the write made.
+            case .press(.selectLeft, count: 1) where at > 0 && Self.writesRange(steps[at - 1]): continue
             default: return false
             }
         }

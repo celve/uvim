@@ -39,10 +39,13 @@ public struct Sim {
     public var typesBesideWrittenSelection = false
     /// The same for an AX text write of some text over a selection: it goes in at the selection's start and leaves it.
     public var insertsBesideSelection = false
+    /// Slack's composer at times (LIN-3920): ⌫ over a selection an AX write made deletes as much one character before it.
+    public var deletesBesideWrittenSelection = false
     /// Slack's composer at times (LIN-3846): the first ← or ⇧← after a selection write does nothing.
     public var writesHoldNextArrow = false
     private var arrowHeld = false
     private var selectionWritten = false
+    private var trimmed = false
     private var keysDead = false
 
     /// The same, for the writes of a landing after `u` alone (LIN-2104).
@@ -760,7 +763,7 @@ extension Sim: StepHost {
         coalescing = false
         keysDead = writesDeadenKeys
         arrowHeld = writesHoldNextArrow
-        selectionWritten = true
+        (selectionWritten, trimmed) = (true, false)
         return nil
     }
 
@@ -785,8 +788,15 @@ extension Sim: StepHost {
 
     mutating func sendKey(_ chord: Chord) {
         presses += 1
-        selectionWritten = false
+        let written = selectionWritten
+        // A ⇧← that trims a written range leaves it the write's, as `PhysicalPlan.ways` judges it.
+        selectionWritten = written && chord == .selectLeft && selection.count > 1 && !trimmed
+        trimmed = selectionWritten
         guard takesKey, !pressUnsupported, !ignoredChords.contains(chord), !keysDead else { return }
+        if deletesBesideWrittenSelection, written, chord == .deleteBack, !selection.isEmpty, selection.lowerBound > 0 {
+            let model = TextModel(text)
+            selection = model.advance(selection.lowerBound, byGraphemes: -1)..<model.advance(selection.upperBound, byGraphemes: -1)
+        }
         if arrowHeld, [.left, .selectLeft].contains(chord) {
             arrowHeld = false
             return
