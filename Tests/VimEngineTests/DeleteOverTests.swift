@@ -21,6 +21,21 @@ private func ending(_ sim: Sim) -> String {
     "\(sim.text.debugDescription) \(sim.caret) \(sim.state.field.mode)"
 }
 
+/// Slack's web composer, whose write lane reaches a paragraph's end by a range write and ⇧← back from the next paragraph.
+private func chromiumSim(caret: Int, store: BeliefStore = BeliefStore(), fault: (inout Sim) -> Void) -> Sim {
+    var sim = Sim(text: "say hello\nnext line\nthird", caret: caret, profile: typingProfile)
+    (sim.emulatesKeys, sim.emptyParagraphs, sim.webContent) = (true, true, true)
+    fault(&sim)
+    sim.learn(with: Sim.Learner(store: store, versions: Versions(app: "1"), chromium: true, probed: typingProfile))
+    return sim
+}
+
+/// A range written before the plan's first ⌫, which leaves out the block cursor drawn after it.
+private func rangeWrites(_ plan: PhysicalPlan) -> Bool {
+    plan.steps.prefix { $0 != .press(.deleteBack, count: 1) }
+        .contains { if case .setSelection(let range) = $0 { return !range.isEmpty } else { return false } }
+}
+
 func testDeleteOver() {
     let resolved = CapabilityResolver.resolve(probed: typingProfile, config: [:], learned: [])
     precondition(resolved.profile.statuses[.deleteOver] == .unknown && !resolved.profile.denies(.deleteOver))
@@ -69,4 +84,45 @@ func testDeleteOver() {
     again.type("x")
     again.type("x")
     precondition(again.text == "say heo world\nnext line" && again.retries == 1 && again.undos == [.restored] && again.bells == 0)
+
+    let trimmed = PhysicalPlan(steps: [.setSelection(5..<10), .press(.selectLeft, count: 1), .settle(Expectation(selection: 5..<9)),
+                                       .press(.deleteBack, count: 1)])
+    precondition(Verdicts.blame(textOff, plan: trimmed, refuted: nil, abortedAt: nil) == .deleteOver, "⇧← only trims the write's end")
+    let checkedAfter = PhysicalPlan(steps: deleted.steps + [.press(.deleteBack, count: 1), .settle(Expectation(selection: 5..<5))])
+    precondition(Verdicts.blame(textOff, plan: checkedAfter, refuted: nil, abortedAt: 4) == .deleteOver)
+    precondition(Verdicts.blame(textOff, plan: checkedAfter, refuted: nil, abortedAt: 1) == nil, "a check before the ⌫")
+
+    // sol, round 1: at a paragraph's end in Chromium, as Slack's D e497.c241 was.
+    for (keys, caret) in [("D", 5), ("ciwbye<Esc>", 5), ("x", 8)] {
+        var vim = chromiumSim(caret: caret) { _ in }
+        typing(keys, into: &vim)
+        var field = chromiumSim(caret: caret) { $0.deletesBesideWrittenSelection = true }
+        typing(keys, into: &field)
+        let label = "chromium \(keys): vim \(ending(vim)) field \(ending(field)) \(field.audits.map(\.verdict)) \(field.stays)"
+        precondition(ending(field) == ending(vim) && field.audits.map(\.verdict) == [.textOff, .met], label)
+        precondition(field.undos == [.restored] && field.retries == 1 && field.bells == 0 && field.profile.denies(.deleteOver), label)
+        precondition(field.profile.has(.writeSelection), label)
+        // sol, round 1: once denied, the operand is selected by keys alone, so Slack's held first ⇧← after a write costs nothing.
+        var seeded = chromiumSim(caret: caret, store: field.learner!.store) { $0.deletesBesideWrittenSelection = true; $0.writesHoldNextArrow = true }
+        typing(keys, into: &seeded)
+        let seen = "\(label) seeded \(ending(seeded)) \(seeded.audits.map(\.verdict))"
+        precondition(ending(seeded) == ending(vim) && seeded.retries == 0 && seeded.bells == 0 && seeded.profile.has(.writeSelection), seen)
+    }
+    var denied = typingProfile
+    denied.statuses[.deleteOver] = .unavailable
+    for keys in ["x", "D", "diw", "dd"] {
+        let plan = physical(keys, text: "say hello world\nnext line", caret: 6, profile: denied)
+        precondition(!rangeWrites(plan), "\(keys): \(plan.steps.map(\.traceCode).joined())")
+        precondition(rangeWrites(physical(keys, text: "say hello world\nnext line", caret: 6, profile: typingProfile)), keys)
+    }
+
+    // sol, round 1: dd on the last line, whose check after the ⌫ above stops the run.
+    var vimLast = deletingSim { _ in }
+    vimLast.refocus(.sameElement, text: "say hello world\nnext line", caret: 16)
+    vimLast.type("dd")
+    var last = deletingSim()
+    last.refocus(.sameElement, text: "say hello world\nnext line", caret: 16)
+    last.type("dd")
+    precondition(ending(last) == ending(vimLast) && last.undos == [.restored] && last.retries == 1 && last.bells == 0,
+                 "dd last: vim \(ending(vimLast)) got \(ending(last)) \(last.audits.map(\.verdict)) \(last.stays)")
 }

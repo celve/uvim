@@ -141,6 +141,8 @@ public enum PhysicalPlanner {
             // An AX write would overtake keys still queued, so a write after them waits for them to settle.
             let barrier = foldedWrites && context.keysQueued ? settle(context, profile: profile) : []
             let folded = context.folded
+            context.deletesNext = logical.steps.indices.contains(index + 1)
+                && { if case .deleteSelection = logical.steps[index + 1] { true } else { false } }()
             guard var lowered = lower(step, context: &context, profile: profile) else {
                 return Planning(plan: .rejected, rejection: Rejection(index: index, step: step), operand: nil)
             }

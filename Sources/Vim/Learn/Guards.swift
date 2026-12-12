@@ -105,11 +105,18 @@ public extension PhysicalPlan {
         }
     }
 
+    private static func writesRange(_ step: PhysicalStep) -> Bool {
+        if case .setSelection(let range) = step { return !range.isEmpty }
+        return false
+    }
+
     private func actsOverWrite(at index: Int, written: Bool) -> Bool {
-        for step in steps[..<index].reversed() {
-            switch step {
+        for at in steps[..<index].indices.reversed() {
+            switch steps[at] {
             case .setSelection(let range): return !range.isEmpty
             case .settle, .captureSelectedText, .commit: continue
+            // `write`'s ⇧← back from the next paragraph only trims the selection the write made.
+            case .press(.selectLeft, count: 1) where at > 0 && Self.writesRange(steps[at - 1]): continue
             default: return false
             }
         }

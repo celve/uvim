@@ -18,6 +18,8 @@ extension PhysicalPlanner {
     ) -> [PhysicalStep]? {
         let wise = registerWise(context.selectionWise)
         let blackhole = register?.name == "_"
+        let keyed = context.keyedOperand
+        context.keyedOperand = false
         if let model = context.model, let selection = context.selection {
             let breakAbove = context.breakAbove
             let ending = breakAbove != nil
@@ -28,7 +30,7 @@ extension PhysicalPlanner {
             var steps: [PhysicalStep] = []
             if !selection.isEmpty {
                 let writes = breakAbove == nil && profile.has(.insertText)
-                steps += selectingByKeys(selection, before: writes ? nil : .deleteOver, context: &context, profile: profile)
+                steps += selectingByKeys(selection, before: writes || keyed ? nil : .deleteOver, context: &context, profile: profile)
                 steps += checkSelectedText(text, context: context, profile: profile)
                 steps.append(writes ? .replaceSelection("") : .press(.deleteBack, count: 1))
                 context.applyEdit(range: selection, replacement: "")
