@@ -1,55 +1,64 @@
 /// Slack's composer drops a pasted lone line break, so `o`'s paste changed nothing and nothing was blamed (LIN-3922).
-func slackSim(_ text: String, caret: Int, drops: Bool = true) -> Sim {
-    var field = Sim(text: text, caret: caret, profile: typingProfile)
+func slackSim(_ text: String, caret: Int, profile: CapabilityProfile = typingProfile, origin: String? = "app.slack.com") -> Sim {
+    var field = Sim(text: text, caret: caret, profile: profile)
     field.webContent = true
-    field.dropsPastedBreak = drops
+    field.fieldClasses = ["ql-editor"]
+    field.dropsPastedBreak = true
     field.writesHoldNextArrow = true
     field.showsArrowsLate = true
-    field.learn(with: Sim.Learner(probed: typingProfile))
+    var learner = Sim.Learner(probed: profile)
+    learner.origin = origin
+    field.learn(with: learner)
     return field
 }
 
 func testPasteBreak() {
-    let resolved = CapabilityResolver.resolve(probed: typingProfile, config: [:], learned: [])
-    precondition(resolved.profile.statuses[.pasteBreak] == .unknown)
-    precondition(CapabilityResolver.resolve(probed: typingProfile, config: [:], learned: [.pasteBreak]).profile.denies(.pasteBreak))
-
-    let pasted = PhysicalPlan(steps: [.setSelection(3..<3), .settle(Expectation(selection: 3..<3)), .clipboardInsert("\n")])
-    let unchanged = Audit(.noEffect, want: nil, got: 3..<3)
-    precondition(Verdicts.blame(unchanged, plan: pasted, refuted: nil, abortedAt: nil) == .pasteBreak)
-    precondition(Verdicts.blame(Audit(.textOff, want: 4..<4, got: 3..<3), plan: pasted, refuted: nil, abortedAt: nil) == nil,
-                 "a text that changed is no lost break")
-    let lines = PhysicalPlan(steps: [.setSelection(3..<3), .clipboardInsert("a\n")])
-    precondition(Verdicts.blame(unchanged, plan: lines, refuted: nil, abortedAt: nil) == nil, "only a lone break")
-    precondition(pasted.ways.contains(.pasteBreak) && !lines.ways.contains(.pasteBreak))
+    precondition(EditorFacts.dropsPastedBreak(editor: "quill", origin: "app.slack.com"))
+    precondition(!EditorFacts.dropsPastedBreak(editor: "quill", origin: "example.com"))
+    precondition(!EditorFacts.dropsPastedBreak(editor: "prosemirror", origin: "app.slack.com"))
+    precondition(CapabilityResolver.resolve(probed: typingProfile, config: [:], learned: []).profile.statuses[.pasteBreak] == .unknown)
+    let slack = CapabilityResolver.resolve(probed: typingProfile, dropsPastedBreak: true, config: [:], learned: [])
+    precondition(slack.report.entries[.pasteBreak] == CapabilityReport.Entry(status: .unavailable, source: .probed))
+    let userOn = CapabilityResolver.resolve(
+        probed: typingProfile, dropsPastedBreak: true, config: [.pasteBreak: ConfigChoice(override: .on)], learned: []
+    )
+    precondition(userOn.profile.has(.pasteBreak))
 
     var denied = typingProfile
     denied.statuses[.pasteBreak] = .unavailable
-    let snapshot = { (profile: CapabilityProfile) in
-        FieldSnapshot(capabilities: profile, text: "abc\ndef", selection: 1..<1, webContent: true)
+    let snapshot = { (profile: CapabilityProfile, editor: EditorFacts) in
+        FieldSnapshot(capabilities: profile, text: "abc\ndef", selection: 1..<1, webContent: true, editor: editor)
     }
     for keys in ["o", "O"] {
-        precondition(PhysicalPlanner.plan(plan(keys), snapshot: snapshot(typingProfile)).steps.contains(.clipboardInsert("\n")))
-        let steps = PhysicalPlanner.plan(plan(keys), snapshot: snapshot(denied)).steps
+        precondition(PhysicalPlanner.plan(plan(keys), snapshot: snapshot(typingProfile, .quill)).steps.contains(.clipboardInsert("\n")))
+        precondition(PhysicalPlanner.plan(plan(keys), snapshot: snapshot(denied, [])).steps.contains(.clipboardInsert("\n")),
+                     "outside Quill a lone break pastes as it is")
+        let steps = PhysicalPlanner.plan(plan(keys), snapshot: snapshot(denied, .quill)).steps
         precondition(steps.contains(.clipboardInsert("\n\u{200B}")) && !steps.contains(.clipboardInsert("\n")),
                      "\(keys): \(steps.map(\.traceCode).joined())")
     }
 
     var field = slackSim("abc\ndef", caret: 1)
+    precondition(field.profile.denies(.pasteBreak))
     field.type("o")
     precondition(field.text == "abc\n\ndef" && field.caret == 4 && field.state.field.mode == .insert
-                 && field.audits.map(\.verdict) == [.noEffect, .met] && field.retries == 1 && field.bells == 0 && field.stays.isEmpty,
+                 && field.audits.map(\.verdict) == [.met] && field.retries == 0 && field.bells == 0,
                  "\(field.text.debugDescription) \(field.audits.map(\.verdict)) \(field.stays)")
-    precondition(field.learner!.lessons.last?.kept == [.pasteBreak] && field.profile.denies(.pasteBreak))
-    precondition(broken(field.learner!.store, rung: field.learner!.rung, versions: field.learner!.versions) == [.pasteBreak])
-
     field.feed("<Esc>")
     field.type("jO")
     precondition(field.text == "abc\n\n\ndef" && field.caret == 5 && field.state.field.mode == .insert, "\(field.text.debugDescription)")
-    precondition(field.retries == 1 && field.audits.last?.verdict == .met, "the denied way at once, with nothing to retry")
 
-    var pastes = slackSim("abc\ndef", caret: 1, drops: false)
-    pastes.type("o")
-    precondition(pastes.text == "abc\n\ndef" && pastes.retries == 0 && pastes.audits.map(\.verdict) == [.met])
-    precondition(pastes.profile.statuses[.pasteBreak] == .unknown, "a paste that keeps its break teaches nothing")
+    // A fresh field: the AX text write the probe claims changes nothing, and the retry, put back past late arrows, pastes.
+    var fresh = slackSim("abc\ndef", caret: 1, profile: adding([.insertText], to: typingProfile))
+    fresh.swallowsReplace = true
+    fresh.type("o")
+    precondition(fresh.text == "abc\n\ndef" && fresh.caret == 4 && fresh.state.field.mode == .insert
+                 && fresh.audits.map(\.verdict) == [.noEffect, .met] && fresh.retries == 1 && fresh.bells == 0 && fresh.stays.isEmpty,
+                 "\(fresh.text.debugDescription) \(fresh.audits.map(\.verdict)) \(fresh.stays)")
+    precondition(fresh.learner!.lessons.last?.kept == [.insertText])
+
+    var elsewhere = Sim(text: "abc\ndef", caret: 1, profile: denied)
+    elsewhere.webContent = true
+    elsewhere.type("o")
+    precondition(elsewhere.text == "abc\n\ndef" && elsewhere.audits.map(\.verdict) == [.met], "a field that keeps U+200B gets none")
 }

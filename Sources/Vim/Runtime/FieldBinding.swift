@@ -60,7 +60,8 @@ public enum FieldProber {
         )
         let resolved = CapabilityResolver.resolve(
             probed: probed.profile, enclosed: probed.enclosing != nil, keysOnly: keysOnly(element, editor: surface.editor),
-            config: choices, beliefs: beliefs
+            dropsPastedBreak: EditorFacts.dropsPastedBreak(editor: surface.editor, origin: surface.origin), config: choices,
+            beliefs: beliefs
         )
         return (resolved.profile, resolved.report, beliefs, probed.enclosing)
     }

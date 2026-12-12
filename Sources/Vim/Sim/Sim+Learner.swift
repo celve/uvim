@@ -13,6 +13,8 @@ public extension Sim {
         public var versions: Versions
         public var chromium: Bool
         public var probed: CapabilityProfile
+        /// The web origin the Controller's surface would name.
+        public var origin: String?
         public var config: [Capability: ConfigChoice] = [:]
         public var sampling = OffsetsSampling()
         public var tally = Tally()
@@ -219,7 +221,10 @@ extension Sim {
             editor: Surface.editor(classes: fieldClasses) != nil
         )
         learner.resolved = resolved
-        profile = CapabilityResolver.resolve(probed: learner.probed, config: learner.config, beliefs: resolved).profile
+        let drops = EditorFacts.dropsPastedBreak(editor: Surface.editor(classes: fieldClasses), origin: learner.origin)
+        profile = CapabilityResolver.resolve(
+            probed: learner.probed, dropsPastedBreak: drops, config: learner.config, beliefs: resolved
+        ).profile
         self.learner = learner
     }
 }
