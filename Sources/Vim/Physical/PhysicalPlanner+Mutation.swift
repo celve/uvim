@@ -155,8 +155,11 @@ extension PhysicalPlanner {
     /// A typed `\n` makes no paragraph in Chromium's rich text, and ⏎ would send a chat message, so web content pastes it.
     private static func blindText(_ text: String, context: Context, profile: CapabilityProfile) -> PhysicalStep {
         guard context.webContent, text.contains("\n") else { return .typeText(text) }
-        // Slack's composer drops a pasted lone break, but keeps one a U+200B follows and drops the U+200B (LIN-3922).
-        let dropped = text == "\n" && context.editor.contains(.quill) && profile.denies(.pasteBreak)
+        // Slack's composer drops a pasted lone break but keeps one a U+200B follows, dropping it (LIN-3922): pasted so where a
+        // plain paste is learned to fail there, or as the retry of a text write this command put off, which a plain paste would
+        // fail alike.
+        let fallback = profile.denies(.pasteBreak) || context.putOff.contains(.insertText) && !profile.has(.pasteBreak)
+        let dropped = text == "\n" && context.editor.contains(.slackComposer) && fallback
         return .clipboardInsert(dropped ? "\n\u{200B}" : text)
     }
 

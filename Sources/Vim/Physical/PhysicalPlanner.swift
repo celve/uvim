@@ -115,11 +115,12 @@ public enum PhysicalPlanner {
     /// `plan` plus what only the planner knows: why it rejected, and the operand; `missed` routes are planned without.
     public static func planning(
         _ logical: LogicalPlan, snapshot: FieldSnapshot, missed: Set<Route> = [], visual: Bool = false,
-        learned: LearnedStops = LearnedStops()
+        learned: LearnedStops = LearnedStops(), putOff: Set<Capability> = []
     ) -> Planning {
         let profile = snapshot.capabilities
         var context = Context(snapshot: snapshot)
         context.missed = missed
+        context.putOff = putOff
         context.learned = learned.stops(in: snapshot.text)
         context.visual = visual
         var steps: [PhysicalStep] = []

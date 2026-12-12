@@ -382,6 +382,7 @@ extension CommandLoop {
         // The text the attempt that put the last way off left, which a second way giving the same is the app's own behaviour.
         var putOffText: String?
         var undo: Undo?
+        var ways: Set<Capability> = []
         while let audit = attempt.audit {
             if putOff != nil { compared = true }
             undo = nil
@@ -403,8 +404,9 @@ extension CommandLoop {
             guard let retry else { break }
             host.recordAttempt(completed, planned: attempt.planned, from: before, to: ended, executed: attempt.ran.executed)
             count += 1
-            attempt = host.retrying { host in
-                Self.attempt(logical, reading: retry.reading, visual: visual, quiet: true, comparing: true, host: &host)
+            ways.insert(retry.way)
+            attempt = host.retrying { [ways] host in
+                Self.attempt(logical, reading: retry.reading, visual: visual, quiet: true, comparing: true, putOff: ways, host: &host)
             }
             ended = host.state.field.mode
         }
@@ -453,12 +455,13 @@ extension CommandLoop {
     /// text, undid or redid, or failed, or where `comparing` it with an attempt that put a way off, and the caret repair where only
     /// the caret is off.
     static func attempt(
-        _ logical: LogicalPlan, reading: Reading, visual: Bool, quiet: Bool, comparing: Bool, host: inout Host
+        _ logical: LogicalPlan, reading: Reading, visual: Bool, quiet: Bool, comparing: Bool, putOff: Set<Capability> = [],
+        host: inout Host
     ) -> Attempt {
         let snapshot = reading.snapshot
         let planned = PhysicalPlanner.planning(
             logical, snapshot: snapshot, missed: host.missedRoutes(under: reading.observed.after), visual: visual,
-            learned: host.learnedStops
+            learned: host.learnedStops, putOff: putOff
         )
         let physical = planned.plan
         let ran = host.execute(physical, paragraphs: snapshot.breaks != nil, generated: reading.generated, quiet: quiet)

@@ -82,6 +82,9 @@ extension Sim {
             if markers && (current != .value || sampled) { reads.field.markers = markerReads }
         }
         reads.editor = EditorFacts(classes: fieldClasses)
+        if EditorFacts.isSlackComposer(editor: Surface.editor(classes: fieldClasses), origin: learner?.origin) {
+            reads.editor.insert(.slackComposer)
+        }
         let field = reads.field
         var observed = Learning.Observation(before: current, source: source)
         if var learner {
@@ -221,10 +224,7 @@ extension Sim {
             editor: Surface.editor(classes: fieldClasses) != nil
         )
         learner.resolved = resolved
-        let drops = EditorFacts.dropsPastedBreak(editor: Surface.editor(classes: fieldClasses), origin: learner.origin)
-        profile = CapabilityResolver.resolve(
-            probed: learner.probed, dropsPastedBreak: drops, config: learner.config, beliefs: resolved
-        ).profile
+        profile = CapabilityResolver.resolve(probed: learner.probed, config: learner.config, beliefs: resolved).profile
         self.learner = learner
     }
 }

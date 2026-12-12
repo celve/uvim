@@ -16,21 +16,17 @@ public struct EditorFacts: OptionSet, Hashable, Sendable {
     public static let linear = EditorFacts(rawValue: 2)
     /// `editor:editor-kit` on the field, Lark's composer: ⌃A and ⌃E are its own commands, which ignore ⇧ (LIN-1975).
     public static let editorKit = EditorFacts(rawValue: 4)
-    /// `editor:quill` on the field, as Slack's composer.
-    public static let quill = EditorFacts(rawValue: 8)
+    /// Slack's composer, from the bound surface (`isSlackComposer`), never from classes alone.
+    public static let slackComposer = EditorFacts(rawValue: 8)
 
     /// The facts a field's own DOM classes give; ProseMirror's reach the walk by `FieldSnapshot.Reads.proseMirror` instead.
     public init(classes: [String]) {
-        switch Surface.editor(classes: classes) {
-        case "editor-kit": self = .editorKit
-        case "quill": self = .quill
-        default: self = []
-        }
+        self = Surface.editor(classes: classes) == "editor-kit" ? .editorKit : []
     }
 
     /// Slack's composer, which drops a pasted lone line break and keeps one a U+200B follows, dropping the U+200B: measured
     /// in a plain line, a list item, a quote and a code block (softlash/LIN-3922).
-    public static func dropsPastedBreak(editor: String?, origin: String?) -> Bool {
+    public static func isSlackComposer(editor: String?, origin: String?) -> Bool {
         editor == "quill" && origin == "app.slack.com"
     }
 
