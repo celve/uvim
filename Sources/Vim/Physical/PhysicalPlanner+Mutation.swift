@@ -18,6 +18,8 @@ extension PhysicalPlanner {
     ) -> [PhysicalStep]? {
         let wise = registerWise(context.selectionWise)
         let blackhole = register?.name == "_"
+        let keyed = context.keyedOperand
+        context.keyedOperand = false
         if let model = context.model, let selection = context.selection {
             let breakAbove = context.breakAbove
             let ending = breakAbove != nil
@@ -28,6 +30,7 @@ extension PhysicalPlanner {
             var steps: [PhysicalStep] = []
             if !selection.isEmpty {
                 let writes = breakAbove == nil && profile.has(.insertText)
+                steps += selectingByKeys(selection, before: writes || keyed ? nil : .deleteOver, context: &context, profile: profile)
                 steps += checkSelectedText(text, context: context, profile: profile)
                 steps.append(writes ? .replaceSelection("") : .press(.deleteBack, count: 1))
                 context.applyEdit(range: selection, replacement: "")
@@ -122,7 +125,7 @@ extension PhysicalPlanner {
         if replacing, context.selection?.isEmpty == true { return nil }
         let action = profile.has(.insertText) ? .replaceSelection(replacement) : blindText(replacement, context: context)
         if let selection = context.selection, let model = context.model {
-            let check = selectingByKeys(selection, context: &context, profile: profile)
+            let check = selectingByKeys(selection, before: typing(profile), context: &context, profile: profile)
                 + checkSelectedText(model.substring(selection), context: context, profile: profile)
             context.applyEdit(range: selection, replacement: replacement)
             // Typing waits, so a mismatch does not abort the `setMode(.insert)` behind an `o`/`O`/`i`.
@@ -138,10 +141,12 @@ extension PhysicalPlanner {
         return [context.keysQueued ? blindText(replacement, context: context) : action]
     }
 
-    /// Where typing kept an AX-written selection, the selection is made again as a person makes one: a caret at its start, then ⇧→.
-    static func selectingByKeys(_ range: Range<Int>, context: inout Context, profile: CapabilityProfile) -> [PhysicalStep] {
-        guard !range.isEmpty, !profile.has(.insertText), profile.has(.writeSelection), profile.denies(.typeOver),
-              let model = context.model else { return [] }
+    /// Where `way`, typing or ⌫ over an AX-written selection, is denied, the selection is made again as a person makes one: a caret
+    /// at its start, then ⇧→, as Slack can hold the first ⇧← after a write (LIN-3846).
+    static func selectingByKeys(
+        _ range: Range<Int>, before way: Capability?, context: inout Context, profile: CapabilityProfile
+    ) -> [PhysicalStep] {
+        guard !range.isEmpty, let way, profile.has(.writeSelection), profile.denies(way), let model = context.model else { return [] }
         // Planned from the selection the field holds, which a folded line's start writes from.
         var steps = write(range.lowerBound..<range.lowerBound, context: context)
         context.selection = range.lowerBound..<range.lowerBound
@@ -149,6 +154,11 @@ extension PhysicalPlanner {
         steps.append(.press(.selectRight, count: model.graphemes(in: range)))
         context.selection = range
         return steps + settle(context, profile: profile)
+    }
+
+    /// The way a typed replacement acts by, nil where it is an AX text write.
+    private static func typing(_ profile: CapabilityProfile) -> Capability? {
+        profile.has(.insertText) ? nil : .typeOver
     }
 
     /// A typed `\n` makes no paragraph in Chromium's rich text, and ⏎ would send a chat message, so web content pastes it.
@@ -195,7 +205,7 @@ extension PhysicalPlanner {
             }
         }
         let action = profile.has(.insertText) ? .replaceSelection(transformed) : blindText(transformed, context: context)
-        let check = selectingByKeys(selection, context: &context, profile: profile)
+        let check = selectingByKeys(selection, before: typing(profile), context: &context, profile: profile)
             + checkSelectedText(original, context: context, profile: profile)
         context.applyEdit(range: selection, replacement: transformed)
         // Typing waits, which lets the following `collapseSelection` land its caret on a settled field.
@@ -236,7 +246,7 @@ extension PhysicalPlanner {
                 joined += joined.isEmpty || joined.hasSuffix(" ") ? String(stripped) : " " + stripped
             }
         }
-        var steps = selectingByKeys(range, context: &context, profile: profile)
+        var steps = selectingByKeys(range, before: typing(profile), context: &context, profile: profile)
         var settled = !steps.isEmpty
         if !settled, profile.has(.writeSelection) {
             steps += write(range, from: selection.isEmpty ? selection.lowerBound : nil, context: context)
