@@ -127,7 +127,7 @@ extension PhysicalPlanner {
             if profile.has(.writeSelection) {
                 context.selection = range
                 let caret = selection.isEmpty ? selection.lowerBound : nil
-                return .steps(write(range, from: caret, context: context) + settle(context, profile: profile))
+                return .steps(settledWrite(range, from: caret, context: context, profile: profile))
             }
             return lineSelect(range, model: model, context: &context, profile: profile).or {
                 if context.breakAbove != nil {
@@ -219,7 +219,7 @@ extension PhysicalPlanner {
                     + (count > 0 ? [.press(target < start ? .selectLeft : .selectRight, count: count)] : [])
                     + settle(context, profile: profile)
             }
-            return write(range, context: context) + settle(context, profile: profile)
+            return settledWrite(range, context: context, profile: profile)
         }
         // Blind: the app owns the anchor. This deliberately ignores
         // `context.anchor` — mixing a stored engine offset with a live app

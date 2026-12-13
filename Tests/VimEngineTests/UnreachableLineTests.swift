@@ -521,6 +521,39 @@ func testUnreachableLines() {
     chipStart.perform([.setSelection(firstChip..<firstChip), .press(.right, count: 1)])
     precondition(chipStart.readSelection == firstChip..<firstChip, "the Sim's caret written at a chip's start stops the next arrow")
 
+    // LIN-3921, Slack's `D` on a folded line whose ⇧⌃E left the written caret: the key is blamed and ⇧→ selects in the same command.
+    for profile in [writeKeys, removing([.insertText, .typeOver], from: writeKeys)] {
+        for deaf in [false, true] {
+            var line = linearSim(profile)
+            line.learn(with: Sim.Learner(chromium: true, probed: profile))
+            line.type("j4l")
+            line.ignoredChords = deaf ? [Chord.paragraphEnd.shifted, .selectRight] : [Chord.paragraphEnd.shifted]
+            line.type("D")
+            precondition(line.blamed == [.lineEndKey] && line.retries == 1 && line.caret == 18)
+            if deaf {
+                precondition(line.text == linearSim(profile).text && line.audits.suffix(2).map(\.verdict) == [.noEffect, .noEffect])
+                precondition(line.bells == 1 && line.learner!.lessons.last!.settled.map(\.reach) == [.withdrawn] && line.profile.has(.lineEndKey))
+            } else {
+                precondition(line.text.split(separator: "\n")[1] == "Numb" && line.audits.suffix(2).map(\.verdict) == [.noEffect, .met])
+                precondition(line.bells == 0 && line.stays.isEmpty && line.learner!.lessons.last!.kept == [.lineEndKey])
+            }
+        }
+    }
+    // sol, round 1: in Slack's Quill list the first item's written caret reads before its marker, which is still where it was put.
+    let slackKeys = removing([.insertText, .typeOver], from: writeKeys)
+    for (caret, left) in [(0, "\nsecond line\nend"), (8, "abcdef\ns\nend")] {
+        var list = Sim(text: "abcdef\nsecond line\nend", caret: caret, profile: slackKeys)
+        list.emptyParagraphs = true
+        list.quill = true
+        list.listLines = ["1.", "2.", nil].map { Sim.ListLine(marker: $0, inline: true) }
+        list.emulatesKeys = true
+        list.readModel = .textContent
+        list.learn(with: Sim.Learner(chromium: true, probed: slackKeys))
+        list.ignoredChords = [Chord.paragraphEnd.shifted]
+        list.type("D")
+        precondition(list.text == left && list.blamed == [.lineEndKey] && list.retries == 1 && list.bells == 0, "caret \(caret)")
+    }
+
     let nativeDoc: [(String, String?)] = [
         ("Top paragraph", nil), ("First bullet", "\u{2022} "), ("Second bullet", "\u{2022} "), ("Nested one", "\u{25E6} "),
         ("", "\u{2022} "), ("After empty", "\u{2022} "), ("Middle paragraph", nil), ("Nine", "9. "), ("Ten longer", "10. "),
