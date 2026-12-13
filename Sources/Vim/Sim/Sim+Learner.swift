@@ -13,6 +13,8 @@ public extension Sim {
         public var versions: Versions
         public var chromium: Bool
         public var probed: CapabilityProfile
+        /// The web origin the Controller's surface would name.
+        public var origin: String?
         public var config: [Capability: ConfigChoice] = [:]
         public var sampling = OffsetsSampling()
         public var tally = Tally()
@@ -80,6 +82,9 @@ extension Sim {
             if markers && (current != .value || sampled) { reads.field.markers = markerReads }
         }
         reads.editor = EditorFacts(classes: fieldClasses)
+        if EditorFacts.isSlackComposer(editor: Surface.editor(classes: fieldClasses), origin: learner?.origin) {
+            reads.editor.insert(.slackComposer)
+        }
         let field = reads.field
         var observed = Learning.Observation(before: current, source: source)
         if var learner {

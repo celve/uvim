@@ -531,7 +531,8 @@ extension Controller {
                 adapter: binding.surface.adapter,
                 model: binding.beliefs?.readModel ?? ReadModel(answer: .value),
                 sampling: controller.sampling,
-                known: controller.document
+                known: controller.document,
+                facts: binding.facts
             )
             if reading.document != controller.document, let memo = reading.document {
                 Diag.document(controller.tracker.epoch, seq, memo)
@@ -651,7 +652,7 @@ extension Controller {
                 let reading = Snapshotter.snapshot(
                     of: binding.element, capabilities: profile, anchor: nil, cursor: controller.state.field.cursor,
                     adapter: binding.surface.adapter, model: binding.beliefs?.readModel ?? ReadModel(answer: .value),
-                    sampling: controller.sampling, known: controller.document
+                    sampling: controller.sampling, known: controller.document, facts: binding.facts
                 )
                 return (reading, AX.pastDeadline)
             }
@@ -819,7 +820,7 @@ extension Controller {
             Snapshotter.snapshot(
                 of: binding.element, capabilities: profile, anchor: nil, cursor: controller.state.field.cursor,
                 adapter: binding.surface.adapter, model: binding.beliefs?.readModel ?? ReadModel(answer: .value),
-                sampling: controller.sampling, known: controller.document
+                sampling: controller.sampling, known: controller.document, facts: binding.facts
             ).snapshot
         }
 
