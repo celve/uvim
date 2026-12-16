@@ -27,17 +27,22 @@
   <sub><b>Notes, TextEdit and Chrome.</b> A screen recording of uvim, with each key shown as it is pressed.</sub>
 </p>
 
-Type as usual, press **Esc**, and the text field you are in takes Vim's commands: `w` moves by word, `ciw`
-changes one, `dd` deletes a line, `/` searches and `.` repeats. uvim works through Accessibility, so Notes,
-TextEdit, Chrome, Linear, Notion and other apps need no plugin.
+## Features
 
-- **Vim's grammar, not only `hjkl`:** operators, motions, word objects, counts, registers, marks, search,
-  Visual mode and `.`.
-- **Careful where a field resists:** where it cannot write a field, uvim presses keys and checks each step,
-  beeping rather than editing the wrong text, and [learns](#browsers-and-electron-apps) what fails.
-- **Your shortcuts stay yours:** fields start in Insert mode, apps keep every ⌘ and ⌥ combination, and
-  terminals and code editors start Off.
-- **Private:** one permission, Accessibility, and no networking code beyond an update check that asks first.
+- **System-wide Vim.** Normal, Insert and Visual mode in the text fields of native apps such as Notes and
+  TextEdit, browsers such as Chrome and Dia, and Electron apps such as Linear and Notion. No plugin per app.
+- **Vim's grammar, not only `hjkl`.** Operators with motions and word objects, counts, registers, marks, `/`
+  search and `.` repeat ([What works](#what-works)).
+- **Autolearn.** Where uvim cannot write a field, it presses keys and checks each step where it can read the
+  field. A write or key that keeps failing in a kind of field is switched off there until the app updates, and
+  uvim remembers it ([how](#browsers-and-electron-apps)).
+- **Beeps instead of breaking your text.** When a check fails, uvim beeps and stops rather than edit the wrong
+  text.
+- **Your Mac stays yours.** Fields start in Insert mode, apps keep every ⌘ and ⌥ shortcut, terminals and code
+  editors start Off, and password fields are never touched.
+- **Private.** One permission, Accessibility, and no networking code of its own: the only traffic is an update
+  check that asks first ([Privacy](#privacy)).
+- **One command to install.** `brew install --cask celve/tap/uvim`, signed, notarized and self-updating.
 
 ## Install
 
@@ -45,17 +50,12 @@ TextEdit, Chrome, Linear, Notion and other apps need no plugin.
 brew install --cask celve/tap/uvim
 ```
 
-Or download the [latest release](https://github.com/celve/uvim/releases/latest), unzip it, and move `uvim.app`
-to `/Applications` before you first open it: Sparkle, which updates uvim, cannot update a copy run from
-Downloads or a disk image.
-
-Open uvim, and switch it on under **Accessibility** when macOS asks, the one permission it needs (if the prompt
-is gone, **Accessibility: not granted** in uvim's menu opens the list). uvim starts within a few seconds: the
-**!** leaves its menu-bar icon. New to Vim? The [tutorial](docs/tutorial.md) takes you through your first
-edits, in TextEdit.
-
-Releases are signed, notarized by Apple, and [update themselves](#updates) once you agree on the second launch;
-`brew upgrade` updates a Homebrew install too.
+Or [download the latest release](https://github.com/celve/uvim/releases/latest) and move `uvim.app` to
+`/Applications` before you first open it, so it can update itself. Open uvim and switch it on under
+**Accessibility** when macOS asks (**Accessibility: not granted** in its menu opens the list again). The **!**
+leaves its menu-bar icon within seconds; if it stays, see [Privacy](#privacy). Releases are signed, notarized
+and update themselves, and `brew upgrade` updates a Homebrew install. New to Vim? Try the
+[tutorial](docs/tutorial.md).
 
 <details>
 <summary><h3>Uninstalling</h3></summary>
@@ -146,9 +146,13 @@ and copy the app again; the permissions carry over while the same identity signs
 
 ## Using it
 
-A field starts in Insert mode. **Esc** enters Normal mode, leaves Visual mode and cancels a half-typed command;
-with nothing half-typed, it goes to the app, so press it twice to close a dialog. **⌃[** does the same and
-stays with uvim: choose it under **Normal Mode Key** to leave Esc to the apps.
+Press **Esc** for Normal mode and `i`, `a` or `o` to type again. In Normal mode with nothing half-typed, Esc
+still reaches the app, so press it twice to close a dialog; **⌃[** works like Esc and can take its place under
+**Normal Mode Key**. The menu-bar icon shows the mode, and **Vim in _App_** sets each app to **Auto**, **Off**
+or **Force**.
+
+<details>
+<summary><b>Menu-bar icons</b></summary>
 
 | Menu-bar icon | Meaning |
 |---|---|
@@ -158,10 +162,7 @@ stays with uvim: choose it under **Normal Mode Key** to leave Esc to the apps.
 | Slashed square | **Vim Mode** is off |
 | **!** | Accessibility is not granted, or the input tap is not running |
 
-In Normal mode apps keep every ⌘ and ⌥ combination and most ⌃ ones, so ⌃A, ⌃E and ⌃K work as usual, and a
-key uvim does not know beeps instead of typing. The menu is uvim's whole interface: **Vim Mode** turns it off
-everywhere, **Vim in _App_** sets an app to **Auto**, **Off** or **Force**, and **Capabilities in _App_**
-shows and overrides what uvim can do in the current field.
+</details>
 
 <details>
 <summary><b>Keys, input methods and the menu in full</b></summary>
@@ -233,7 +234,7 @@ uvim also stands aside while macOS has Secure Event Input on, as it does in a pa
 
 ## What works
 
-A subset of Vim. In a field uvim can read and write, as in most native Mac apps:
+A subset of Vim, in fields uvim can read and write, as in most native Mac apps:
 
 | | |
 |---|---|
@@ -247,36 +248,40 @@ A subset of Vim. In a field uvim can read and write, as in most native Mac apps:
 | **Counts** | Most commands take one, up to 999,999,999 as in Vim. `gg` `G` `C` `D`, the Insert commands, `u` and ⌃R ignore it, and `r` `p` `P` beep above 1,000 |
 | **Registers** | `"a`–`"z` (`"A`–`"Z` append), `"0`–`"9`, `"-`, `"_`, `".`, `"/`, kept until uvim quits. `"+p` and `"*p` paste the Mac clipboard, but a yank does not copy to it |
 
+`:` commands, macros, `z` commands and text objects other than words beep instead.
+
+<details>
+<summary><b>Everything that beeps</b></summary>
+
 These beep instead: `:` and `q`, after which the keys you type run as Normal-mode commands; `@`; `z`
 commands; the operators `=` `!` `gq` `gw`; text objects other than words (`ip` `i(` `i"` `it` …); the
 motions `ge` `%` `(` `)` `H` `M` `L` `*` `#` `[[` `]]`; and `g-` `g+` `&` `gR` `Q`. So do `{` `}` `gj`
 `gk`, unless [the app's own keys](#native-word-paragraph-and-page-keys) are on.
 
+</details>
+
 ## Where it works
 
-uvim works in text fields it can find through Accessibility, and how much it can do depends on the app. It is a
-subset of Vim, not all of it: [What works](#what-works) lists the commands.
-
-| Where | Examples | What uvim does there |
-|---|---|---|
-| Most native Mac apps | Notes, TextEdit | Reads and writes the field and sets its selection, so Normal mode also draws a block cursor |
-| Chromium browsers and Electron apps | Chrome, Dia, Linear, Notion | Reads most fields and writes them where the field allows; elsewhere it presses keys, checks each step where it can read the field and [learns](#browsers-and-electron-apps) what fails. In a field it cannot read, moves are approximate and some commands beep |
-| Terminals and code editors | Terminal, iTerm2, VS Code, Xcode, Zed, JetBrains IDEs | Starts **Off**, so their keys stay theirs; choose **Auto** for one in the menu |
-| Apps that expose no text field | | Stands aside until you choose **Force** for the app, which drives its window with arrow keys and ⌘Z, ⌘X, ⌘C and ⌘V |
-| Password fields | | Never works there |
+| Where | What uvim does there |
+|---|---|
+| Most native Mac apps, such as Notes and TextEdit | Reads and writes the field, with a block cursor in Normal mode |
+| Chromium browsers and Electron apps, such as Chrome, Dia, Linear and Notion | Reads most fields and writes them where it can; elsewhere it presses keys and [learns](#browsers-and-electron-apps). In a field it cannot read, moves are approximate and some commands beep |
+| Terminals and code editors | Off by default, so their keys stay theirs; choose **Auto** in the menu to change that |
+| Apps that expose no text field | Off until you choose **Force**, which drives the window with arrow keys and ⌘Z, ⌘X, ⌘C and ⌘V |
+| Password fields | Never |
 
 ## Browsers and Electron apps
 
-Chromium browsers and Electron apps let uvim read a field, and some let it set the selection too. Where a field
-takes no writes, or uvim has learned that they fail, uvim presses keys instead (arrows, ⌃A and ⌃E, ⌘↑ and ⌘↓),
-draws no block cursor, and checks the field after each step: when the field does not answer as planned, it
-beeps and stops rather than edit the wrong text.
+Where a field takes no writes, or uvim has learned that they fail, uvim presses keys instead (arrows, ⌃A and ⌃E,
+⌘↑ and ⌘↓) with no block cursor, and checks each step where it can read the field. A write or app key that
+fails its check three commands in a row is switched off for fields like that one until the app updates; the
+app's own word and paragraph keys, and a text write the field accepts and then ignores, go off after one
+failure. Failures under **Force**, on a capability you set yourself, and a few others such as a Backspace the
+field ignores only stop the command. **Capabilities** in the menu lists what was learned, **Try Again** forgets
+it, and **On …** and **Off …** override it, kept in [a file you can edit](#the-beliefs-file).
 
-**uvim learns.** A write or app key that fails its check three commands in a row is switched off for fields
-like that one until the app updates; the app's own word and paragraph keys, and a text write the field accepts
-and then ignores, go off after one failure. Some failures, such as a Backspace the field ignores, only stop the
-command. **Capabilities** lists what was switched off, **Try Again** forgets it, and **On …** and **Off …**
-override it, kept in [a file you can edit](#the-beliefs-file).
+<details>
+<summary><b>What else differs there</b></summary>
 
 - `o` and `O` paste their new line, because ⏎ could send a message.
 - Where each block of a page is a field of its own, as in **Notion**, `j` and `k` move by the rows you see and
@@ -288,6 +293,8 @@ override it, kept in [a file you can edit](#the-beliefs-file).
 - In a popup list such as Linear's ⌘K menu, pick the row from Insert mode.
 
 [How uvim presses keys there](#native-keys) is under Development.
+
+</details>
 
 <details>
 <summary><b>The full account</b></summary>
@@ -356,8 +363,8 @@ app's own keys: see [Native word, paragraph and page keys](#native-word-paragrap
 
 uvim needs one permission, **Accessibility**, under which it reads and edits the focused field, posts keys and
 runs its keyboard tap. The tap sees every key you press, but uvim acts only on keys typed into a field it is
-working in. It never asks for **Input Monitoring**; where that is switched off for uvim, macOS refuses the tap,
-and the menu shows an **Input Monitoring** row to switch it on there and reopen uvim
+working in. It never asks for **Input Monitoring**, but where that is switched off for uvim, macOS refuses the
+tap: switch it on in the list the menu's **Input Monitoring** row opens, then quit and reopen uvim
 ([why](#accessibility-and-the-keyboard-tap)).
 
 - **Network.** uvim has no microphone, keychain or networking code of its own; a release build's only traffic
@@ -372,9 +379,10 @@ and the menu shows an **Input Monitoring** row to switch it on there and reopen 
 
 ## Reporting a bug
 
-Open an [issue](https://github.com/celve/uvim/issues) with your macOS version, uvim's version (Finder's Get Info shows it), the app (and site),
-the keys you typed, what happened and what you expected, and a screenshot of the **Capabilities** menu. Attach
-the last hour of uvim's log, after reading it, since it names apps and sites:
+Open an [issue](https://github.com/celve/uvim/issues) with your macOS version, uvim's version (Finder's Get
+Info, or `git rev-parse --short HEAD` for a build from source), the app (and site), the keys you typed, what
+happened and what you expected, and a screenshot of the **Capabilities** menu. Attach the last hour of uvim's
+log, after reading it, since it names apps and sites:
 
 ```sh
 log show --predicate 'subsystem == "io.github.celve.uvim"' --last 1h --info --debug > uvim.log
