@@ -20,22 +20,11 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/demo.gif" width="760" alt="A screen recording of uvim in three apps. In Notes, dw deletes a word and . repeats it. In TextEdit, 2dd deletes two lines. In Chrome, F then 3 jumps back to “3pm”, ct, deletes up to the comma, and typing “noon” fills the gap. Back in Notes, Esc enters Normal mode, /teh ⏎ finds a typo, ciw deletes it and typing “the” fixes it, n finds the next one, and . fixes it too. It ends on uvim’s name, www.uvim.app and the Homebrew command.">
+  <img src="docs/images/demo.gif" width="760" alt="A screen recording of uvim in five apps. In Notes, dw deletes a word and . repeats it. In TextEdit, 2dd deletes two lines. In Chrome, on DeepL’s translator, F then 3 jumps back to “3pm”, ct, deletes up to the comma, and typing “noon” fills the gap. In Stickies, on a party checklist, o opens a line below “Book the venue” and “Send the invites” is typed into it. Back in Notes, Esc enters Normal mode, /teh ⏎ finds a typo, ciw deletes it and typing “the” fixes it, n finds the next one, and . fixes it too. In TextEdit, 4~ turns “nasa” into “NASA”. In Safari, on DeepL’s translator, in “Meet me at the north door.”, C deletes from “north” to the end of the line and “main gate.” is typed in its place. In Notes, A adds “ before noon” at the end of “Pick up the cake”. It ends on uvim’s name, www.uvim.app and the Homebrew command.">
 </p>
 
 <p align="center">
-  <sub><b>Notes, TextEdit and Chrome.</b> A screen recording of uvim, with each key shown as it is pressed.</sub>
-</p>
-
-<p align="center">
-  <img src="docs/images/demo-stickies.gif" width="400" alt="A screen recording of uvim in Stickies. On a party checklist, o opens a line below “Book the venue”, “Send the invites” is typed into it, and Esc returns to Normal mode.">
-  <img src="docs/images/demo-textedit.gif" width="400" alt="A screen recording of uvim in TextEdit. In “Send the slides to nasa by Friday.”, 4~ turns “nasa” into “NASA”.">
-  <img src="docs/images/demo-safari.gif" width="400" alt="A screen recording of uvim in Safari, on DeepL’s translator. In “Meet me at the north door.”, C deletes from “north” to the end of the line, “main gate.” is typed in its place, and Esc returns to Normal mode.">
-  <img src="docs/images/demo-notes.gif" width="400" alt="A screen recording of uvim in Notes. A adds “ before noon” at the end of “Pick up the cake”, and Esc returns to Normal mode.">
-</p>
-
-<p align="center">
-  <sub><b>Stickies, TextEdit, Safari and Notes.</b> More of Vim, one command in each app: <code>o</code>, <code>4~</code>, <code>C</code> and <code>A</code>.</sub>
+  <sub><b>Notes, TextEdit, Chrome, Stickies and Safari.</b> A screen recording of uvim, with each key shown as it is pressed.</sub>
 </p>
 
 ## Features
