@@ -29,15 +29,15 @@
 
 ## Features
 
-- **System-wide Vim.** Normal, Insert and Visual mode in the text fields of native apps such as Notes and
-  TextEdit, browsers such as Chrome and Dia, and Electron apps such as Linear and Notion. No plugin per app.
+- **System-wide Vim.** Normal and Insert mode, and Visual mode where uvim can read the field, in the text fields
+  of native apps such as Notes and TextEdit, browsers such as Chrome and Dia, and Electron apps such as Linear
+  and Notion ([Where it works](#where-it-works)). No plugin per app.
 - **Vim's grammar, not only `hjkl`.** Operators with motions and word objects, counts, registers, marks, `/`
   search and `.` repeat ([What works](#what-works)).
-- **Autolearn.** Where uvim cannot write a field, it presses keys and checks each step where it can read the
-  field. A write or key that keeps failing in a kind of field is switched off there until the app updates, and
-  uvim remembers it ([how](#browsers-and-electron-apps)).
-- **Beeps instead of breaking your text.** When a check fails, uvim beeps and stops rather than edit the wrong
-  text.
+- **Autolearn.** Where uvim cannot write a field, it presses keys and, where it can read the field, checks the
+  result of each step: when one does not land as planned, uvim undoes it and tries another way where it can, and
+  otherwise beeps and stops. It learns which edits work in each kind of field and remembers that until the app
+  updates ([how](#browsers-and-electron-apps)).
 - **Your Mac stays yours.** Fields start in Insert mode, apps keep every ⌘ and ⌥ shortcut, terminals and code
   editors start Off, and password fields are never touched.
 - **Private.** One permission, Accessibility, and no networking code of its own: the only traffic is an update
@@ -50,8 +50,8 @@
 brew install --cask celve/tap/uvim
 ```
 
-Or [download the latest release](https://github.com/celve/uvim/releases/latest) and move `uvim.app` to
-`/Applications` before you first open it, so it can update itself. Open uvim and switch it on under
+Or [download the latest release](https://github.com/celve/uvim/releases/latest), unzip it, and move `uvim.app`
+to `/Applications` before you first open it, so it can update itself. Open uvim and switch it on under
 **Accessibility** when macOS asks (**Accessibility: not granted** in its menu opens the list again). The **!**
 leaves its menu-bar icon within seconds; if it stays, see [Privacy](#privacy). Releases are signed, notarized
 and update themselves, and `brew upgrade` updates a Homebrew install. New to Vim? Try the
