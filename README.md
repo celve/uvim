@@ -27,6 +27,17 @@
   <sub><b>Notes, TextEdit and Chrome.</b> A screen recording of uvim, with each key shown as it is pressed.</sub>
 </p>
 
+<p align="center">
+  <img src="docs/images/demo-stickies.gif" width="400" alt="A screen recording of uvim in Stickies. On a party checklist, o opens a line below “Book the venue”, “Send the invites” is typed into it, and Esc returns to Normal mode.">
+  <img src="docs/images/demo-textedit.gif" width="400" alt="A screen recording of uvim in TextEdit. In “Send the slides to nasa by Friday.”, 4~ turns “nasa” into “NASA”.">
+  <img src="docs/images/demo-safari.gif" width="400" alt="A screen recording of uvim in Safari, on DeepL’s translator. In “Meet me at the north entrance at noon.”, C deletes from “north” to the end of the line, “main gate at six.” is typed in its place, and Esc returns to Normal mode.">
+  <img src="docs/images/demo-notes.gif" width="400" alt="A screen recording of uvim in Notes. A adds “ before noon” at the end of “Pick up the cake”, and Esc returns to Normal mode.">
+</p>
+
+<p align="center">
+  <sub><b>Stickies, TextEdit, Safari and Notes.</b> More of Vim, one command in each app: <code>o</code>, <code>4~</code>, <code>C</code> and <code>A</code>.</sub>
+</p>
+
 ## Features
 
 - **System-wide Vim.** Normal and Insert mode, and Visual mode where uvim can read the field, in the text fields
@@ -452,7 +463,7 @@ uvim/
 ├── .github/workflows/          # release.yml: a release from GitHub's runners; release-rehearsal.yml
 │                               #   rehearses it on pull requests, short of notarizing
 ├── docs/
-│   ├── images/                 # the README's icon and demo
+│   ├── images/                 # the README's icon and demos
 │   └── release-notes/          # <version>.md: what that version's release notes open with
 ├── scripts/
 │   ├── appcast/                # the Sparkle feed's reader and merger sparkle-release.sh builds
