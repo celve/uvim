@@ -5,13 +5,14 @@
 <h1 align="center">uvim</h1>
 
 <p align="center">
-  <b>Vim's modal editing in the text fields of your Mac.</b><br>
-  A menu-bar app for macOS 14 or later. Free software under the GNU GPL.
+  <b>System-wide Vim editing for macOS text fields.</b><br>
+  Vim motions and editing commands in Notes, TextEdit, Chrome and other supported apps.<br>
+  A menu-bar app for macOS 14 or later. Free and open source under the GNU GPL.
 </p>
 
 <p align="center">
   <a href="https://github.com/celve/uvim/releases/latest"><b>Download</b></a> ·
-  <a href="https://uvim.app">Home page</a> ·
+  <a href="https://www.uvim.app/">Home page</a> ·
   <a href="docs/tutorial.md">Tutorial</a> ·
   <a href="#what-works">What works</a> ·
   <a href="#development">Development</a>
@@ -23,7 +24,7 @@
 
 <p align="center">
   <sub><b>Notes, TextEdit and Chrome.</b> A screen recording of uvim, with each key shown as it is pressed.
-  The home page has <a href="https://uvim.app">more demos</a>.</sub>
+  The <a href="https://www.uvim.app/">home page</a> has more demos.</sub>
 </p>
 
 uvim reads and edits the focused field through Accessibility, and takes the keys it needs with a keyboard
