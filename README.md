@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/demo.gif" width="760" alt="A screen recording of uvim in three apps. In Notes, dw deletes a word and . repeats it. In TextEdit, 2dd deletes two lines. In Chrome, F3 jumps back to “3pm” and ct, changes it to “noon”. Back in Notes, Esc enters Normal mode, /teh ⏎ finds a typo, ciw fixes it, n finds the next one, and . fixes it too.">
+  <img src="docs/images/demo.gif" width="760" alt="A screen recording of uvim in three apps. In Notes, dw deletes a word and . repeats it. In TextEdit, 2dd deletes two lines. In Chrome, F then 3 jumps back to “3pm”, ct, deletes up to the comma, and typing “noon” fills the gap. Back in Notes, Esc enters Normal mode, /teh ⏎ finds a typo, ciw deletes it and typing “the” fixes it, n finds the next one, and . fixes it too. It ends on uvim’s name, www.uvim.app and the Homebrew command.">
 </p>
 
 <p align="center">
