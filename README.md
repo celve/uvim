@@ -30,7 +30,7 @@
 <p align="center">
   <img src="docs/images/demo-stickies.gif" width="400" alt="A screen recording of uvim in Stickies. On a party checklist, o opens a line below “Book the venue”, “Send the invites” is typed into it, and Esc returns to Normal mode.">
   <img src="docs/images/demo-textedit.gif" width="400" alt="A screen recording of uvim in TextEdit. In “Send the slides to nasa by Friday.”, 4~ turns “nasa” into “NASA”.">
-  <img src="docs/images/demo-safari.gif" width="400" alt="A screen recording of uvim in Safari, on DeepL’s translator. In “Meet me at the north entrance at noon.”, C deletes from “north” to the end of the line, “main gate at six.” is typed in its place, and Esc returns to Normal mode.">
+  <img src="docs/images/demo-safari.gif" width="400" alt="A screen recording of uvim in Safari, on DeepL’s translator. In “Meet me at the north door.”, C deletes from “north” to the end of the line, “main gate.” is typed in its place, and Esc returns to Normal mode.">
   <img src="docs/images/demo-notes.gif" width="400" alt="A screen recording of uvim in Notes. A adds “ before noon” at the end of “Pick up the cake”, and Esc returns to Normal mode.">
 </p>
 
