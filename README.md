@@ -5,17 +5,23 @@
 <h1 align="center">uvim</h1>
 
 <p align="center">
-  <b>System-wide Vim editing for macOS text fields.</b><br>
-  Vim motions and editing commands in Notes, TextEdit, Chrome and other supported apps.<br>
-  A menu-bar app for macOS 14 or later. Free and open source under the GNU GPL.
+  <b>System-wide Vim mode for macOS.</b><br>
+  Vim motions and editing commands in the text fields of your Mac: Notes, TextEdit, Chrome, Linear, Notion<br>
+  and other supported apps. A free, open-source menu-bar app for macOS 14 or later.
 </p>
 
 <p align="center">
+  <a href="https://www.uvim.app/"><b>www.uvim.app</b></a> ·
   <a href="https://github.com/celve/uvim/releases/latest"><b>Download</b></a> ·
-  <a href="https://www.uvim.app/">Home page</a> ·
+  <a href="#install">Install</a> ·
   <a href="docs/tutorial.md">Tutorial</a> ·
+  <a href="#where-it-works">Where it works</a> ·
   <a href="#what-works">What works</a> ·
   <a href="#development">Development</a>
+</p>
+
+<p align="center">
+  <code>brew install --cask celve/tap/uvim</code>
 </p>
 
 <p align="center">
@@ -27,18 +33,33 @@
   The <a href="https://www.uvim.app/">home page</a> has more demos.</sub>
 </p>
 
-uvim reads and edits the focused field through Accessibility, and takes the keys it needs with a keyboard
-event tap. Type as usual, and press **Esc** for Normal mode.
+uvim gives your Mac a system-wide Vim mode. Type as usual, press **Esc**, and the text field you are in takes
+Vim's Normal-mode commands: `w` and `b` move by word, `ciw` changes one, `dd` deletes a line, `/` searches and
+`.` repeats the last change. uvim reads and edits the focused field through Accessibility, and takes the keys
+it needs with a keyboard event tap, so no app needs a plugin.
 
 - **Vim's grammar, not only `hjkl`.** Operators with motions and word objects, counts, registers, marks,
   search, Visual mode and `.` ([What works](#what-works)).
-- **Native apps, browsers and Electron apps.** Where a field takes no writes, uvim presses keys instead and
-  checks the field after each step: when the field does not answer as planned, it beeps and stops rather than
-  edit the wrong text. It also [learns](#browsers-and-electron-apps) what each kind of field supports.
+- **Careful where a field resists.** Where a field takes no writes, uvim presses keys instead and checks the
+  field after each step: when the field does not answer as planned, it beeps and stops rather than edit the
+  wrong text. It also [learns](#browsers-and-electron-apps) what each kind of field supports.
 - **Your shortcuts stay yours.** A field starts in Insert mode, apps keep every ⌘ and ⌥ combination, and
   terminals and code editors start Off.
 - **Private.** No networking code of its own: a release's only traffic is the update check, which asks first
   ([Privacy](#privacy)).
+
+## Where it works
+
+uvim works in text fields it can find through Accessibility, and how much it can do depends on the app. It is a
+subset of Vim, not all of it: [What works](#what-works) lists the commands.
+
+| Where | Examples | What uvim does there |
+|---|---|---|
+| Most native Mac apps | Notes, TextEdit | Reads and writes the field and sets its selection, so Normal mode also draws a block cursor |
+| Chromium browsers and Electron apps | Chrome, Dia, Linear, Notion | Reads the field and writes it where the field allows; elsewhere it presses keys, checks each step and [learns](#browsers-and-electron-apps) what fails |
+| Terminals and code editors | Terminal, iTerm2, VS Code, Xcode, Zed, JetBrains IDEs | Starts **Off**, since they have Vim modes of their own; choose **Auto** for one in the menu |
+| Apps that expose no text field | | Stands aside until you choose **Force** for the app, which drives its window with arrow keys and ⌘Z, ⌘X, ⌘C and ⌘V |
+| Password fields | | Never works there |
 
 ## Install
 
