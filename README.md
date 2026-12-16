@@ -56,8 +56,8 @@ subset of Vim, not all of it: [What works](#what-works) lists the commands.
 | Where | Examples | What uvim does there |
 |---|---|---|
 | Most native Mac apps | Notes, TextEdit | Reads and writes the field and sets its selection, so Normal mode also draws a block cursor |
-| Chromium browsers and Electron apps | Chrome, Dia, Linear, Notion | Reads the field and writes it where the field allows; elsewhere it presses keys, checks each step and [learns](#browsers-and-electron-apps) what fails |
-| Terminals and code editors | Terminal, iTerm2, VS Code, Xcode, Zed, JetBrains IDEs | Starts **Off**, since they have Vim modes of their own; choose **Auto** for one in the menu |
+| Chromium browsers and Electron apps | Chrome, Dia, Linear, Notion | Reads most fields and writes them where the field allows; elsewhere it presses keys, checks each step where it can read the field and [learns](#browsers-and-electron-apps) what fails. In a field it cannot read, moves are approximate and some commands beep |
+| Terminals and code editors | Terminal, iTerm2, VS Code, Xcode, Zed, JetBrains IDEs | Starts **Off**, so their keys stay theirs; choose **Auto** for one in the menu |
 | Apps that expose no text field | | Stands aside until you choose **Force** for the app, which drives its window with arrow keys and ⌘Z, ⌘X, ⌘C and ⌘V |
 | Password fields | | Never works there |
 
