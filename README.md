@@ -270,6 +270,8 @@ motions `ge` `%` `(` `)` `H` `M` `L` `*` `#` `[[` `]]`; and `g-` `g+` `&` `gR` `
 | Apps that expose no text field | Off until you choose **Force**, which drives the window with arrow keys and ⌘Z, ⌘X, ⌘C and ⌘V |
 | Password fields | Never |
 
+Guides: [Apple Notes](https://www.uvim.app/guides/apple-notes) · [Compared with kindaVim](https://www.uvim.app/kindavim-alternative)
+
 ## Browsers and Electron apps
 
 Where a field takes no writes, or uvim has learned that they fail, uvim presses keys instead (arrows, ⌃A and ⌃E,
