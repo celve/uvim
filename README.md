@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="128" height="128" alt="uvim's icon: a u on a dark tile">
+  <img src="docs/images/icon.png" width="128" height="128" alt="uvim's icon: a V's arm behind a glass block cursor on a black tile">
 </p>
 
 <h1 align="center">uvim</h1>
@@ -1247,5 +1247,3 @@ your option) any later version. It is distributed WITHOUT ANY WARRANTY; see [LIC
 the full terms.
 
 Builds embed [Sparkle](https://sparkle-project.org), which carries its own MIT license.
-The icon's letter is the u of [Nunito](https://github.com/googlefonts/nunito) Bold, a font under the SIL Open Font
-License.

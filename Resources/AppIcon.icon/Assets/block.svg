@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Refract v1: a satin V arm tucked behind a frosted glass block cursor. -->
+  <defs><linearGradient id="frost" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#f5f9ff"/><stop offset="0.52" stop-color="#c4d2e8"/><stop offset="1" stop-color="#8b9cb8"/></linearGradient></defs>
+  <path d="M518.0 350.0A46.0 46.0 0 0 1 564.0 304.0L666.0 304.0A50.0 50.0 0 0 1 716.0 354.0L716.0 670.0A50.0 50.0 0 0 1 666.0 720.0L564.0 720.0A46.0 46.0 0 0 1 518.0 674.0Z" fill="url(#frost)"/>
+</svg>
