@@ -19,8 +19,10 @@ public enum FieldProber {
             kAXPositionAttribute,            // 6
             kAXSizeAttribute,                // 7
         ], of: element)
+        let length = reads.int(2)
+        let value = FieldReads.probeValue(reads.string(0), noValue: reads.error(0) == .noValue, length: length)
         let standIn = StandInField.matches(
-            role: reads.string(5), value: reads.string(0), frame: reads.frame(position: 6, size: 7), displays: AX.displayBounds
+            role: reads.string(5), value: value, frame: reads.frame(position: 6, size: 7), displays: AX.displayBounds
         ) {
             let walk = known ?? AX.enclosingWebArea(of: element)
             guard walk.blank != nil else { return false }
@@ -28,7 +30,7 @@ public enum FieldProber {
             return true
         }
         let profile = CapabilityProfile.probed(
-            text: reads.string(0) != nil, caret: reads.range(1) != nil, length: reads.int(2) != nil,
+            text: value != nil, caret: reads.range(1) != nil, length: length != nil,
             selectedText: reads.string(3) != nil, standIn: standIn,
             settable: { (AX.rangeSettable(element), AX.isInsertable(element)) }
         )

@@ -39,6 +39,11 @@ public enum OffsetsAnswer: String, Codable, CaseIterable, Equatable, Sendable {
 }
 
 public extension FieldReads {
+    /// Apple Notes reports AXError.noValue for an empty note and returns a string once typing starts.
+    static func probeValue(_ value: String?, noValue: Bool, length: Int?) -> String? {
+        value ?? (noValue && length == 0 ? "" : nil)
+    }
+
     /// Chromium writes a U+FFFC into its text for each element with no text; `AXValue` has none.
     static func withoutAttachments(_ text: String) -> String {
         String(decoding: text.utf16.filter { $0 != 0xFFFC }, as: UTF16.self)

@@ -16,11 +16,12 @@ func testStandInFields() {
     }
     precondition(standIn())
     precondition(standIn(value: ""))
+    precondition(standIn(value: FieldReads.probeValue(nil, noValue: true, length: 0)))
     precondition(standIn(value: "\u{2060}\u{FEFF}"))
     precondition(standIn(frame: CGRect(x: 684, y: 117, width: 0, height: 400)))
     precondition(standIn(frame: CGRect(x: 684, y: -10117, width: 625, height: 20)), "on no display")
     precondition(standIn(frame: CGRect(x: 684, y: 117, width: 625, height: 1), displays: []))
-    precondition(walks == 6)
+    precondition(walks == 7)
 
     walks = 0
     // Docs with braille support on mirrors the document in the same field, which uvim reads.
@@ -53,4 +54,32 @@ func testStandInFields() {
     // ⌥→ stops at the word's end, as Cocoa's does, so the space stays.
     docs.type("dw")
     precondition(docs.text == " two\nthree" && docs.pasteboard == "one", docs.text.debugDescription)
+}
+
+func testEmptyNote() {
+    let value = FieldReads.probeValue(nil, noValue: true, length: 0)
+    let probed = CapabilityProfile.probed(
+        text: value != nil, caret: true, length: true, selectedText: true, standIn: false, settable: { (true, true) }
+    )
+    let config: [Capability: ConfigChoice] = [.nativeMotions: ConfigChoice(seededOff: true)]
+    let profile = CapabilityResolver.resolve(probed: probed, config: config, learned: []).profile
+    var note = Sim(text: "", state: VimState(field: .entry), profile: profile)
+    note.emulatesKeys = true
+    note.type("Teh cat sat on the mat")
+    note.feed("<Esc>")
+    note.type("/sat")
+    note.feed("<CR>")
+    let match = note.selection
+    note.type("ciwsits")
+    note.feed("<Esc>")
+    precondition(note.bells == 0 && match == 8..<9, "bells=\(note.bells) match=\(match)")
+    precondition(note.text == "Teh cat sits on the mat" && note.pasteboard == nil)
+    precondition(Capability.nativeKeys.allSatisfy(profile.has))
+
+    let off = CapabilityResolver.resolve(probed: probed, config: [.readText: ConfigChoice(override: .off)], learned: [])
+    precondition(!off.profile.has(.readText) && !off.profile.has(.wholeDocument))
+    precondition(FieldReads.probeValue(nil, noValue: false, length: 0) == nil)
+    precondition(FieldReads.probeValue(nil, noValue: true, length: nil) == nil)
+    precondition(FieldReads.probeValue(nil, noValue: true, length: 3) == nil)
+    precondition(FieldReads.probeValue("cat", noValue: false, length: nil) == "cat")
 }
