@@ -168,9 +168,11 @@ private struct ChecklistView: View {
                         if vimOn {
                             Waiting("Waiting for Normal mode…")
                         } else {
-                            Label("Vim Mode is switched off, so keys only type. Switch on **Vim Mode** in uvim's menu first.",
-                                  systemImage: MenuBarIcon.off.symbolName)
-                                .foregroundStyle(.orange)
+                            Label {
+                                Text("Vim Mode is switched off, so keys only type. Switch on **Vim Mode** in uvim's menu first.")
+                            } icon: {
+                                Image(systemName: MenuBarIcon.off.symbolName).foregroundStyle(.orange)
+                            }
                         }
                     }
                 }
