@@ -25,4 +25,14 @@ precondition(updateChannels(stored: nil) == [], "stable until the user opts in")
 precondition(updateChannels(stored: true) == ["beta"])
 precondition(updateChannels(stored: false) == [])
 
+func firstCommandDone(stored value: Bool?) -> Bool {
+    UserDefaults.standard.setVolatileDomain(
+        value.map { [Prefs.firstCommandDoneKey: $0] } ?? [:], forName: UserDefaults.argumentDomain
+    )
+    return Prefs.firstCommandDone
+}
+
+precondition(!firstCommandDone(stored: nil), "Get Started's last step waits until uvim first sees Normal mode")
+precondition(firstCommandDone(stored: true))
+
 print("Prefs tests passed")

@@ -32,7 +32,7 @@ ifneq ($(and $(SIGN),$(filter dist publish,$(MAKECMDGOALS))),)
 $(error SIGN is for local builds: installs keep their grants only under project.yml's identity)
 endif
 
-.PHONY: all gen build run release dist publish clean distclean test test-pasteboard test-beliefs test-prefs test-tap test-keys test-appcast
+.PHONY: all gen build run release dist publish clean distclean test test-pasteboard test-beliefs test-prefs test-tap test-keys test-appcast test-help
 
 all: build
 
@@ -77,6 +77,12 @@ test-tap:
 	@mkdir -p $(DERIVED)
 	@swiftc -o $(DERIVED)/tap-test Sources/Core/TapStanding.swift Tests/TapStandingTests/main.swift
 	@$(DERIVED)/tap-test
+
+# Which Get Started step the Help window shows, when it opens by itself and on which tab: no window, no grant.
+test-help:
+	@mkdir -p $(DERIVED)
+	@swiftc -o $(DERIVED)/help-test Sources/Core/TapStanding.swift Sources/Core/HelpGuide.swift Tests/HelpGuideTests/main.swift
+	@$(DERIVED)/help-test
 
 # The tap's key text, re-resolved where a poster's modifiers lag a key behind: reads the current layout, assumed U.S.-family.
 test-keys:
