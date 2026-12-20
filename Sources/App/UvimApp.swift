@@ -289,7 +289,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var beliefsReadable = true
     @Published private(set) var loginItem: LoginItem.State = .off
     @Published var vimEnabled = true {
-        didSet { controller.enabled = vimEnabled }
+        didSet {
+            controller.enabled = vimEnabled
+            syncHelp()
+        }
     }
     @Published var normalModeKey = Prefs.normalModeKey {
         didSet {
@@ -394,7 +397,8 @@ final class AppModel: ObservableObject {
                 trusted: accessibilityTrusted, tap: tap, startedTrusted: startedTrusted,
                 handoverFailed: handoverFailed, firstCommandDone: Prefs.firstCommandDone
             ),
-            normalKey: normalModeKey == .escape ? "Esc" : "⌃["
+            normalKey: normalModeKey == .escape ? "Esc" : "⌃[",
+            vimOn: vimEnabled
         )
     }
 
