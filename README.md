@@ -51,9 +51,9 @@ brew install --cask celve/tap/uvim
 ```
 
 Or [download the latest release](https://github.com/celve/uvim/releases/latest), unzip it, and move `uvim.app`
-to `/Applications` before you first open it, so it can update itself. Open uvim and switch it on under
-**Accessibility** when macOS asks (**Accessibility: not granted** in its menu opens the list again). The **!**
-leaves its menu-bar icon within seconds; if it stays, see [Privacy](#privacy). Releases are signed, notarized
+to `/Applications` before you first open it, so it can update itself. Open uvim: its **uvim Help** window walks
+you through switching it on under **Accessibility**, and opens again from **uvim Help…** in its menu or when you
+open uvim again. The **!** leaves its menu-bar icon within seconds; if it stays, see [Privacy](#privacy). Releases are signed, notarized
 and update themselves, and `brew upgrade` updates a Homebrew install. New to Vim? Try the
 [tutorial](docs/tutorial.md).
 
@@ -218,8 +218,8 @@ The menu is uvim's whole interface:
     reading it, with arrow keys and ⌘Z, ⌘X, ⌘C and ⌘V, and a click returns to Insert mode.
 - **Capabilities in _App_** shows what uvim can do in the current field, starting with what it learned to
   switch off in fields like it, and lets you override it; a badge on it counts what is off here.
-- The status rows report the input tap and Accessibility, and the Accessibility row opens its System Settings
-  pane. An **Input Monitoring** row joins them only where macOS refuses uvim its tap
+- The status rows report the input tap and Accessibility. Until Accessibility is granted its row opens the Help
+  window's Get Started, and after that its System Settings pane. An **Input Monitoring** row joins them only where macOS refuses uvim its tap
   ([Accessibility and the keyboard tap](#accessibility-and-the-keyboard-tap)).
 - [**Start at Login**](#start-at-login) and, below it, **Open Beliefs File**, which opens the
   file that keeps your choices and what uvim has learned.
@@ -227,6 +227,10 @@ The menu is uvim's whole interface:
   it reads **Update to uvim _X_…** instead. **Check for Updates Automatically** switches the daily check
   on or off, and **Receive Beta Updates** offers betas as well as releases. A Debug build has none of
   these rows ([Updates](#updates)).
+- **uvim Help…** opens the Help window, uvim's only window: **Get Started** checks off Accessibility and your
+  first command, **Keys** and **Icons** are a cheat sheet, and each links the [tutorial](docs/tutorial.md). It
+  opens by itself only at a launch without Accessibility, and on Get Started until setup is done. Opening uvim
+  while it runs, from Finder, Spotlight or Launchpad, shows it too, in case the menu bar hides uvim's icon.
 
 uvim also stands aside while macOS has Secure Event Input on, as it does in a password field.
 
@@ -415,8 +419,9 @@ The Xcode project is generated from [`project.yml`](project.yml) by XcodeGen and
 | `make test`      | Run the pure engine's tests: no Xcode project, no permissions        |
 | `make test-pasteboard` | Run the pasteboard loan's tests on a private pasteboard: no permissions |
 | `make test-beliefs` | Run the beliefs file's tests in a temporary directory: no permissions |
-| `make test-prefs` | Run the Normal Mode Key's and update channels' tests, which store nothing: no permissions |
+| `make test-prefs` | Run the Normal Mode Key's, update channels' and first command's tests, which store nothing: no permissions |
 | `make test-tap` | Run the tests of when the keyboard tap may be created, which create none: no permissions |
+| `make test-help` | Run the tests of the Help window's Get Started steps and when it opens, with no window: no permissions |
 | `make test-keys` | Run the tests of the tapped keys' text under the current keyboard layout: no permissions |
 | `make test-appcast` | Run the tests of the release script's merge of an update into the Sparkle feed: no permissions |
 | `make release`   | Build Release, copy it to `.release/uvim.app`                        |
@@ -465,7 +470,7 @@ uvim/
 ├── Sources/
 │   ├── Core/                   # Core framework — what the engine stands on: InputHub
 │   │                           #   (one shared CGEventTap) and TapStanding (when it may be
-│   │                           #   created), KeyEvent/Mods, field reads
+│   │                           #   created), HelpGuide (the Help window's steps), KeyEvent/Mods, field reads
 │   │                           #   (AX, MarkerText, WebAreaWalk), Synth (posted keys), Prefs,
 │   │                           #   capability config (Surface, CapabilityConfig,
 │   │                           #   CapabilitySeeds), SecureInput, LoginItem, Log.
@@ -482,13 +487,15 @@ uvim/
 │   │   └── Runtime/            #   tap routing, AX execution, Controller, Diag, PasteboardLoan,
 │   │                           #   Beliefs (the beliefs file)
 │   └── App/                    # uvim app — composition root: UvimApp (the menu-bar
-│                               #   menu, the whole UI), its AppModel, and Updater (Sparkle)
+│                               #   menu), HelpWindow (Get Started, Keys, Icons), its
+│                               #   AppModel, and Updater (Sparkle)
 ├── Tests/
 │   ├── VimEngineTests/         # `make test`: the engine driven through Sim, as preconditions
 │   ├── PasteboardTests/        # `make test-pasteboard`: the paste's loan on a private pasteboard
 │   ├── BeliefsTests/           # `make test-beliefs`: the beliefs file in a temporary directory
-│   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key and update channels, default and stored
+│   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key, update channels and first command
 │   ├── TapStandingTests/       # `make test-tap`: when the keyboard tap may be attempted
+│   ├── HelpGuideTests/         # `make test-help`: the Help window's steps, and when and where it opens
 │   ├── KeyEventTests/          # `make test-keys`: a key's text under its own modifiers
 │   └── AppcastTests/           # `make test-appcast`: a new update merged into the live feed
 └── Resources/
@@ -775,8 +782,9 @@ process turned down then gets no tap for as long as it runs, whatever is granted
 with Input Monitoring switched on for uvim is not turned down. Measured on macOS 14, 15 and 26, that
 is why uvim behaves as it does:
 
-- **At every launch without the grant, uvim asks**, with macOS's own prompt. Left to itself macOS asks
-  only the first time an app ever uses Accessibility.
+- **At every launch without the grant, uvim opens its Help window** on Get Started, whose **Open
+  Accessibility Settings** asks with macOS's own prompt, which lists uvim there, and opens the pane. Left to
+  itself macOS asks only the first time an app ever uses Accessibility.
 - **Until the grant, uvim does nothing else.** It makes no tap attempt and tracks no focus, and its
   icon shows **!**.
 - **When the grant arrives**, which a 2 s poll sees, uvim attempts its tap. On its first launch ever,

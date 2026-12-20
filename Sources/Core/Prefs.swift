@@ -22,6 +22,7 @@ public enum Prefs {
     static let forcedIDsKey = "forcedBundleIDs"
     static let normalModeKeyKey = "normalModeKey"
     static let receivesBetaUpdatesKey = "receivesBetaUpdates"
+    static let firstCommandDoneKey = "firstCommandDone"
 
     /// Apps where engaging vim is destructive by default: terminals (Esc
     /// must reach the shell, or the real vim running inside) and editors
@@ -67,6 +68,12 @@ public enum Prefs {
     public static var receivesBetaUpdates: Bool {
         get { UserDefaults.standard.bool(forKey: receivesBetaUpdatesKey) }
         set { UserDefaults.standard.set(newValue, forKey: receivesBetaUpdatesKey) }
+    }
+
+    /// Set the first time uvim enters Normal mode, which ticks the last step of the Help window's Get Started.
+    public static var firstCommandDone: Bool {
+        get { UserDefaults.standard.bool(forKey: firstCommandDoneKey) }
+        set { UserDefaults.standard.set(newValue, forKey: firstCommandDoneKey) }
     }
 
     /// The Sparkle channels this install takes updates from besides the default one;

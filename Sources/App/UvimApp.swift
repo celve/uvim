@@ -8,6 +8,7 @@ import Vim
 /// permission plumbing.
 @main
 struct UvimApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @StateObject private var model = AppModel()
     private let updater = Updater.start()
 
@@ -36,8 +37,12 @@ struct UvimApp: App {
             Text(model.tap == .installed ? "Input tap: running"
                 : model.handoverFailed ? "Input tap: not installed — quit and reopen uvim" : "Input tap: not installed")
                 .onAppear { model.refresh() }
-            Button(model.accessibilityTrusted ? "Accessibility: granted" : "Accessibility: not granted") {
-                model.openPrivacyPane("Privacy_Accessibility")
+            Button(model.accessibilityTrusted ? "Accessibility: granted" : "Accessibility: not granted…") {
+                if model.accessibilityTrusted {
+                    model.openPrivacyPane("Privacy_Accessibility")
+                } else {
+                    HelpWindow.shared.show(.getStarted)
+                }
             }
             if model.tap == .refused {
                 Button(model.inputMonitoringGranted
@@ -46,6 +51,8 @@ struct UvimApp: App {
                     model.openPrivacyPane("Privacy_ListenEvent")
                 }
             }
+            Divider()
+            Button("uvim Help…") { HelpWindow.shared.show() }
             Divider()
             // Checked answers "will uvim start at login?" — a revoked item is not.
             Toggle("Start at Login", isOn: Binding(
@@ -67,6 +74,15 @@ struct UvimApp: App {
         } label: {
             Image(systemName: model.icon.symbolName)
         }
+    }
+}
+
+/// Opening uvim again while it runs, from Finder, Spotlight or Launchpad, shows its Help window: the menu-bar icon may be hidden.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        HelpWindow.shared.show()
+        return false
     }
 }
 
@@ -186,39 +202,7 @@ final class AppModel: ObservableObject {
         let bundleID: String
     }
 
-    /// The menu-bar icon: the only mode display where uvim draws no block cursor.
-    enum Icon {
-        case off, permissionMissing, idle, insert, normal, visual, replace
-
-        init(vimEnabled: Bool, permitted: Bool, secureInput: Bool, mode: VimState.Mode?) {
-            if !vimEnabled {
-                self = .off
-            } else if !permitted {
-                self = .permissionMissing
-            } else {
-                switch secureInput ? nil : mode {
-                case nil: self = .idle
-                case .insert?: self = .insert
-                case .normal?: self = .normal
-                case .visual?: self = .visual
-                case .replace?: self = .replace
-                }
-            }
-        }
-
-        /// Outlined where keys type, filled where they are commands.
-        var symbolName: String {
-            switch self {
-            case .off: return "square.slash"
-            case .permissionMissing: return "exclamationmark.square"
-            case .idle: return "square.dashed"
-            case .insert: return "i.square"
-            case .normal: return "n.square.fill"
-            case .visual: return "v.square.fill"
-            case .replace: return "r.square"
-            }
-        }
-    }
+    typealias Icon = MenuBarIcon
 
     /// One On/Off action inside an atom's submenu: a full sentence and the
     /// rung it writes. Checked when it is the entry currently in force.
@@ -311,6 +295,7 @@ final class AppModel: ObservableObject {
         didSet {
             Prefs.normalModeKey = normalModeKey
             controller.escapeEngages = normalModeKey == .escape
+            syncHelp()
         }
     }
 
@@ -336,7 +321,9 @@ final class AppModel: ObservableObject {
         // long enough for one busy app to freeze the tap).
         Prefs.registerDefaults()
         AX.setGlobalMessagingTimeout(0.15)
-        startedTrusted = AX.ensureTrusted(prompt: false) || CommandLine.arguments.contains(Self.handedOverArgument)
+        let trustedAtLaunch = AX.ensureTrusted(prompt: false)
+        let handedOver = CommandLine.arguments.contains(Self.handedOverArgument)
+        startedTrusted = trustedAtLaunch || handedOver
 
         let controller = Controller()
         self.controller = controller
@@ -345,7 +332,13 @@ final class AppModel: ObservableObject {
             controller.enabled = false
         }
         controller.escapeEngages = normalModeKey == .escape
-        controller.onModeChange = { [weak self] mode in self?.mode = mode }
+        controller.onModeChange = { [weak self] mode in
+            self?.mode = mode
+            if mode == .normal && !Prefs.firstCommandDone {
+                Prefs.firstCommandDone = true
+                self?.syncHelp()
+            }
+        }
         // Its own channel, deliberately: mode changes do NOT ride every rebind
         // — publishMode early-returns when the indicator is unchanged, so
         // moving between two Normal-mode fields fired nothing and the rows kept
@@ -359,8 +352,6 @@ final class AppModel: ObservableObject {
         token = InputHub.shared.register(.editor) { event in
             MainActor.assumeIsolated { controller.handle(event) }
         }
-        // macOS asks by itself only the first time an app is ever launched; this asks at every launch without the grant.
-        AX.ensureTrusted()
         // The menu's "Vim in <app>" row must be current BEFORE the menu is
         // built — MenuBarExtra builds content eagerly, so .onAppear cannot
         // be trusted to re-fire per open. Track activation continuously.
@@ -375,6 +366,10 @@ final class AppModel: ObservableObject {
             MainActor.assumeIsolated { [weak self] in self?.recheckSystemState() }
         }.tolerance = 1
         refresh()
+        // In place of macOS's prompt at launch: the window explains the grant, and its button asks.
+        if HelpGuide.opensAtLaunch(trusted: trustedAtLaunch, handedOver: handedOver) {
+            DispatchQueue.main.async { HelpWindow.shared.show() }
+        }
     }
 
     /// Assigns only a change: every `@Published` set, equal or not, re-evaluates the whole menu.
@@ -390,6 +385,17 @@ final class AppModel: ObservableObject {
         }
         let secure = SecureInput.isActive
         if secure != secureInput { secureInput = secure }
+        syncHelp()
+    }
+
+    private func syncHelp() {
+        HelpWindow.shared.update(
+            step: HelpGuide.step(
+                trusted: accessibilityTrusted, tap: tap, startedTrusted: startedTrusted,
+                handoverFailed: handoverFailed, firstCommandDone: Prefs.firstCommandDone
+            ),
+            normalKey: normalModeKey == .escape ? "Esc" : "⌃["
+        )
     }
 
     /// Starts a new uvim, which macOS judges afresh, and quits this one once that is up.
@@ -410,6 +416,7 @@ final class AppModel: ObservableObject {
                     }
                     Log.system.error("handover failed — \(failure, privacy: .public)")
                     self?.handoverFailed = true
+                    self?.syncHelp()
                 }
             }
         }

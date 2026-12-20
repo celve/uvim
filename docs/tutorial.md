@@ -16,13 +16,17 @@ work the same way in the text fields of most Mac apps. If you know Vim already, 
    Or download the [latest release](https://github.com/celve/uvim/releases/latest), unzip it, and move
    `uvim.app` to `/Applications` before you open it for the first time: uvim cannot update a copy run from
    Downloads.
-2. Open uvim. It has no window: it lives in the menu bar as a square with a letter in it, and its menu is the
-   whole app.
-3. macOS asks to let uvim control this computer using accessibility features: choose **Open System Settings**
-   and switch uvim on under **Accessibility**. That is the one permission uvim needs, to read and edit the
-   field you type in. If the prompt is gone, **Accessibility: not granted** in uvim's menu opens the same list.
-4. Within a few seconds the **!** leaves uvim's icon, and its menu reads `Input tap: running` and
-   `Accessibility: granted`.
+2. Open uvim. It lives in the menu bar as a square with a letter in it, and its menu is the whole app. Its
+   **uvim Help** window opens on **Get Started**, a checklist of three steps.
+3. Choose **Open Accessibility Settings**. macOS asks to let uvim control this computer using accessibility
+   features: choose **Open System Settings** if the list is not open yet, and switch uvim on under
+   **Accessibility**. That is the one permission uvim needs, to read and edit the field you type in. If you
+   closed the window, **uvim Help…** in uvim's menu opens it again.
+4. Within a few seconds the step ticks itself and the **!** leaves uvim's icon; uvim may restart once to take
+   the permission. Get Started now asks for your first command, which lesson 2 is.
+
+In uvim 1.1.4 and earlier there is no Help window: macOS asks at once, and **Accessibility: not granted** in
+uvim's menu opens the list again.
 
 If macOS asks for **Input Monitoring** instead, as uvim 1.1.1 does, allow it. Then choose **Accessibility: not
 granted** in uvim's menu, switch uvim on there, and choose **Quit uvim** and open uvim again.
@@ -282,7 +286,8 @@ If something goes wrong that you can repeat, [report a bug](../README.md#reporti
 
 ## Where to go next
 
-The README has the rest: [What works](../README.md#what-works) lists every command uvim has,
+**uvim Help…** in uvim's menu keeps the essential keys and what each icon means on one screen. The README has
+the rest: [What works](../README.md#what-works) lists every command uvim has,
 [Using it](../README.md#using-it) every menu row and which keys stay with the apps, and
 [Privacy](../README.md#privacy) what uvim reads and records.
 
