@@ -21,12 +21,10 @@ final class LiveSource {
     ]
 
     /// Chromium ignores a key it does not know, and finds everything when it knows none; a control is also anything that takes focus.
-    private static let controlKeys = ["AXLinkSearchKey", "AXControlSearchKey", "AXFrameSearchKey"]
-    private static let controlSearch = pageSearch(controlKeys)
-    private static let fullSearch = pageSearch(controlKeys + ["AXGraphicSearchKey", "AXHeadingSearchKey", "AXTableSearchKey"])
-    private static func pageSearch(_ keys: [String]) -> CFDictionary {
-        ["AXSearchKey": keys, "AXVisibleOnly": true, "AXDirection": "AXDirectionNext", "AXResultsLimit": -1] as CFDictionary
-    }
+    private static let pageSearch = [
+        "AXSearchKey": ["Link", "Control", "TextField", "Frame", "Graphic", "Heading", "Table", "RadioGroup"].map { "AX\($0)SearchKey" },
+        "AXVisibleOnly": true, "AXDirection": "AXDirectionNext", "AXResultsLimit": -1,
+    ] as CFDictionary
 
     /// More children than this are worth a call to learn which show.
     private static let longList = 64
@@ -56,22 +54,22 @@ final class LiveSource {
             actions: { [self] node in call(\.extraTime) { reader.actions(of: node.element) } ?? [] },
             isFocusable: { [self] node in call(\.extraTime) { reader.isSettable(kAXFocusedAttribute, of: node.element) } ?? false }
         ).searchingPages(
-            { [self] page, all in (search("AXUIElementsForSearchPredicate", of: page, all: all) as? [AXUIElement])?.map(ElementHandle.init) },
-            count: { [self] result, all in search("AXUIElementCountForSearchPredicate", of: result, all: all) as? Int }
+            { [self] page in (search("AXUIElementsForSearchPredicate", of: page) as? [AXUIElement])?.map(ElementHandle.init) },
+            count: { [self] result in search("AXUIElementCountForSearchPredicate", of: result) as? Int }
         )
     }
 
-    private func search(_ attribute: String, of node: ElementHandle, all: Bool) -> AnyObject? {
-        call(\.readTime) { reader.answer(attribute, to: all ? Self.fullSearch : Self.controlSearch, of: node.element) }
+    private func search(_ attribute: String, of node: ElementHandle) -> AnyObject? {
+        call(\.readTime) { reader.answer(attribute, to: Self.pageSearch, of: node.element) }
     }
 
     /// Asks an Electron app to say which elements of its pages react to a click; no other app has the attribute.
     /// Once per process, since Electron waits 2 s from the last time it is asked.
     func askForFullTree(of pid: pid_t) {
-        guard !Self.asked.withLock({ $0.contains(pid) }) else { return }
+        guard !reader.pastDeadline, Self.asked.withLock({ $0.insert(pid).inserted }) else { return }
         calls += 1
         let error = reader.turnOn("AXManualAccessibility", of: AXUIElementCreateApplication(pid))
-        if error == .success || error == .attributeUnsupported { Self.asked.withLock { _ = $0.insert(pid) } }
+        if error != .success, error != .attributeUnsupported { Self.asked.withLock { _ = $0.remove(pid) } }
     }
 
     /// The app's focused window, or nil for none or no answer; one with a sheet open names the sheet, whose window is above it in the tree.
