@@ -42,31 +42,39 @@ public struct NodeSource<Node: Hashable> {
     }
 
     /// This source with a Chromium page holding only what a search of it finds, nested as the page nests it, so every rule applies unchanged.
-    /// `search` lists the links, controls and frames a page shows, in tree order, or answers nil to have the page walked.
-    /// `count` says how many of them are in one of them, itself included: they come right after it.
+    /// `search` lists the links, controls and frames a page shows, in tree order, and `count` how many of them are in one of them, itself included.
+    /// The page is walked when they go unanswered or disagree, and unless a link or button shows that it lists no presses, on these or on the rest.
     func searchingPages(_ search: @escaping (Node) -> [Node]?, count: @escaping (Node) -> Int?) -> NodeSource {
-        var found: [Node] = []
-        var inside: [Node: Range<Int>] = [:]
-        func outermost(in range: Range<Int>) -> [Node] {
-            var outermost: [Node] = []
-            var next = range.lowerBound
-            while next < range.upperBound {
-                let end = min(next + max(count(found[next]) ?? 1, 1), range.upperBound)
-                inside[found[next]] = next + 1..<end
-                outermost.append(found[next])
-                next = end
+        /// What the page and each result hold of the results; nil to walk the page.
+        func nested(in page: Node) -> [Node: [Node]]? {
+            guard let results = search(page) else { return nil }
+            var children: [Node: [Node]] = [page: []]
+            var hidesPresses = false
+            // The page and the results around the next one, innermost last, with how many are still to come in each.
+            var around = [(node: page, left: results.count)]
+            for result in results {
+                while around[around.count - 1].left == 0 { around.removeLast() }
+                let parent = around.count - 1, listed = actions(result)
+                guard !listed.contains("AXPress"), let size = count(result), 1...around[parent].left ~= size else { return nil }
+                if !hidesPresses, !listed.isEmpty {
+                    let reading = read(result)
+                    hidesPresses = ["AXLink", "AXButton"].contains(reading.role) && reading.enabled != false
+                }
+                children[around[parent].node]!.append(result)
+                children[result] = []
+                around[parent].left -= size
+                around.append((result, size - 1))
             }
-            return outermost
+            return hidesPresses ? children : nil
         }
+        var found: [Node: [Node]] = [:]
         return NodeSource(
             read: { node in
                 var reading = read(node)
-                if let range = inside[node] {
-                    reading.children = outermost(in: range)
-                } else if reading.role == "AXWebArea", reading.isChromium, let results = search(node) {
-                    found += results
-                    reading.children = outermost(in: found.count - results.count..<found.count)
+                if found[node] == nil, reading.role == "AXWebArea", reading.isChromium, let page = nested(in: node) {
+                    found.merge(page) { $1 }
                 }
+                reading.children = found[node] ?? reading.children
                 return reading
             },
             actions: actions, isFocusable: isFocusable

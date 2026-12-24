@@ -1,5 +1,6 @@
 import ApplicationServices
 import Core
+import os
 
 /// An app's element, equal to any other handle of the same element.
 public struct ElementHandle: Hashable, @unchecked Sendable {
@@ -28,6 +29,9 @@ final class LiveSource {
     /// More children than this are worth a call to learn which show.
     private static let longList = 64
 
+    /// Processes that took the request for their full tree, or have none to give.
+    private static let asked = OSAllocatedUnfairLock(initialState: Set<pid_t>())
+
     let reader: AXReader
     private(set) var calls = 0
     private(set) var readTime = Duration.zero
@@ -47,14 +51,8 @@ final class LiveSource {
                     )
                 }
             },
-            actions: { [self] node in
-                calls += 1
-                return timed(\.extraTime) { reader.actions(of: node.element) }
-            },
-            isFocusable: { [self] node in
-                calls += 1
-                return timed(\.extraTime) { reader.isSettable(kAXFocusedAttribute, of: node.element) }
-            }
+            actions: { [self] node in call(\.extraTime) { reader.actions(of: node.element) } ?? [] },
+            isFocusable: { [self] node in call(\.extraTime) { reader.isSettable(kAXFocusedAttribute, of: node.element) } ?? false }
         ).searchingPages(
             { [self] page in (search("AXUIElementsForSearchPredicate", of: page) as? [AXUIElement])?.map(ElementHandle.init) },
             count: { [self] result in search("AXUIElementCountForSearchPredicate", of: result) as? Int }
@@ -62,14 +60,15 @@ final class LiveSource {
     }
 
     private func search(_ attribute: String, of node: ElementHandle) -> AnyObject? {
-        calls += 1
-        return timed(\.readTime) { reader.answer(attribute, to: Self.pageSearch, of: node.element) }
+        call(\.readTime) { reader.answer(attribute, to: Self.pageSearch, of: node.element) }
     }
 
-    /// Asks an Electron app to say which elements of its pages react to a click; no other app has the attribute. False when it could not be asked.
-    func askForFullTree(of pid: pid_t) -> Bool {
-        calls += 1
-        return reader.turnOn("AXManualAccessibility", of: AXUIElementCreateApplication(pid)) != .cannotComplete
+    /// Asks an Electron app to say which elements of its pages react to a click; no other app has the attribute.
+    /// Once per process, since Electron waits 2 s from the last time it is asked.
+    func askForFullTree(of pid: pid_t) {
+        guard !Self.asked.withLock({ $0.contains(pid) }) else { return }
+        let error = call(\.extraTime) { reader.turnOn("AXManualAccessibility", of: AXUIElementCreateApplication(pid)) }
+        if error == .success || error == .attributeUnsupported { Self.asked.withLock { _ = $0.insert(pid) } }
     }
 
     /// The app's focused window, or nil for none or no answer; one with a sheet open names the sheet, whose window is above it in the tree.
@@ -103,6 +102,13 @@ final class LiveSource {
         let batch = reader.attributes(names, of: element)
         calls += batch.calls
         return batch
+    }
+
+    /// Nil once the scan is out of time, when no call is made.
+    private func call<T>(_ total: ReferenceWritableKeyPath<LiveSource, Duration>, _ make: () -> T?) -> T? {
+        guard !reader.pastDeadline else { return nil }
+        calls += 1
+        return timed(total, make)
     }
 
     private func timed<T>(_ total: ReferenceWritableKeyPath<LiveSource, Duration>, _ body: () -> T) -> T {

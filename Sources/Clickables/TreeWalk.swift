@@ -132,12 +132,12 @@ public enum TreeWalk {
     /// Chromium takes 5 to 160 ms to build a page's tree, and lists the page only when it is whole.
     static func untilPage<Node>(walk: () -> Scan<Node>, pause: () -> Bool) -> Scan<Node> {
         var scan = walk()
-        while scan.stats.lacksPage, pause() {
+        while scan.stats.stop == .complete, scan.stats.lacksPage {
+            guard pause() else { scan.stats.stop = .budget; break }
             let next = walk()
-            // The budget can cut one shorter than the last.
-            if next.stats.stop != .budget || next.stats.nodes >= scan.stats.nodes { scan = next }
+            // The budget can cut a walk short of what the last one found.
+            if next.stats.stop == .budget, next.clickables.count <= scan.clickables.count { scan.stats.stop = .budget } else { scan = next }
         }
-        if scan.stats.lacksPage { scan.stats.stop = .budget }
         return scan
     }
 

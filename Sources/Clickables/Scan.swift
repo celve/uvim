@@ -43,7 +43,7 @@ public struct Scan<Node> {
         public internal(set) var extraReads = 0
         public internal(set) var elapsed = Duration.zero
         public internal(set) var stop = Stop.complete
-        /// Calls made to apps, serial fallbacks included; zero for a fixture.
+        /// Calls made to apps, serial fallbacks and every walk of a wait for a page included; zero for a fixture.
         public internal(set) var calls = 0
         /// Windows above this one that may hide part of it; nil when they could not be told, so covered targets may be listed.
         public internal(set) var covers: Int?

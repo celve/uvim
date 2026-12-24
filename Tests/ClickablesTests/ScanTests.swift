@@ -60,52 +60,74 @@ func testWebContent() {
 }
 
 func testPageSearch() {
-    let walked = FixtureScan("chromium-page"), searched = FixtureScan("chromium-page", search: .answered)
+    func scan(_ page: FixtureScan.Page) -> FixtureScan { FixtureScan("chromium-page", page: page) }
+    func expectSame(_ found: FixtureScan, as walked: FixtureScan, _ rule: String) {
+        precondition(Set(found.targets.keys) == Set(walked.targets.keys), "\(rule): found \(found.targets.keys.sorted())")
+        precondition(Set(found.scrollAreas.keys) == Set(walked.scrollAreas.keys), "\(rule): scroll areas")
+        for (name, target) in walked.targets {
+            precondition(found.targets[name]!.hitPoint == target.hitPoint && found.targets[name]!.kind == target.kind, "\(rule): \(name)")
+        }
+    }
+    let walked = scan(.init(isSearched: false)), searched = scan(.init())
     let expected: Set = [
-        "back", "home", "editor", "mention", "card", "card menu", "channel", "leave", "section", "thumbnail", "later", "frame link",
+        "back", "home", "editor", "mention", "card link", "card menu", "channel", "leave", "section", "thumbnail", "later", "frame link",
+        "read-only field", "mute link",
     ]
     precondition(Set(walked.targets.keys) == expected, "a walk of the page finds \(walked.targets.keys.sorted())")
-    precondition(Set(searched.targets.keys) == expected, "a search finds what the walk does, and found \(searched.targets.keys.sorted())")
-    for name in expected {
-        precondition(searched.targets[name]!.hitPoint == walked.targets[name]!.hitPoint, "a search keeps where \(name) is hit")
-        precondition(searched.targets[name]!.kind == walked.targets[name]!.kind)
-    }
-    precondition(Set(searched.scrollAreas.keys) == Set(walked.scrollAreas.keys) && walked.scrollAreas.count == 2, "a page's frames scroll")
+    expectSame(searched, as: walked, "a search finds what the walk does")
     searched.hit("editor", 270, 220, "a click on an editor misses the link in its middle")
-    precondition(searched.calls.searches == ["page"], "a page is searched once, its frames with it")
-    let skipped: Set = ["header", "title", "home text", "paragraph", "card body", "channel name", "far below", "footer link"]
-    precondition(skipped.isDisjoint(with: searched.calls.read) && skipped.isSubset(of: walked.calls.read + ["footer link"]), "a search saves the rest")
+    precondition(searched.calls.searches == ["page"] && searched.scrollAreas.count == 2, "a page is searched once, its frames with it")
+    let skipped: Set = ["header", "title", "home text", "paragraph", "card body", "channel name", "far below"]
+    precondition(skipped.isDisjoint(with: searched.calls.read) && skipped.isSubset(of: walked.calls.read), "a search saves the rest")
 
-    for count in [nil, 0] {
-        let found = FixtureScan("chromium-page", search: .counting(count)).targets.keys
-        precondition(expected.subtracting(["card"]).isSubset(of: found), "nothing inside another is lost when its place is not told")
+    for count in [nil, 0, 99] {
+        for name in searched.calls.counted {
+            expectSame(scan(.init(count: { $0 == name ? count : $1 })), as: walked, "\(count ?? -1) results in \(name)")
+        }
+        let wrong = scan(.init(count: { _, _ in count }))
+        expectSame(wrong, as: walked, "\(count ?? -1) results in each")
+        precondition(wrong.calls.counted.count == 2, "the page and its frame are walked at the first wrong count")
     }
-    precondition(!FixtureScan("chromium-page", search: .counting(99)).targets.isEmpty, "a count past the last result ends there")
-    let unanswered = FixtureScan("chromium-page", search: .unanswered)
-    precondition(unanswered.targets == walked.targets && unanswered.calls.read == walked.calls.read, "a page whose search goes unanswered is walked")
-    let webKit = FixtureScan("wrapped-pages", search: .answered)
+    expectSame(scan(.init(isAnswered: false)), as: walked, "a page whose search goes unanswered is walked")
+
+    let full = scan(.init(isBasic: false, isSearched: false))
+    full.expect(["title", "card"], "a page that lists presses says what a script makes clickable")
+    expectSame(scan(.init(isBasic: false)), as: full, "a page that lists presses is walked")
+    for other in ["locked button", "read-only field", "mute link"] {
+        let page = scan(.init(isBasic: false, only: ["title", other]))
+        page.expect(["title"], "\(other) does not show that no press is listed")
+    }
+    scan(.init(isBasic: false, only: ["title"])).expect(["title"], "nor does finding nothing")
+
+    let webKit = FixtureScan("wrapped-pages", page: .init())
     precondition(webKit.calls.searches.isEmpty && webKit.targets == FixtureScan("wrapped-pages").targets, "only Chromium's pages are searched")
 }
 
 func testMissingPage() {
-    precondition(!FixtureScan("chromium-page").scan.stats.lacksPage && !FixtureScan("controls").scan.stats.lacksPage)
+    let page = FixtureScan("chromium-page").scan, building = FixtureScan("chromium-page", page: .init(isBuilding: true)).scan
     let dialog = FixtureScan("chromium-dialog").scan
+    precondition(building.stats.lacksPage && building.stats.stop == .complete, "Chromium's window with no page in it lacks one")
+    precondition(!page.stats.lacksPage && !FixtureScan("controls").scan.stats.lacksPage)
     precondition(!dialog.stats.lacksPage, "a dialog Chromium draws has no page to wait for")
-    let page = FixtureScan("chromium-page").scan, missing = FixtureScan("chromium-page", limits: ScanLimits(nodes: 3)).scan
-    precondition(missing.stats.lacksPage, "Chromium's window with no page read lacks it")
-    let cut = FixtureScan("chromium-page", stopAfter: 1).scan, cutInPage = FixtureScan("chromium-page", stopAfter: 9).scan
+
     func wait(_ walks: [Scan<String>]) -> (scan: Scan<String>, walks: Int) {
         var left = walks[...]
         return (TreeWalk.untilPage(walk: { left.removeFirst() }, pause: { !left.isEmpty }), walks.count - left.count)
     }
-    let found = wait([missing, missing, page, page])
-    precondition(found.walks == 3 && found.scan.stats.stop == .complete && found.scan.stats.nodes == page.stats.nodes, "a page is waited for")
+    let found = wait([building, building, page, page])
+    precondition(found.walks == 3 && found.scan.stats.stop == .complete && !found.scan.stats.lacksPage, "a page is waited for")
     precondition(wait([page, page]).walks == 1, "a page that is there is not")
-    let late = wait([missing, cut]).scan
-    precondition(late.clickables.count == missing.clickables.count && late.stats.stop == .budget, "a walk cut short loses nothing the last one found")
-    precondition(wait([missing, cutInPage]).scan.stats.nodes == cutInPage.stats.nodes, "part of a page is better than none")
-    precondition(wait([missing, dialog]).scan.stats.nodes == dialog.stats.nodes, "a whole walk is newer, however little it read")
-    precondition(wait([missing]).scan.stats.stop == .budget, "a window without its page is not complete")
+    precondition(wait([building]).scan.stats.stop == .budget, "a window without its page is not complete")
+    for limits in [ScanLimits(nodes: 3), ScanLimits(depth: 1)] {
+        let capped = FixtureScan("chromium-page", limits: limits).scan, kept = wait([capped, page])
+        precondition(capped.stats.lacksPage && kept.walks == 1 && kept.scan.stats.stop == capped.stats.stop, "a walk stopped by a cap is not repeated")
+    }
+
+    let cut = FixtureScan("chromium-page", stopAfter: 1).scan, cutInPage = FixtureScan("chromium-page", stopAfter: 9).scan
+    let late = wait([building, cut]).scan
+    precondition(late.clickables == building.clickables && late.stats.stop == .budget, "a walk cut short loses nothing the last one found")
+    precondition(wait([building, cutInPage]).scan.clickables == cutInPage.clickables, "part of a page is better than none")
+    precondition(wait([building, dialog]).scan.clickables == dialog.clickables, "a whole walk is newer, however little it found")
 }
 
 func testClipping() {

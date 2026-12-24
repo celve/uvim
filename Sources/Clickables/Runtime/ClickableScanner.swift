@@ -14,8 +14,6 @@ public actor ClickableScanner {
     public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     private nonisolated let epoch = OSAllocatedUnfairLock(initialState: UInt64(0))
-    /// Processes asked for their full tree, once each: Electron restarts a 2 s wait each time.
-    private var asked: Set<pid_t> = []
 
     public init() {}
 
@@ -47,7 +45,7 @@ public actor ClickableScanner {
         var occluders: [Occluder]?
         var scan = Scan<ElementHandle>(window: .null, epoch: epoch, targets: [], areas: [], stats: .init(stop: .budget))
 
-        if !asked.contains(pid), source.askForFullTree(of: pid) { asked.insert(pid) }
+        source.askForFullTree(of: pid)
         let window = source.focusedWindow(of: pid)
         stages.window = start.duration(to: .now)
         if !reader.pastDeadline {
@@ -62,6 +60,7 @@ public actor ClickableScanner {
                     occluders: occluders ?? [], epoch: epoch, limits: limits, deadline: reader.deadline
                 )
             } pause: {
+                if reader.pastDeadline { return false }
                 let pausing = ContinuousClock.now
                 Thread.sleep(forTimeInterval: 0.004)
                 stages.page += pausing.duration(to: .now)
