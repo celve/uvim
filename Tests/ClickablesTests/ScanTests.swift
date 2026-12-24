@@ -89,6 +89,7 @@ func testPageSearch() {
 
 func testMissingPage() {
     precondition(!FixtureScan("chromium-page").scan.stats.lacksPage && !FixtureScan("controls").scan.stats.lacksPage)
+    precondition(!FixtureScan("chromium-dialog").scan.stats.lacksPage, "a dialog Chromium draws has no page to wait for")
     precondition(FixtureScan("chromium-page", limits: ScanLimits(nodes: 3)).scan.stats.lacksPage, "Chromium's window with no page read lacks it")
 }
 

@@ -49,7 +49,7 @@ public enum TreeWalk {
         var areas: [Candidate<Node>] = []
         var overlays: [Overlay] = []
         var seen: Set<Node> = [window]
-        var isChromium = false, hasPage = false
+        var isStandard = false, isChromium = false, hasPage = false
         let display = screens.reduce(CGRect.null) { $0.union($1) }
         var pending: ArraySlice = [Visit(node: window, depth: 0, clip: display)]
         // Read first: an overlay covers the rest, so a budget stop should keep its targets.
@@ -60,7 +60,10 @@ public enum TreeWalk {
             if stats.nodes >= limits.nodes { stats.stop = .nodeCap; break }
             let reading = source.read(visit.node)
             stats.nodes += 1
-            if stats.nodes == 1 { windowFrame = reading.frame ?? .null }
+            if stats.nodes == 1 {
+                windowFrame = reading.frame ?? .null
+                isStandard = reading.subrole == "AXStandardWindow"
+            }
             isChromium = isChromium || reading.isChromium
             hasPage = hasPage || reading.role == "AXWebArea"
 
@@ -114,7 +117,8 @@ public enum TreeWalk {
 
         // A call the deadline cut short looks like an element with nothing to say, even on the last one.
         if now() >= deadline { stats.stop = .budget }
-        stats.lacksPage = isChromium && !hasPage
+        // Chromium calls every window that holds a page standard, and none of its dialogs and bubbles.
+        stats.lacksPage = isStandard && isChromium && !hasPage
 
         for index in found.indices { found[index].cover(with: overlays) }
         for index in areas.indices { areas[index].cover(with: overlays) }

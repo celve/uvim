@@ -47,7 +47,7 @@ public struct Scan<Node> {
         public internal(set) var calls = 0
         /// Windows above this one that may hide part of it; nil when they could not be told, so covered targets may be listed.
         public internal(set) var covers: Int?
-        /// Chromium drew the window but listed no page in it: one it was still building, or a window that has none.
+        /// Chromium had yet to list the page this window holds, or the scan stopped before reaching it.
         public internal(set) var lacksPage = false
         /// Targets and scroll areas listed though a window above may cover them, since tests ran out.
         public internal(set) var unchecked = 0

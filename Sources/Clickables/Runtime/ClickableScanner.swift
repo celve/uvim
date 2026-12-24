@@ -56,17 +56,21 @@ public actor ClickableScanner {
             let screens = AX.displayBounds()
             occluders = window.frame.flatMap { ScreenWindows.occluders(above: $0, of: pid, screens: screens, hits: hits) }
             stages.covers = listing.duration(to: .now)
-            while true {
-                scan = TreeWalk.scan(
+            func walk() -> Scan<ElementHandle> {
+                TreeWalk.scan(
                     from: ElementHandle(element: window.element), source: source.nodes, screens: screens,
                     occluders: occluders ?? [], epoch: epoch, limits: limits, deadline: reader.deadline
                 )
-                if !scan.stats.lacksPage { break }
-                if reader.pastDeadline { scan.stats.stop = .budget; break }
+            }
+            scan = walk()
+            while scan.stats.lacksPage, !reader.pastDeadline {
                 // Chromium takes 5 to 160 ms to build a page's tree, and lists the page only when it is whole.
                 let pausing = ContinuousClock.now
                 Thread.sleep(forTimeInterval: 0.004)
                 stages.page += pausing.duration(to: .now)
+                let next = walk()
+                // One that ran out of budget before it reached a page has less than the last.
+                if next.stats.lacksPage, reader.pastDeadline { scan.stats.stop = .budget } else { scan = next }
             }
             let checking = ContinuousClock.now
             scan.settle(under: occluders ?? [], hits: hits)

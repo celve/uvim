@@ -5,7 +5,7 @@
   ],
   "root": "window",
   "elements": {
-    "window": {"role": "AXWindow", "frame": [[100, 100], [800, 600]], "children": ["button", "link", "checkbox", "popup", "menu button", "radio", "tab", "disclosure", "slider", "stepper", "color well", "text field", "text area", "combo box", "password", "row", "cell", "menu item", "menu bar item", "pressable image", "icon with a menu", "plain group", "plain label", "pressable label", "disabled button", "enabled button", "outline", "scroll bar", "tiny button", "small button", "frameless button", "roleless", "save"]},
+    "window": {"role": "AXWindow", "subrole": "AXStandardWindow", "frame": [[100, 100], [800, 600]], "children": ["button", "link", "checkbox", "popup", "menu button", "radio", "tab", "disclosure", "slider", "stepper", "color well", "text field", "text area", "combo box", "password", "row", "cell", "menu item", "menu bar item", "pressable image", "icon with a menu", "plain group", "plain label", "pressable label", "disabled button", "enabled button", "outline", "scroll bar", "tiny button", "small button", "frameless button", "roleless", "save"]},
     "button": {"role": "AXButton", "frame": [[120, 220], [100, 30]]},
     "link": {"role": "AXLink", "frame": [[240, 220], [100, 30]]},
     "checkbox": {"role": "AXCheckBox", "frame": [[360, 220], [100, 30]]},
