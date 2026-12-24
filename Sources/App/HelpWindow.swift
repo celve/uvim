@@ -11,13 +11,15 @@ final class HelpWindow: ObservableObject {
     @Published var tab = HelpTab.getStarted
     @Published private(set) var step = SetupStep.accessibility(.notGranted)
     @Published private(set) var normalKey = "Esc"
+    @Published private(set) var vimOn = true
     private var window: NSWindow?
 
     private init() {}
 
-    func update(step: SetupStep, normalKey: String) {
+    func update(step: SetupStep, normalKey: String, vimOn: Bool) {
         if step != self.step { self.step = step }
         if normalKey != self.normalKey { self.normalKey = normalKey }
+        if vimOn != self.vimOn { self.vimOn = vimOn }
     }
 
     /// Opens on Keys once setup is done, otherwise on Get Started, unless the caller names a tab.
@@ -73,13 +75,14 @@ private struct HelpRoot: View {
     @ObservedObject var help: HelpWindow
 
     var body: some View {
-        HelpView(step: help.step, normalKey: help.normalKey, tab: $help.tab, actions: help.actions)
+        HelpView(step: help.step, normalKey: help.normalKey, vimOn: help.vimOn, tab: $help.tab, actions: help.actions)
     }
 }
 
 struct HelpView: View {
     let step: SetupStep
     let normalKey: String
+    var vimOn = true
     @Binding var tab: HelpTab
     let actions: HelpActions
 
@@ -99,7 +102,7 @@ struct HelpView: View {
                 if step == .done {
                     SetUpView(normalKey: normalKey, openTutorial: actions.openTutorial, showKeys: { tab = .keys })
                 } else {
-                    ChecklistView(step: step, normalKey: normalKey, actions: actions)
+                    ChecklistView(step: step, normalKey: normalKey, vimOn: vimOn, actions: actions)
                 }
             case .keys: KeysView(normalKey: normalKey)
             case .icons: IconsView()
@@ -126,6 +129,7 @@ struct HelpView: View {
 private struct ChecklistView: View {
     let step: SetupStep
     let normalKey: String
+    let vimOn: Bool
     let actions: HelpActions
 
     var body: some View {
@@ -149,7 +153,7 @@ private struct ChecklistView: View {
                 StepRow(number: 2, state: .done, title: "Accessibility allowed") {}
                 StepRow(number: 3, state: .current, title: "Try your first command") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Click in any text field, such as a note in Notes or a search box, and press \(keyText(normalKey)). The menu-bar icon turns to **n** and keys become commands. \(keyText("i")) types again.")
+                        Text("Click in a text field, such as a new TextEdit document, and press \(keyText(normalKey)). The menu-bar icon turns to **n** and keys become commands. \(keyText("i")) types again.")
                             .foregroundStyle(.secondary)
                         HStack(spacing: 8) {
                             Image(systemName: MenuBarIcon.insert.symbolName)
@@ -161,7 +165,15 @@ private struct ChecklistView: View {
                         .frame(maxWidth: .infinity)
                         .padding(8)
                         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-                        Waiting("Waiting for Normal mode…")
+                        if vimOn {
+                            Waiting("Waiting for Normal mode…")
+                        } else {
+                            Label {
+                                Text("Vim Mode is switched off, so keys only type. Switch on **Vim Mode** in uvim's menu first.")
+                            } icon: {
+                                Image(systemName: MenuBarIcon.off.symbolName).foregroundStyle(.orange)
+                            }
+                        }
                     }
                 }
             }
@@ -362,7 +374,7 @@ private struct IconsView: View {
         (.visual, "Visual mode: commands act on the selection"),
         (.replace, "Replace mode: keys type over the text"),
         (.idle, "uvim is not working where you're typing"),
-        (.permissionMissing, "uvim needs Accessibility"),
+        (.permissionMissing, "uvim can't receive keys yet: Get Started says why"),
         (.off, "Vim Mode is off in the menu"),
     ]
 
