@@ -18,6 +18,9 @@ final class LiveSource {
         kAXChildrenAttribute,  // 6
     ]
 
+    /// More children than this are worth a call to learn which show.
+    private static let longList = 64
+
     let reader: AXReader
     private(set) var calls = 0
     private(set) var readTime = Duration.zero
@@ -32,7 +35,7 @@ final class LiveSource {
                     let batch = batch(Self.attributes, of: node.element)
                     return Reading(
                         role: batch.string(0), subrole: batch.string(1), title: batch.string(2), frame: batch.frame(position: 3, size: 4),
-                        enabled: batch.bool(5), children: (batch.elements(6) ?? []).map(ElementHandle.init)
+                        enabled: batch.bool(5), children: visible(batch.elements(6) ?? [], of: node.element).map(ElementHandle.init)
                     )
                 }
             },
@@ -58,6 +61,17 @@ final class LiveSource {
             element = parent
         }
         return nil
+    }
+
+    /// A long table's or list's children without those scrolled away, which would each cost a read to find out.
+    private func visible(_ children: [AXUIElement], of element: AXUIElement) -> [AXUIElement] {
+        guard children.count > Self.longList else { return children }
+        let lists = batch([kAXRowsAttribute, kAXVisibleRowsAttribute, kAXVisibleChildrenAttribute], of: element)
+        if let rows = lists.elements(0), let shown = lists.elements(1), !shown.isEmpty {
+            let hidden = Set(rows).subtracting(shown)
+            return children.filter { !hidden.contains($0) }
+        }
+        return lists.elements(2).flatMap { $0.isEmpty ? nil : $0 } ?? children
     }
 
     private func batch(_ names: [String], of element: AXUIElement) -> AX.AttributeBatch {

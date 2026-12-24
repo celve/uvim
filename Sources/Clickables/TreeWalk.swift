@@ -15,8 +15,8 @@ public struct ScanLimits: Sendable {
 public enum TreeWalk {
     /// Of an element's area, how much of what its clip could show must be visible.
     static let minimumShare: CGFloat = 0.25
-    /// An alert's window reaches 75 points past its AX frame on each side (macOS 27); a popover's and an Open sheet's do not.
-    static let overlayMargin: CGFloat = 80
+    /// How far the drawn part of an overlay's own window may be from its AX frame: a popover's is 13 points inside it.
+    static let overlayMargin: CGFloat = 24
 
     /// `occluders` are the frames of the windows above this one. The window's own sheets and popovers may be among them.
     public static func scan<Node: Hashable>(
@@ -146,7 +146,7 @@ struct Overlay {
 
     /// Whether a window in the occluder list is this overlay's own.
     func isDrawn(by window: CGRect) -> Bool {
-        window.insetBy(dx: -1, dy: -1).contains(frame)
+        window.insetBy(dx: -TreeWalk.overlayMargin, dy: -TreeWalk.overlayMargin).contains(frame)
             && frame.insetBy(dx: -TreeWalk.overlayMargin, dy: -TreeWalk.overlayMargin).contains(window)
     }
 }

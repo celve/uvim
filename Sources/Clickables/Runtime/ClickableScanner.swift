@@ -5,8 +5,8 @@ import os
 /// Scans an app's focused window on a queue of its own, never the main thread, whose event tap a slow app would stall.
 public actor ClickableScanner {
     private static let log = Logger(subsystem: Log.subsystem, category: "clickables")
-    /// Hit tests one scan may make, at about 0.1 ms each.
-    private static let hitTests = 30
+    /// Hit tests one scan may make, at about 0.1 ms each: five for a plain window above and thirteen for an alert.
+    private static let hitTests = 100
 
     private let queue = DispatchSerialQueue(label: "\(Log.subsystem).clickables", qos: .userInteractive)
     public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
@@ -44,7 +44,7 @@ public actor ClickableScanner {
         var hits = 0
         func hit(_ point: CGPoint) -> Int? {
             hits += 1
-            return hits > Self.hitTests ? nil : ScreenWindows.number(at: point)
+            return hits > Self.hitTests || reader.pastDeadline ? nil : ScreenWindows.number(at: point)
         }
         let listing = ContinuousClock.now
         let covers = window?.frame.flatMap { ScreenWindows.covers(above: $0, of: pid, hit: hit) }
