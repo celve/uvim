@@ -1,0 +1,132 @@
+import CoreGraphics
+
+func testClassification() {
+    let controls = FixtureScan("controls")
+    let kinds: [String: Clickable.Kind] = [
+        "button": .button, "link": .link, "checkbox": .checkbox, "popup": .menu, "menu button": .menu, "menu item": .menu,
+        "menu bar item": .menu, "radio": .control, "tab": .tab, "disclosure": .control, "slider": .control, "stepper": .control,
+        "color well": .control, "text field": .field, "text area": .field, "combo box": .field, "password": .field, "row": .row, "cell": .row,
+    ]
+    for (name, kind) in kinds { precondition(controls.targets[name]?.kind == kind, "a role alone makes \(name) a \(kind)") }
+    precondition(controls.calls.actions.isDisjoint(with: kinds.keys), "a role that settles it costs no call for actions")
+    controls.expect(["pressable image", "icon with a menu", "pressable label"], "another role is a target by its actions")
+    controls.reject(["plain group"], "a group with no action is not a target")
+    controls.reject(["plain label"], "a label's own menu does not make it a target")
+    controls.reject(["outline", "roleless"], "a container is never a target, whatever it lists")
+    controls.expect(["enabled button"], "an enabled button is a target")
+    controls.reject(["disabled button"], "a disabled element is not a target")
+    controls.expect(["small button"], "4 by 4 points is enough")
+    controls.reject(["tiny button"], "under 4 points a side is too small")
+    controls.reject(["frameless button"], "an element with no frame cannot be clicked")
+    precondition(!controls.calls.read.contains("page button"), "a scroll bar's own buttons are not read")
+
+    let save = controls.targets["save"]!
+    precondition(save.title == "Save" && save.role == "AXButton" && save.frame == CGRect(x: 300, y: 600, width: 60, height: 30))
+    precondition(controls.targets["password"]?.subrole == "AXSecureTextField", "a password field stays recognizable")
+    precondition(controls.scan.window == CGRect(x: 100, y: 100, width: 800, height: 600))
+    precondition(controls.scan.stats.stop == .complete && controls.scan.stats.nodes == controls.calls.read.count)
+    precondition(controls.scan.stats.extraReads == controls.calls.actions.count)
+    precondition(controls.scan.node(ClickableID(epoch: save.id.epoch - 1, index: 0)) == nil, "an ID from another epoch names nothing")
+}
+
+func testWebContent() {
+    let page = FixtureScan("web-page")
+    page.expect(["toolbar button", "link", "card", "image", "pressable row", "frame button"], "web targets")
+    page.reject(["table row", "table cell"], "a web table's row needs a press")
+    page.reject(["div", "heading", "focusable div"], "every web node lists AXShowMenu, so it says nothing")
+    page.reject(["pressable div"], "a web group needs focus as well as a press")
+    precondition(page.calls.focusable == ["pressable div", "card"], "only a web group with a press is asked for focus")
+    precondition(page.targets["pressable row"]?.kind == .row)
+    precondition(page.targets["link"]!.inWebContent && !page.targets["toolbar button"]!.inWebContent)
+    precondition(Set(page.scrollAreas.keys) == ["page", "frame page"], "a web area with no scroll area around it scrolls")
+}
+
+func testClipping() {
+    let clips = FixtureScan("clips")
+    clips.expect(["document"], "a document taller than its viewport is visible")
+    clips.hit("document", 270, 220, "the hit point is in the viewport")
+    clips.expect(["peeking"], "half visible is enough")
+    clips.hit("peeking", 200, 310, "the hit point is the middle of the visible part")
+    clips.reject(["sliver"], "under a quarter visible is not a target")
+    clips.reject(["clipped by the outer"], "the outer scroll area clips what the inner one shows")
+    clips.reject(["clipped by the inner"], "the inner scroll area clips too")
+    clips.expect(["pane button"], "a pane shows its own button")
+    clips.reject(["overflowing"], "a split pane clips its content")
+    clips.hit("edge button", 880, 415, "the window clips")
+    clips.reject(["off-screen button"], "the screen clips")
+    clips.expect(["in empty group", "in frameless group"], "a container with no usable frame neither prunes nor clips")
+    clips.reject(["empty button"], "an empty frame is no target")
+    clips.expect(["beyond its group"], "a plain group does not clip")
+    precondition(clips.calls.read.contains("above") && !clips.calls.read.contains("above button"), "a subtree scrolled away is not read")
+    precondition(!clips.calls.read.contains("in off-window group"), "a subtree outside the window is not read")
+    precondition(Set(clips.scrollAreas.keys) == ["scroll", "inner scroll"])
+    clips.hit("inner scroll", 240, 270, "a scroll area is hit in its visible part")
+
+    let displays = FixtureScan("displays")
+    displays.hit("across both", 1000, 215, "an element across two displays is whole")
+    displays.reject(["below the short one"], "a point no display shows is not visible")
+}
+
+func testWindowsAbove() {
+    let covered = FixtureScan("covered")
+    covered.hit("clear", 170, 140, "an uncovered button is hit in the middle")
+    covered.hit("left half", 325, 140, "a partly covered button is hit where it shows")
+    covered.hit("middle", 135, 320, "a button covered in the middle is hit beside the cover")
+    covered.reject(["covered"], "a covered button is not a target")
+    covered.reject(["mostly covered"], "a sliver beside a window is not a target")
+    precondition(!covered.calls.actions.contains("covered image"), "a covered element costs no call for actions")
+    precondition(covered.scrollAreas["scroll"] != nil)
+    covered.hit("scroll", 195, 450, "a window below covers nothing")
+    FixtureScan("covered", covered: false).expect(["covered", "mostly covered"], "only the windows above cover them")
+}
+
+func testOverlays() {
+    for covered in [true, false] {
+        let overlays = FixtureScan("overlays", covered: covered)
+        overlays.expect(["beside the sheet"], "a sheet covers only what is under it")
+        overlays.reject(["under the sheet"], "a sheet covers the window")
+        precondition(overlays.scrollAreas.isEmpty, "a sheet covers a scroll area")
+        overlays.expect(["sheet button", "first item", "second item"], "an overlay's own window does not cover its targets")
+        overlays.reject(["sheet popup"], "a menu covers the sheet it opened from")
+        overlays.expect(["in the popover", "past the window"], "a popover reaches outside its window")
+    }
+    let order = FixtureScan("overlays").calls.read
+    precondition(order.firstIndex(of: "sheet button")! < order.firstIndex(of: "popover")!, "an overlay's contents are read first")
+}
+
+func testDuplicates() {
+    let duplicates = FixtureScan("duplicates")
+    duplicates.expect(["link"], "the outermost of nested targets stays")
+    duplicates.reject(["link image", "link button"], "what a link wraps is the link")
+    duplicates.expect(["row", "row checkbox", "row action"], "a row's own controls act apart from it")
+    duplicates.reject(["row cell", "row name"], "a row's cells and native text are the row")
+    duplicates.hit("row", 215, 195, "a click on a row misses its checkbox")
+    duplicates.expect(["button row"], "a row stays when its middle is a button")
+    duplicates.reject(["row button"], "a button under the row's hit point is the row's action")
+    duplicates.expect(["filling button"], "of near-identical frames the specific role stays")
+    duplicates.reject(["selectable row"], "of near-identical frames the vaguer role goes")
+    duplicates.expect(["card", "card link", "card icon"], "targets off a card's middle act apart from it")
+    duplicates.expect(["tab", "tab close"], "a tab's close button acts apart from it")
+    duplicates.reject(["same group"], "near-identical frames need not be nested")
+    duplicates.expect(["editor", "editor link", "editor button"], "links in an editor act apart from it")
+    duplicates.hit("editor", 270, 420, "a click on an editor misses the link in its middle")
+}
+
+func testStops() {
+    let cycle = FixtureScan("cycle")
+    precondition(cycle.scan.stats.stop == .complete && cycle.calls.read.count == 5, "a cycle ends, and each element is read once")
+
+    let all = FixtureScan("cycle", limits: ScanLimits(nodes: 5, depth: 3))
+    precondition(all.scan.stats.stop == .complete, "a tree that fits the caps is complete")
+    let capped = FixtureScan("cycle", limits: ScanLimits(nodes: 4))
+    precondition(capped.scan.stats.stop == .nodeCap && capped.calls.read.count == 4, "the node cap stops the walk")
+    capped.expect(["button"], "the node cap keeps what was found")
+    let shallow = FixtureScan("cycle", limits: ScanLimits(depth: 1))
+    precondition(shallow.scan.stats.stop == .depthCap && !shallow.calls.read.contains("deep group"), "the depth cap stops a branch")
+    shallow.expect(["button"], "the depth cap keeps the rest of the tree")
+
+    let late = FixtureScan("cycle", stopAfter: 3)
+    precondition(late.scan.stats.stop == .budget && late.calls.read.count == 3, "the deadline stops the walk")
+    precondition(late.scan.stats.elapsed == .seconds(1))
+    late.expect(["button"], "a budget stop keeps the targets found so far")
+}

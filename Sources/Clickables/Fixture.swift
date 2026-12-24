@@ -1,0 +1,55 @@
+import CoreGraphics
+import Foundation
+
+/// One recorded or hand-made window as JSON; a rectangle is `[[x, y], [width, height]]`.
+public struct Fixture: Codable {
+    /// An element's attributes, keyed by a name its parent lists; anything left out was not reported.
+    public struct Element: Codable {
+        public var role: String?
+        public var subrole: String?
+        /// Left out of recordings of signed-in apps.
+        public var title: String?
+        public var frame: CGRect?
+        public var enabled: Bool?
+        public var focusable: Bool?
+        public var actions: [String]?
+        public var children: [String]?
+        /// Whether it carries AXDOMIdentifier, as web nodes do, and ChromeAXNodeId; the walk itself goes by AXWebArea.
+        public var isWebNode: Bool?
+        public var isChromium: Bool?
+    }
+
+    public struct Window: Codable {
+        public var frame: CGRect
+        /// Set on the window the elements belong to.
+        public var isTarget: Bool?
+    }
+
+    public var screens: [CGRect]
+    /// Front to back.
+    public var windows: [Window]
+    public var root: String
+    public var elements: [String: Element]
+
+    public init(json: Data) throws {
+        self = try JSONDecoder().decode(Fixture.self, from: json)
+    }
+
+    public var occluders: [CGRect] {
+        windows.prefix { $0.isTarget != true }.map(\.frame)
+    }
+
+    public var source: NodeSource<String> {
+        NodeSource(
+            read: { name in
+                let element = elements[name]
+                return Reading(
+                    role: element?.role, subrole: element?.subrole, title: element?.title, frame: element?.frame,
+                    enabled: element?.enabled, children: element?.children ?? []
+                )
+            },
+            actions: { elements[$0]?.actions ?? [] },
+            isFocusable: { elements[$0]?.focusable ?? false }
+        )
+    }
+}

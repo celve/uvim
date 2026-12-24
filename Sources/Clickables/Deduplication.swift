@@ -1,0 +1,67 @@
+import CoreGraphics
+
+enum Deduplication {
+    /// Intersection over union above which two targets are one to the eye.
+    static let sameFrame: CGFloat = 0.9
+
+    /// Drops what is no longer visible and all but one of the targets a click cannot tell apart.
+    static func targets<Node>(among found: [Candidate<Node>]) -> [Candidate<Node>] {
+        var found = found
+        let bounds = found.map(\.region.bounds)
+        let hitPoints = found.map(\.region.hitPoint)
+        var kept = found.map(\.isVisible)
+
+        for index in found.indices where kept[index] {
+            for other in found.indices[..<index] where kept[other] && overlap(bounds[index], bounds[other]) > sameFrame {
+                if specificity(found[index].kind) > specificity(found[other].kind) {
+                    kept[other] = false
+                } else {
+                    kept[index] = false
+                    break
+                }
+            }
+        }
+
+        for index in found.indices where kept[index] {
+            var ancestor = found[index].visit.target
+            while let outer = ancestor, kept[index] {
+                ancestor = found[outer].visit.target
+                guard kept[outer] else { continue }
+                if bounds[outer].insetBy(dx: -1, dy: -1).contains(bounds[index]),
+                   sharesAction(found[outer], found[index], covers: bounds[index].contains(hitPoints[outer])) {
+                    kept[index] = false
+                } else {
+                    // The outer element's click must miss the target inside it.
+                    var rest = found[outer].region
+                    rest.subtract(bounds[index])
+                    if rest.isTargetable { found[outer].region = rest }
+                }
+            }
+        }
+        return found.indices.filter { kept[$0] }.map { found[$0] }
+    }
+
+    /// Whether clicking `inner` does what clicking `outer` does; `covers` says that a click on `outer` lands on it.
+    private static func sharesAction<Node>(_ outer: Candidate<Node>, _ inner: Candidate<Node>, covers: Bool) -> Bool {
+        switch (outer.kind, inner.kind) {
+        case (.generic, .generic), (.field, .generic), (.row, .button), (.row, .link), (.generic, .button), (.generic, .link): covers
+        case (_, .generic), (.row, .row), (.button, .button), (.button, .link), (.link, .button), (.link, .link): true
+        // A click on a native cell's text selects its row.
+        case (.row, .field): !inner.visit.inWebContent
+        default: false
+        }
+    }
+
+    private static func specificity(_ kind: Clickable.Kind) -> Int {
+        switch kind {
+        case .generic: 0
+        case .row: 1
+        default: 2
+        }
+    }
+
+    private static func overlap(_ a: CGRect, _ b: CGRect) -> CGFloat {
+        let shared = a.intersection(b).area
+        return shared == 0 ? 0 : shared / (a.area + b.area - shared)
+    }
+}

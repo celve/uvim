@@ -1,0 +1,26 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [
+    {"frame": [[100, 100], [800, 600]], "isTarget": true}
+  ],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[100, 100], [800, 600]], "children": ["toolbar button", "page"]},
+    "toolbar button": {"role": "AXButton", "frame": [[110, 110], [30, 30]]},
+    "page": {"role": "AXWebArea", "frame": [[100, 150], [800, 550]], "actions": ["AXShowMenu"], "isWebNode": true, "isChromium": true, "children": ["link", "table row", "pressable row", "div", "focusable div", "pressable div", "card", "image", "heading", "frame"]},
+    "link": {"role": "AXLink", "frame": [[120, 160], [200, 20]], "isWebNode": true, "isChromium": true, "children": ["link text"]},
+    "link text": {"role": "AXStaticText", "frame": [[120, 160], [120, 20]], "actions": ["AXPress", "AXShowMenu"], "isWebNode": true, "isChromium": true},
+    "table row": {"role": "AXRow", "frame": [[120, 200], [400, 20]], "actions": ["AXShowMenu"], "isWebNode": true, "isChromium": true, "children": ["table cell"]},
+    "table cell": {"role": "AXCell", "frame": [[120, 200], [200, 20]], "actions": ["AXShowMenu"], "isWebNode": true, "isChromium": true},
+    "pressable row": {"role": "AXRow", "frame": [[120, 230], [400, 20]], "actions": ["AXPress", "AXShowMenu"], "isWebNode": true, "isChromium": true},
+    "div": {"role": "AXGroup", "frame": [[120, 260], [200, 20]], "actions": ["AXShowMenu"], "isWebNode": true, "isChromium": true},
+    "focusable div": {"role": "AXGroup", "frame": [[120, 290], [200, 20]], "focusable": true, "actions": ["AXShowMenu"], "isWebNode": true, "isChromium": true},
+    "pressable div": {"role": "AXGroup", "frame": [[120, 320], [200, 20]], "actions": ["AXPress", "AXShowMenu"], "isWebNode": true, "isChromium": true},
+    "card": {"role": "AXGroup", "frame": [[120, 350], [200, 20]], "focusable": true, "actions": ["AXPress", "AXShowMenu"], "isWebNode": true, "isChromium": true},
+    "image": {"role": "AXImage", "frame": [[120, 380], [200, 20]], "actions": ["AXPress", "AXShowMenu"], "isWebNode": true, "isChromium": true},
+    "heading": {"role": "AXHeading", "frame": [[120, 410], [200, 20]], "actions": ["AXShowMenu"], "isWebNode": true, "isChromium": true},
+    "frame": {"role": "AXGroup", "frame": [[500, 400], [200, 200]], "isWebNode": true, "isChromium": true, "children": ["frame page"]},
+    "frame page": {"role": "AXWebArea", "frame": [[500, 400], [200, 200]], "isWebNode": true, "isChromium": true, "children": ["frame button"]},
+    "frame button": {"role": "AXButton", "frame": [[520, 420], [80, 30]], "isWebNode": true, "isChromium": true}
+  }
+}
