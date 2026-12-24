@@ -7,7 +7,7 @@ public struct Fixture: Codable {
     public struct Element: Codable {
         public var role: String?
         public var subrole: String?
-        /// Left out of recordings of signed-in apps.
+        /// The recorder omits titles from all apps.
         public var title: String?
         public var frame: CGRect?
         public var enabled: Bool?
@@ -28,6 +28,8 @@ public struct Fixture: Codable {
         public var isSameApp: Bool?
         /// The part it draws, when that is not all of its frame.
         public var drawn: CGRect?
+        /// Known opaque regions when there are zero or several.
+        public var pieces: [CGRect]?
     }
 
     public var screens: [CGRect]
@@ -35,14 +37,16 @@ public struct Fixture: Codable {
     public var windows: [Window]
     public var root: String
     public var elements: [String: Element]
+}
 
+extension Fixture {
     public init(json: Data) throws {
         self = try JSONDecoder().decode(Fixture.self, from: json)
     }
 
     public var occluders: [Occluder] {
         windows.prefix { $0.isTarget != true }.enumerated().map {
-            Occluder(number: $0 + 1, window: $1.frame, drawn: [$1.drawn ?? $1.frame], unknown: [], isSameApp: $1.isSameApp == true)
+            Occluder(number: $0 + 1, window: $1.frame, drawn: $1.pieces ?? [$1.drawn ?? $1.frame], unknown: [], isSameApp: $1.isSameApp == true)
         }
     }
 

@@ -60,6 +60,8 @@ test-clickables:
 	@mkdir -p $(DERIVED)
 	@swiftc -j$(JOBS) -o $(DERIVED)/clickables-test $(CLICKABLES_PURE) Sources/Core/AXReader.swift Tests/ClickablesTests/*.swift
 	@$(DERIVED)/clickables-test
+	@$(DERIVED)/clickables-test --corpus > $(DERIVED)/hits.txt
+	@python3 scripts/hints-lab/score.py --test $(DERIVED)/hits.txt
 
 # The register paste's pasteboard loan, on a private named pasteboard: needs a login session, no grant.
 test-pasteboard:
