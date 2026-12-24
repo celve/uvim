@@ -7,7 +7,7 @@ public struct Fixture: Codable {
     public struct Element: Codable {
         public var role: String?
         public var subrole: String?
-        /// Left out of recordings of signed-in apps.
+        /// The recorder omits titles from all apps.
         public var title: String?
         public var frame: CGRect?
         public var enabled: Bool?
@@ -28,6 +28,7 @@ public struct Fixture: Codable {
         public var isSameApp: Bool?
         /// The part it draws, when that is not all of its frame.
         public var drawn: CGRect?
+        /// Known opaque regions when there are zero or several.
         public var pieces: [CGRect]?
     }
 
