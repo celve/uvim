@@ -11,24 +11,23 @@ public struct ScanLimits: Sendable {
     }
 }
 
-/// The visible part of a window in front of the scanned one.
+/// A window in front of the scanned one.
 public struct Occluder: Equatable, Sendable {
-    public let frame: CGRect
+    let number: Int
+    /// The window server's frame, which can reach past what the window draws.
+    public let window: CGRect
+    /// What hides everything behind it; nil for a window with a clear middle, which may draw something elsewhere.
+    public let drawn: CGRect?
     /// The scanned app's own windows may draw its sheets, popovers and menus.
     public let isSameApp: Bool
-
-    public init(frame: CGRect, isSameApp: Bool) {
-        self.frame = frame
-        self.isSameApp = isSameApp
-    }
 }
 
 /// Finds a window's visible targets, breadth-first; pure, so `make test-clickables` covers it.
 public enum TreeWalk {
     /// Of an element's area, how much of what its clip could show must be visible.
     static let minimumShare: CGFloat = 0.25
-    /// How far the drawn part of an overlay's own window may be from its AX frame: a popover's is 13 points inside it.
-    static let overlayMargin: CGFloat = 24
+    /// How far an overlay's own window may reach past its AX frame: 75 points for an alert on macOS 27, none for a popover or Open sheet.
+    static let overlayMargin: CGFloat = 80
 
     /// `occluders` are the windows above this one, front to back. Its own sheets and popovers may be among them.
     public static func scan<Node: Hashable>(
@@ -70,9 +69,9 @@ public enum TreeWalk {
                 if !visit.inWebContent, ["AXSheet", "AXPopover", "AXMenu"].contains(reading.role) {
                     // These draw above the window and outside its frame.
                     below.clip = display.intersection(frame)
-                    let behind = visit.overlay.flatMap { overlays[$0].window }
-                    let window = occluders[..<(behind ?? occluders.endIndex)].nearest(to: frame) ?? behind
-                    overlays.append(Overlay(frame: frame, parent: visit.overlay, window: window))
+                    let opener = visit.overlay.flatMap { overlays[$0].front }
+                    let own = occluders[..<(opener ?? occluders.endIndex)].nearest(to: frame)
+                    overlays.append(Overlay(frame: frame, parent: visit.overlay, front: own ?? opener, hasWindow: own != nil))
                     below.overlay = overlays.count - 1
                 } else if ["AXWindow", "AXScrollArea", "AXWebArea"].contains(reading.role) || visit.parentRole == "AXSplitGroup" {
                     below.clip = visit.clip.intersection(frame)
@@ -82,8 +81,8 @@ public enum TreeWalk {
                 var candidate = Candidate(
                     visit: visit, reading: reading, frame: frame, region: Region(frame.intersection(visit.clip), within: screens)
                 )
-                let own = visit.overlay.flatMap { overlays[$0].window }
-                for cover in occluders[..<(own ?? occluders.endIndex)] { candidate.region.subtract(cover.frame) }
+                candidate.front = visit.overlay.flatMap { overlays[$0].front } ?? occluders.endIndex
+                for cover in occluders[..<candidate.front].compactMap(\.drawn) { candidate.region.subtract(cover) }
                 if candidate.isVisible {
                     if reading.role == "AXScrollArea" || reading.role == "AXWebArea" {
                         areas.append(candidate)
@@ -157,15 +156,17 @@ struct Visit<Node> {
 struct Overlay {
     let frame: CGRect
     let parent: Int?
-    /// The occluder that draws it, so that only those before it cover its contents; nil when it is in the scanned window itself.
-    let window: Int?
+    /// The occluder that draws it or what it opened from, so that only those before it hide its contents; nil for the scanned window.
+    let front: Int?
+    /// Whether that occluder is its own, and so already hides what is behind it.
+    let hasWindow: Bool
 }
 
 private extension ArraySlice<Occluder> {
     /// The app's window that best fits an overlay's AX frame.
     func nearest(to frame: CGRect) -> Int? {
         func distance(_ index: Int) -> CGFloat {
-            let window = self[index].frame
+            let window = self[index].window
             return [window.minX - frame.minX, window.maxX - frame.maxX, window.minY - frame.minY, window.maxY - frame.maxY]
                 .map(\.magnitude).max()!
         }
@@ -186,6 +187,8 @@ struct Candidate<Node> {
     let frame: CGRect
     var region: Region
     var kind = Clickable.Kind.generic
+    /// How many occluders are in front of the window that draws it.
+    var front = 0
 
     /// Measured against what the clip has room for, since a document can be far taller than its viewport.
     var isVisible: Bool {
@@ -195,7 +198,7 @@ struct Candidate<Node> {
 
     /// Takes away what an overlay hides, unless this is inside it or both opened side by side.
     mutating func cover(with overlays: [Overlay]) {
-        for overlay in overlays where visit.overlay == nil || overlays.chain(from: overlay.parent).contains(visit.overlay!) {
+        for overlay in overlays where !overlay.hasWindow && (visit.overlay == nil || overlays.chain(from: overlay.parent).contains(visit.overlay!)) {
             region.subtract(overlay.frame)
         }
     }
@@ -215,7 +218,7 @@ extension Scan {
             scrollAreas: areas.enumerated().map { index, area in
                 ScrollArea(id: ClickableID(epoch: epoch, index: targets.count + index), frame: area.frame, hitPoint: area.region.hitPoint)
             },
-            stats: stats, nodes: (targets + areas).map(\.visit.node)
+            stats: stats, nodes: (targets + areas).map(\.visit.node), fronts: (targets + areas).map(\.front)
         )
     }
 }

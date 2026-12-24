@@ -25,6 +25,8 @@ public struct Fixture: Codable {
         public var isTarget: Bool?
         /// Set on the app's other windows.
         public var isSameApp: Bool?
+        /// The part it draws, when that is not all of its frame.
+        public var drawn: CGRect?
     }
 
     public var screens: [CGRect]
@@ -38,7 +40,9 @@ public struct Fixture: Codable {
     }
 
     public var occluders: [Occluder] {
-        windows.prefix { $0.isTarget != true }.map { Occluder(frame: $0.frame, isSameApp: $0.isSameApp == true) }
+        windows.prefix { $0.isTarget != true }.enumerated().map {
+            Occluder(number: $0 + 1, window: $1.frame, drawn: $1.drawn ?? $1.frame, isSameApp: $1.isSameApp == true)
+        }
     }
 
     public var source: NodeSource<String> {

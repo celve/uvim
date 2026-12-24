@@ -45,7 +45,7 @@ public struct Scan<Node> {
         public internal(set) var stop = Stop.complete
         /// Calls made to apps, serial fallbacks included; zero for a fixture.
         public internal(set) var calls = 0
-        /// Windows above this one that hide part of the screen; nil when they could not be told, so covered targets may be listed.
+        /// Windows above this one that may hide part of it; nil when they could not be told, so covered targets may be listed.
         public internal(set) var covers: Int?
         /// Targets and scroll areas listed though a window above may cover them, since tests ran out.
         public internal(set) var unchecked = 0
@@ -71,6 +71,8 @@ public struct Scan<Node> {
     public internal(set) var scrollAreas: [ScrollArea]
     public internal(set) var stats: Stats
     let nodes: [Node]
+    /// For each node, how many of the windows above the scanned one are in front of it.
+    let fronts: [Int]
 
     /// The element behind an ID, whose process may not be the window's: another one can host a sheet's controls.
     public func node(_ id: ClickableID) -> Node? {

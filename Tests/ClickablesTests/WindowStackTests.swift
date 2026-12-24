@@ -1,110 +1,136 @@
 import CoreGraphics
 
-/// Windows on a made-up screen: each lists where it is drawn, and a click lands on the front one drawn there.
+/// Windows on a made-up screen, front to back: each lists where it is drawn, and a click lands on the first one drawn there.
 private struct Desk {
+    static let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+
     var windows: [(window: WindowStack.Window, drawn: [CGRect])]
     final class Count { var hits = 0 }
     let count = Count()
 
-    func hits(limit: Int = 100) -> HitTests { HitTests(limit: limit, isExpired: { false }, window: hit) }
-
-    private func hit(_ point: CGPoint) -> Int {
-        count.hits += 1
-        return windows.first { $0.drawn.contains { $0.contains(point) } }?.window.number ?? 0
+    func hits(limit: Int = 100, expiresAfter: Int = .max) -> HitTests {
+        HitTests(limit: limit, isExpired: { count.hits >= expiresAfter }) { point, front in
+            count.hits += 1
+            let behind = windows.firstIndex { $0.window.number == front }.map { $0 + 1 } ?? 0
+            guard Self.screen.contains(point) else { return 0 }
+            return windows[behind...].first { $0.drawn.contains { $0.contains(point) } }?.window.number ?? 0
+        }
     }
 
-    var stack: WindowStack { WindowStack(windows: windows.map(\.window)) }
+    /// The windows above the one numbered `target`.
+    func occluders(above target: Int, hits: HitTests? = nil) -> [Occluder] {
+        WindowStack(windows: windows.map(\.window)).occluders(
+            above: windows.firstIndex { $0.window.number == target }!, except: 9, screens: [Self.screen], hits: hits ?? self.hits()
+        )
+    }
+
+    /// A scan of a fixture in the window numbered `target`, as the live scanner runs it.
+    func scan(_ name: String, target: Int, hits: HitTests? = nil) -> (targets: Set<String>, areas: Set<String>, stats: Scan<String>.Stats) {
+        let hits = hits ?? self.hits()
+        let occluders = occluders(above: target, hits: hits)
+        var scan = FixtureScan(name, occluders: occluders).scan
+        scan.settle(under: occluders, hits: hits)
+        return (Set(scan.clickables.map { scan.node($0.id)! }), Set(scan.scrollAreas.map { scan.node($0.id)! }), scan.stats)
+    }
 }
 
 private func window(_ number: Int, _ frame: CGRect, pid: Int32 = 1, drawn: [CGRect]? = nil) -> (WindowStack.Window, [CGRect]) {
     (WindowStack.Window(number: number, pid: pid, frame: frame), drawn ?? [frame])
 }
 
-func testWindowStack() {
-    let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
-    let target = CGRect(x: 100, y: 100, width: 800, height: 600)
-    let alert = CGRect(x: 300, y: 200, width: 410, height: 300), panel = CGRect(x: 150, y: 150, width: 100, height: 100)
-    let pill = CGRect(x: 700, y: 110, width: 100, height: 40)
-    let desk = Desk(windows: [
-        window(1, screen, drawn: [pill]),
-        window(2, alert, drawn: [alert.insetBy(dx: 75, dy: 75)]),
-        window(3, CGRect(x: 120, y: 300, width: 100, height: 100), drawn: []),
-        window(4, panel),
-        window(5, CGRect(x: 800, y: 600, width: 200, height: 200), pid: 9),
-        window(6, target, pid: 7),
-        window(7, target, pid: 7),
-        window(8, screen),
-    ])
-    precondition(desk.stack.position(of: 7, frame: target.insetBy(dx: 0.5, dy: 0.5)) == 5, "the front window of a process and frame is taken")
-    precondition(desk.stack.position(of: 1, frame: target) == nil, "another process's window is not the target")
-
-    let covers = desk.stack.covers(above: 5, except: 9, hits: desk.hits())
-    precondition(covers.clear.map(\.number) == [1, 3], "a window that lets a click through is no cover")
-    precondition(covers.solid.count == 2 && covers.solid[1] == Occluder(frame: panel, isSameApp: false), "our own window and those below do not count")
-    let drawn = alert.insetBy(dx: 75, dy: 75)
-    precondition(covers.solid[0].frame.contains(drawn) && drawn.insetBy(dx: -2, dy: -2).contains(covers.solid[0].frame), "an alert's clear margin covers nothing")
-    precondition(desk.count.hits == 1 + 13 + 1 + 5, "an alert's margin is found at the first guess")
-
-    let odd = CGRect(x: 340, y: 210, width: 200, height: 280)
-    let uneven = Desk(windows: [window(1, alert, drawn: [odd]), window(2, target, pid: 7)])
-    let found = uneven.stack.covers(above: 1, except: 9, hits: uneven.hits()).solid[0].frame
-    precondition(found.contains(odd) && odd.insetBy(dx: -2, dy: -2).contains(found), "margins of any width are found: \(found)")
-    precondition(uneven.stack.covers(above: 1, except: 9, hits: uneven.hits(limit: 0)).solid.map(\.frame) == [alert], "an untested window covers its frame")
-
-    let front = CGRect(x: 200, y: 300, width: 200, height: 200), behind = CGRect(x: 250, y: 250, width: 250, height: 300)
-    let tall = CGRect(x: 880, y: 0, width: 400, height: 900)
-    let piled = Desk(windows: [
-        window(1, front), window(2, behind), window(3, front.insetBy(dx: 20, dy: 20)),
-        window(4, tall, drawn: [CGRect(x: 880, y: 0, width: 60, height: 900)]), window(5, target, pid: 7),
-    ])
-    let pile = piled.stack.covers(above: 4, except: 9, hits: piled.hits())
-    precondition(pile.solid.prefix(2).map(\.frame) == [front, behind], "a window is tested where the one in front leaves it showing, and keeps its edges")
-    precondition(pile.solid.count == 3 && pile.clear.isEmpty, "a hidden window is left out, and one past the target is tested over it")
-    precondition(abs(pile.solid[2].frame.maxX - 940) <= 2, "a window is cut to what it draws")
-
-    let app = Desk(windows: [window(1, front, pid: 7), window(2, target, pid: 7)])
-    precondition(app.stack.covers(above: 1, except: 9, hits: app.hits()).solid.map(\.isSameApp) == [true], "the app's own windows are marked")
+private func isNear(_ found: CGRect?, _ drawn: CGRect) -> Bool {
+    found.map { $0.contains(drawn) && drawn.insetBy(dx: -2, dy: -2).contains($0) } ?? false
 }
 
-func testClearWindows() {
-    let full = FixtureScan("controls").scan
-    let first = full.clickables[0].hitPoint
-    let clear = [WindowStack.Window(number: 1, pid: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900))]
-    func settled(limit: Int = 1_000, expiresAfter: Int = 1_000, window: @escaping (CGPoint) -> Int) -> Scan<String> {
-        var scan = full, asked = 0
-        scan.settle(under: clear, hits: HitTests(limit: limit, isExpired: { asked >= expiresAfter }, window: { asked += 1; return window($0) }))
-        return scan
+func testWindowStack() {
+    let target = CGRect(x: 100, y: 100, width: 800, height: 600)
+    let alert = CGRect(x: 300, y: 200, width: 410, height: 300), body = alert.insetBy(dx: 75, dy: 75)
+    let panel = CGRect(x: 150, y: 150, width: 100, height: 100)
+    let desk = Desk(windows: [
+        window(1, Desk.screen, drawn: [CGRect(x: 700, y: 110, width: 100, height: 40)]),
+        window(2, alert, drawn: [body]),
+        window(3, panel),
+        window(4, panel.insetBy(dx: 10, dy: 10)),
+        window(5, CGRect(x: 800, y: 600, width: 200, height: 200), pid: 9),
+        window(6, CGRect(x: 1000, y: 100, width: 100, height: 100)),
+        window(7, target, pid: 7),
+        window(8, target, pid: 7),
+        window(9, Desk.screen),
+    ])
+    let stack = WindowStack(windows: desk.windows.map(\.window))
+    precondition(stack.position(of: 7, frame: target.insetBy(dx: 0.5, dy: 0.5)) == 6, "the front window of a process and frame is taken")
+    precondition(stack.position(of: 1, frame: target) == nil, "another process's window is not the target")
+
+    let above = desk.occluders(above: 7)
+    precondition(above.map(\.number) == [1, 2, 3], "hidden windows, our own, those beside the target and those below it do not count")
+    precondition(above[0].drawn == nil, "a window with a clear middle does not hide what is behind it")
+    precondition(isNear(above[1].drawn, body) && above[1].window == alert, "an alert's clear margin hides nothing")
+    precondition(above[2].drawn == panel, "a plain window hides its frame")
+    precondition(desk.count.hits == 1 + 13 + 5, "an alert's margin is found at the first guess")
+
+    let odd = CGRect(x: 340, y: 210, width: 200, height: 280)
+    let uneven = Desk(windows: [window(1, alert, drawn: [odd]), window(2, target)])
+    precondition(isNear(uneven.occluders(above: 2)[0].drawn, odd), "margins of any width are found")
+    precondition(uneven.occluders(above: 2, hits: uneven.hits(limit: 0))[0].drawn == alert, "an untested window hides its frame")
+
+    let edge = CGRect(x: 1300, y: 100, width: 400, height: 300)
+    let past = Desk(windows: [window(1, edge), window(2, Desk.screen)])
+    precondition(past.occluders(above: 2)[0].drawn == CGRect(x: 1300, y: 100, width: 140, height: 300), "a window is measured where the screen shows it")
+
+    let popover = CGRect(x: 850, y: 300, width: 200, height: 100)
+    let reaching = Desk(windows: [window(1, CGRect(x: 950, y: 300, width: 200, height: 100)), window(2, popover, pid: 7), window(3, target, pid: 7)])
+    precondition(reaching.occluders(above: 3).map(\.isSameApp) == [false, true], "a window over a popover that reaches past its window counts")
+}
+
+func testAlertUnderOtherWindows() {
+    let alert = window(2, CGRect(x: 200, y: 200, width: 400, height: 300), pid: 7, drawn: [CGRect(x: 275, y: 275, width: 250, height: 150)])
+    let target = window(3, CGRect(x: 0, y: 0, width: 1000, height: 800), pid: 7)
+    func scan(_ others: (WindowStack.Window, [CGRect])...) -> (targets: Set<String>, areas: Set<String>, stats: Scan<String>.Stats) {
+        Desk(windows: others + [alert, target]).scan("alert", target: 3)
     }
-    let count = full.clickables.count, all = count + full.scrollAreas.count
-    let through = settled { _ in 2 }
-    precondition(through.clickables == full.clickables && through.stats == full.stats, "a click that passes through a window keeps the target")
+    func panel(_ x: CGFloat) -> (WindowStack.Window, [CGRect]) { window(1, CGRect(x: x, y: 100, width: 400, height: 500)) }
 
-    let drawn = settled { $0 == first ? 1 : 2 }
-    precondition(drawn.clickables == Array(full.clickables.dropFirst()), "a target under a clear window's drawn part goes")
-    precondition(drawn.stats.stop == .complete && drawn.stats.unchecked == 0, "a scan with every target tested is complete")
-
-    let page = FixtureScan("popover", occluders: []).scan
-    var covered = page
-    covered.settle(under: clear, hits: HitTests(limit: 100, isExpired: { false }, window: { $0 == page.scrollAreas[0].hitPoint ? 1 : 2 }))
-    precondition(page.scrollAreas.count == 1 && covered.scrollAreas.isEmpty, "a scroll area under a clear window's drawn part goes")
-    var beside = full
-    let elsewhere = [WindowStack.Window(number: 1, pid: 1, frame: CGRect(x: 0, y: 0, width: 10, height: 10))]
-    beside.settle(under: elsewhere, hits: HitTests(limit: 0, isExpired: { false }, window: { _ in 2 }))
-    precondition(beside.stats == full.stats, "a target beside a clear window is not tested")
-
-    let last = full.clickables[count - 1].hitPoint
-    for (scan, stop) in [(settled(limit: 1) { $0 == last ? 1 : 2 }, Scan<String>.Stop.hitCap), (settled(expiresAfter: 1) { $0 == last ? 1 : 2 }, .budget)] {
-        precondition(scan.clickables.count == count && scan.stats.stop == stop, "a scan whose tests ran out is not complete")
-        precondition(scan.stats.unchecked == all - 1, "and counts what it could not test")
+    let all: Set = ["alert button", "under the margin"]
+    for (x, targets, areas) in [(610, all, 1), (550, all, 1), (430, all, 1), (320, all, 0), (270, ["under the margin"], 0), (200, [], 0)] as [(CGFloat, Set<String>, Int)] {
+        let found = scan(panel(x))
+        precondition(found.targets == targets && found.areas.count == areas && found.stats.stop == .complete, "a panel from \(x) hides what it is over: \(found)")
     }
+    let button = CGRect(x: 285, y: 325, width: 30, height: 30)
+    precondition(scan(window(1, Desk.screen, drawn: [button])).targets == ["under the margin"], "a clear window hides an alert's button where it draws")
+    precondition(scan(window(1, Desk.screen, drawn: [])).targets == all, "and nothing where it does not")
+
+    let hollow = window(2, alert.0.frame, pid: 7, drawn: [button])
+    let untested = Desk(windows: [alert, target]), clear = Desk(windows: [hollow, target])
+    precondition(clear.scan("alert", target: 3).targets.contains("alert button"), "an alert's own window never hides its button, even with a clear middle")
+    let short = untested.scan("alert", target: 3, hits: untested.hits(limit: 0))
+    precondition(short.targets.contains("alert button") && short.stats.stop == .hitCap, "nor when it could not be tested")
+}
+
+func testShortTests() {
+    let screen = Desk.screen, target = window(2, CGRect(x: 0, y: 0, width: 1000, height: 800), pid: 7)
+    func desk(drawn: [CGRect]) -> Desk { Desk(windows: [window(1, screen, drawn: drawn), target]) }
+    let all: Set = ["beside the popover", "far button", "popover button", "menu item"]
+    let far = CGRect(x: 900, y: 700, width: 50, height: 30), scroll = CGRect(x: 310, y: 340, width: 120, height: 50)
+
+    let tested = desk(drawn: [far, scroll]).scan("popover", target: 2)
+    precondition(tested.targets == all.subtracting(["far button"]) && tested.areas.isEmpty, "what sits under a clear window's drawn part goes")
+    precondition(tested.stats.stop == .complete && tested.stats.unchecked == 0, "a scan with every target tested is complete")
+
+    for (limit, expiresAfter, stop) in [(2, Int.max, Scan<String>.Stop.hitCap), (100, 2, .budget)] {
+        let short = desk(drawn: [far, scroll])
+        let found = short.scan("popover", target: 2, hits: short.hits(limit: limit, expiresAfter: expiresAfter))
+        precondition(found.stats.stop == stop && found.stats.unchecked == all.count, "a scan whose tests ran out says so, and counts what it could not test")
+    }
+
+    let small = Desk(windows: [window(1, CGRect(x: 0, y: 0, width: 10, height: 10), drawn: []), target])
+    _ = small.scan("popover", target: 2)
+    precondition(small.count.hits == 1, "a target beside a clear window is not tested")
+
     var partial = FixtureScan("cycle", limits: ScanLimits(nodes: 4)).scan
-    partial.settle(under: clear, hits: HitTests(limit: 0, isExpired: { false }, window: { _ in 2 }))
+    let spent = HitTests(limit: 0, isExpired: { false }, window: { _, _ in 0 })
+    _ = spent.number(at: .zero)
+    partial.settle(under: [], hits: spent)
     precondition(partial.stats.stop == .nodeCap, "the walk's own stop is kept")
-    var short = full
-    let spent = HitTests(limit: 0, isExpired: { false }, window: { _ in 2 })
-    _ = spent.number(at: first)
-    short.settle(under: [], hits: spent)
-    precondition(short.stats.stop == .hitCap, "tests that ran out on the windows above count too")
 }
 
 func testTrace() {

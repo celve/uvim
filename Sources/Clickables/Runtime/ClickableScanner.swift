@@ -40,22 +40,23 @@ public actor ClickableScanner {
         let source = LiveSource(reader: reader)
         let hits = HitTests(limit: Self.hitTests, isExpired: { reader.pastDeadline }, window: ScreenWindows.number)
         var stages = Scan<ElementHandle>.Stages()
-        var covers: WindowStack.Covers?
+        var occluders: [Occluder]?
         var scan = Scan<ElementHandle>(window: .null, epoch: epoch, targets: [], areas: [], stats: .init(stop: .budget))
 
         let window = source.focusedWindow(of: pid)
         stages.window = start.duration(to: .now)
         if !reader.pastDeadline {
             guard let window else { return nil }
+            let screens = AX.displayBounds()
             let listing = ContinuousClock.now
-            covers = window.frame.flatMap { ScreenWindows.covers(above: $0, of: pid, hits: hits) }
+            occluders = window.frame.flatMap { ScreenWindows.occluders(above: $0, of: pid, screens: screens, hits: hits) }
             stages.covers = listing.duration(to: .now)
             scan = TreeWalk.scan(
-                from: ElementHandle(element: window.element), source: source.nodes, screens: AX.displayBounds(),
-                occluders: covers?.solid ?? [], epoch: epoch, limits: limits, deadline: reader.deadline
+                from: ElementHandle(element: window.element), source: source.nodes, screens: screens,
+                occluders: occluders ?? [], epoch: epoch, limits: limits, deadline: reader.deadline
             )
             let checking = ContinuousClock.now
-            scan.settle(under: covers?.clear ?? [], hits: hits)
+            scan.settle(under: occluders ?? [], hits: hits)
             stages.covers += checking.duration(to: .now)
         }
 
@@ -63,7 +64,7 @@ public actor ClickableScanner {
         stages.extraReads = source.extraTime
         scan.stats.stages = stages
         scan.stats.calls = source.calls
-        scan.stats.covers = covers.map { $0.solid.count + $0.clear.count }
+        scan.stats.covers = occluders?.count
         scan.stats.elapsed = start.duration(to: .now)
         Self.log.debug("scan pid=\(pid) \(scan.trace, privacy: .public)")
         return scan

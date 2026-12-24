@@ -1,26 +1,27 @@
 import CoreGraphics
 
-/// One scan's questions of which window a click at a point lands on, up to a number of them and a deadline.
+/// One scan's questions of which window behind another a click at a point would land on, up to a number of them and a deadline.
 final class HitTests {
     enum Shortage { case budget, cap }
 
     private var left: Int
     private let isExpired: () -> Bool
-    private let window: (CGPoint) -> Int
+    private let window: (CGPoint, Int) -> Int
     /// Why the first question that went unanswered did.
     private(set) var shortage: Shortage?
 
-    init(limit: Int, isExpired: @escaping () -> Bool, window: @escaping (CGPoint) -> Int) {
+    init(limit: Int, isExpired: @escaping () -> Bool, window: @escaping (CGPoint, Int) -> Int) {
         left = limit
         self.isExpired = isExpired
         self.window = window
     }
 
-    func number(at point: CGPoint) -> Int? {
+    /// `front` is the number of a window to look behind, or 0 for none.
+    func number(at point: CGPoint, behind front: Int = 0) -> Int? {
         if isExpired() { shortage = shortage ?? .budget; return nil }
         if left == 0 { shortage = shortage ?? .cap; return nil }
         left -= 1
-        return window(point)
+        return window(point, front)
     }
 }
 
@@ -32,14 +33,6 @@ struct WindowStack {
         let frame: CGRect
     }
 
-    /// The windows above another one that a click can land on.
-    struct Covers {
-        /// Front to back.
-        var solid: [Occluder] = []
-        /// Let a click through where they were tested, though they may draw something elsewhere.
-        var clear: [Window] = []
-    }
-
     let windows: [Window]
 
     /// AX does not name its window's number, so the frontmost one of that process and frame is taken.
@@ -47,35 +40,33 @@ struct WindowStack {
         windows.firstIndex { $0.pid == pid && $0.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.insetBy(dx: -1, dy: -1).contains($0.frame) }
     }
 
-    /// A window whose tests ran out counts as solid over its whole frame.
-    func covers(above position: Int, except own: Int32, hits: HitTests) -> Covers {
+    /// The windows that may hide part of the one at `position` or of its app's windows over it, front to back.
+    /// One whose tests ran out counts as drawn all over.
+    func occluders(above position: Int, except own: Int32, screens: [CGRect], hits: HitTests) -> [Occluder] {
         let target = windows[position]
-        var covers = Covers()
-        for window in windows[..<position] where window.pid != own {
-            let over = window.frame.intersection(target.frame)
-            // A popover reaches past its window, so one beside the window counts too.
-            let whole = over.isEmpty ? window.frame : over
-            var part = Region(whole, within: [whole])
-            for cover in covers.solid { part.subtract(cover.frame) }
-            if part.pieces.isEmpty { continue }
-            let tested = part.hitPoint
-            if hits.number(at: tested) ?? window.number == window.number {
-                let solid = covers.solid
-                let frame = over.isEmpty ? window.frame : window.frame.drawnPart(around: tested) { point in
-                    solid.contains { $0.frame.contains(point) } || hits.number(at: point) ?? window.number == window.number
-                }
-                covers.solid.append(Occluder(frame: frame, isSameApp: window.pid == target.pid))
-            } else {
-                covers.clear.append(window)
-            }
+        // A popover reaches past its window.
+        let scanned = windows[...position].filter { $0.pid == target.pid }.map(\.frame)
+        var found: [Occluder] = []
+        for (index, window) in windows[..<position].enumerated() {
+            guard window.pid != own, scanned.contains(where: { $0.intersects(window.frame) }) else { continue }
+            // Nothing answers for a point off the screens.
+            var showing = Region(window.frame, within: screens)
+            let shown = showing.bounds
+            for drawn in found.compactMap(\.drawn) { showing.subtract(drawn) }
+            if showing.pieces.isEmpty { continue }
+            // Asked behind the window in front of it, so what covers this one does not change the answer.
+            let front = index == 0 ? 0 : windows[index - 1].number
+            let drawn = shown.drawnPart { hits.number(at: $0, behind: front) ?? window.number == window.number }
+            found.append(Occluder(number: window.number, window: window.frame, drawn: drawn, isSameApp: window.pid == target.pid))
         }
-        return covers
+        return found
     }
 }
 
 private extension CGRect {
-    /// This window frame without the clear margins some windows have, by tests along the lines through a drawn point.
-    func drawnPart(around point: CGPoint, isDrawn: (CGPoint) -> Bool) -> CGRect {
+    /// This part of a window without the clear margins some have, by tests along its middle lines; nil when its middle is clear.
+    func drawnPart(isDrawn: (CGPoint) -> Bool) -> CGRect? {
+        guard isDrawn(middle) else { return nil }
         // An alert's on macOS 27; the four sides mostly match, so each tries the last one's first.
         var margin: CGFloat = 75
         func edge(_ start: CGFloat, _ end: CGFloat, _ at: (CGFloat) -> CGPoint) -> CGFloat {
@@ -94,24 +85,24 @@ private extension CGRect {
             margin = ((drawn + clear) / 2 - end).magnitude
             return clear
         }
-        let left = edge(point.x, minX) { CGPoint(x: $0, y: point.y) }, right = edge(point.x, maxX) { CGPoint(x: $0, y: point.y) }
-        let top = edge(point.y, minY) { CGPoint(x: point.x, y: $0) }, bottom = edge(point.y, maxY) { CGPoint(x: point.x, y: $0) }
+        let left = edge(midX, minX) { CGPoint(x: $0, y: midY) }, right = edge(midX, maxX) { CGPoint(x: $0, y: midY) }
+        let top = edge(midY, minY) { CGPoint(x: midX, y: $0) }, bottom = edge(midY, maxY) { CGPoint(x: midX, y: $0) }
         return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 }
 
 extension Scan {
-    /// Drops what sits under the drawn part of a window that lets clicks through elsewhere, and says when tests ran out before or here.
-    mutating func settle(under clear: [WindowStack.Window], hits: HitTests) {
+    /// Drops what sits under something drawn by a window whose middle is clear, and says when tests ran out before or here.
+    mutating func settle(under occluders: [Occluder], hits: HitTests) {
         var unchecked = 0
-        func isCovered(_ point: CGPoint) -> Bool {
-            let above = clear.filter { $0.frame.contains(point) }
+        func isCovered(_ id: ClickableID, _ point: CGPoint) -> Bool {
+            let above = occluders[..<fronts[id.index]].filter { $0.drawn == nil && $0.window.contains(point) }
             if above.isEmpty { return false }
             guard let number = hits.number(at: point) else { unchecked += 1; return false }
             return above.contains { $0.number == number }
         }
-        clickables.removeAll { isCovered($0.hitPoint) }
-        scrollAreas.removeAll { isCovered($0.hitPoint) }
+        clickables.removeAll { isCovered($0.id, $0.hitPoint) }
+        scrollAreas.removeAll { isCovered($0.id, $0.hitPoint) }
         stats.unchecked = unchecked
         if stats.stop == .complete, let shortage = hits.shortage { stats.stop = shortage == .budget ? .budget : .hitCap }
     }
