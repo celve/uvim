@@ -54,7 +54,7 @@ public enum TreeWalk {
             below.depth += 1
             below.inWebContent = visit.inWebContent || reading.role == "AXWebArea"
             below.parentRole = reading.role
-            below.parentScrolls = false
+            below.scrollParent = nil
             if let frame {
                 if !visit.inWebContent, ["AXSheet", "AXPopover", "AXMenu"].contains(reading.role) {
                     // These draw above the window and outside its frame.
@@ -72,10 +72,8 @@ public enum TreeWalk {
                 let own = overlays.chain(from: visit.overlay)
                 for cover in occluders where !own.contains(where: { overlays[$0].isDrawn(by: cover) }) { candidate.region.subtract(cover) }
                 if candidate.isVisible {
-                    if reading.role == "AXScrollArea" || (reading.role == "AXWebArea" && !visit.parentScrolls) {
-                        areas.append(candidate)
-                        below.parentScrolls = reading.role == "AXScrollArea"
-                    }
+                    if reading.role == "AXScrollArea" || reading.role == "AXWebArea" { areas.append(candidate) }
+                    if reading.role == "AXScrollArea" { below.scrollParent = areas.count - 1 }
                     if reading.enabled != false, let kind = kind(of: candidate, source: source, stats: &stats, expired: { now() >= deadline }) {
                         candidate.kind = kind
                         found.append(candidate)
@@ -101,9 +99,14 @@ public enum TreeWalk {
         for index in found.indices { found[index].cover(with: overlays) }
         for index in areas.indices { areas[index].cover(with: overlays) }
         let targets = Deduplication.targets(among: found)
-        areas.removeAll { !$0.isVisible }
+        // A page scrolls itself unless the scroll area around it is listed, which only the covers above settle.
+        let listed = areas.map(\.isVisible)
+        let scrolling = areas.indices.filter { index in
+            let parent = areas[index].reading.role == "AXWebArea" ? areas[index].visit.scrollParent : nil
+            return listed[index] && !(parent.map { listed[$0] } ?? false)
+        }.map { areas[$0] }
         stats.elapsed = start.duration(to: now())
-        return Scan(window: windowFrame, epoch: epoch, targets: targets, areas: areas, stats: stats)
+        return Scan(window: windowFrame, epoch: epoch, targets: targets, areas: scrolling, stats: stats)
     }
 
     private static func kind<Node>(
@@ -134,8 +137,8 @@ struct Visit<Node> {
     var clip: CGRect
     var inWebContent = false
     var parentRole: String?
-    /// Whether the parent is a scroll area the scan already lists.
-    var parentScrolls = false
+    /// The parent's index among the scroll areas met, when it is one.
+    var scrollParent: Int?
     /// Indexes of the nearest overlay and the nearest target above it.
     var overlay: Int?
     var target: Int?

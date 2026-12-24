@@ -100,6 +100,8 @@ func testOverlays() {
         overlays.expect(["sheet button", "first item", "second item"], "an overlay's own window does not cover its targets")
         overlays.reject(["sheet popup"], "a menu covers the sheet it opened from")
         overlays.expect(["in the popover", "past the window"], "a popover reaches outside its window")
+        let page = FixtureScan("covered-wrapper", covered: covered)
+        precondition(Set(page.scrollAreas.keys) == ["page"], "a page scrolls itself when a sheet covers the scroll area around it")
     }
     let order = FixtureScan("overlays").calls.read
     precondition(order.firstIndex(of: "sheet button")! < order.firstIndex(of: "popover")!, "an overlay's contents are read first")
