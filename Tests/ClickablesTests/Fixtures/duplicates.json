@@ -1,0 +1,31 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [
+    {"frame": [[100, 100], [800, 600]], "isTarget": true}
+  ],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[100, 100], [800, 600]], "children": ["link", "row", "button row", "selectable row", "card", "same group", "editor", "tab"]},
+    "link": {"role": "AXLink", "frame": [[120, 120], [200, 40]], "children": ["link image", "link button"]},
+    "link image": {"role": "AXImage", "frame": [[120, 120], [40, 40]], "actions": ["AXPress"]},
+    "link button": {"role": "AXButton", "frame": [[170, 125], [60, 30]]},
+    "row": {"role": "AXRow", "frame": [[120, 180], [400, 30]], "children": ["row checkbox", "row cell", "row action"]},
+    "row checkbox": {"role": "AXCheckBox", "frame": [[310, 185], [20, 20]]},
+    "row cell": {"role": "AXCell", "frame": [[120, 180], [150, 30]], "children": ["row name"]},
+    "row name": {"role": "AXTextField", "frame": [[125, 185], [100, 20]]},
+    "row action": {"role": "AXButton", "frame": [[480, 185], [30, 20]]},
+    "button row": {"role": "AXRow", "frame": [[120, 220], [400, 30]], "children": ["row button"]},
+    "row button": {"role": "AXButton", "frame": [[150, 223], [300, 24]]},
+    "selectable row": {"role": "AXRow", "frame": [[120, 260], [400, 30]], "children": ["filling button"]},
+    "filling button": {"role": "AXButton", "frame": [[121, 261], [398, 28]]},
+    "card": {"role": "AXGroup", "frame": [[120, 300], [300, 80]], "actions": ["AXPress"], "children": ["card link", "card icon"]},
+    "card link": {"role": "AXLink", "frame": [[130, 305], [100, 20]]},
+    "card icon": {"role": "AXImage", "frame": [[380, 305], [30, 20]], "actions": ["AXPress"]},
+    "same group": {"role": "AXGroup", "frame": [[450, 300], [100, 40]], "actions": ["AXPress"]},
+    "editor": {"role": "AXTextArea", "frame": [[120, 400], [300, 100]], "children": ["editor link", "editor button"]},
+    "editor link": {"role": "AXLink", "frame": [[200, 440], [140, 20]]},
+    "editor button": {"role": "AXButton", "frame": [[400, 480], [60, 40]]},
+    "tab": {"role": "AXRadioButton", "subrole": "AXTabButton", "frame": [[450, 300], [99, 40]], "children": ["tab close"]},
+    "tab close": {"role": "AXButton", "frame": [[525, 310], [20, 20]]}
+  }
+}

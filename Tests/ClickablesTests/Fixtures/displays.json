@@ -1,0 +1,12 @@
+{
+  "screens": [[[0, 0], [1000, 600]], [[1000, 0], [1000, 900]]],
+  "windows": [
+    {"frame": [[600, 100], [800, 700]], "isTarget": true}
+  ],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[600, 100], [800, 700]], "children": ["across both", "below the short one"]},
+    "across both": {"role": "AXButton", "frame": [[950, 200], [100, 30]]},
+    "below the short one": {"role": "AXButton", "frame": [[700, 650], [100, 30]]}
+  }
+}

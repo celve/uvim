@@ -1,0 +1,21 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [
+    {"frame": [[350, 100], [200, 100]]},
+    {"frame": [[150, 290], [40, 60]]},
+    {"frame": [[270, 290], [200, 200]]},
+    {"frame": [[100, 100], [800, 600]], "isTarget": true},
+    {"frame": [[0, 0], [1440, 900]]}
+  ],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[100, 100], [800, 600]], "children": ["clear", "left half", "middle", "covered", "mostly covered", "scroll", "covered image"]},
+    "clear": {"role": "AXButton", "frame": [[120, 120], [100, 40]]},
+    "left half": {"role": "AXButton", "frame": [[300, 120], [100, 40]]},
+    "middle": {"role": "AXButton", "frame": [[120, 300], [100, 40]]},
+    "covered": {"role": "AXButton", "frame": [[310, 300], [60, 30]]},
+    "mostly covered": {"role": "AXButton", "frame": [[260, 360], [50, 30]]},
+    "covered image": {"role": "AXImage", "frame": [[320, 340], [60, 30]], "actions": ["AXPress"]},
+    "scroll": {"role": "AXScrollArea", "frame": [[120, 400], [150, 100]]}
+  }
+}

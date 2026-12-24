@@ -476,7 +476,8 @@ uvim/
 │   │                           #   capability config (Surface, CapabilityConfig,
 │   │                           #   CapabilitySeeds), SecureInput, LoginItem, Log.
 │   │                           #   NO Keychain in uvim's copy.
-│   ├── Clickables/             # Clickables framework (→ Core) — discovery scaffold
+│   ├── Clickables/             # Clickables framework (→ Core) — a window's visible click
+│   │                           #   targets and scroll areas, from a tree of AX nodes (pure; not in the app yet)
 │   ├── Vim/                    # Vim framework (→ Core) — modal editing:
 │   │   ├── Key,Model,Raw,      #   pure engine (no AppKit/AX; `make test` compiles this):
 │   │   │   Logical,Physical,   #   the keystroke gate, vocabulary, parsing + key
@@ -493,7 +494,7 @@ uvim/
 │                               #   AppModel, and Updater (Sparkle)
 ├── Tests/
 │   ├── VimEngineTests/         # `make test`: the engine driven through Sim, as preconditions
-│   ├── ClickablesTests/        # `make test-clickables` checks scan deadlines
+│   ├── ClickablesTests/        # `make test-clickables`: the walk and its rules on made-up windows (Fixtures/)
 │   ├── PasteboardTests/        # `make test-pasteboard`: the paste's loan on a private pasteboard
 │   ├── BeliefsTests/           # `make test-beliefs`: the beliefs file in a temporary directory
 │   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key, update channels and first command
@@ -518,7 +519,8 @@ links [Sparkle](https://sparkle-project.org), pinned to an exact version in `pro
 
 The app scheme also builds `Clickables → Core`. The app does not yet embed the framework.
 `make test-clickables` compiles the pure files under `Sources/Clickables` (excluding `Runtime/`)
-along with Core's scan deadline checks.
+along with Core's scan deadline checks, and scans the windows in `Tests/ClickablesTests/Fixtures`,
+one JSON file each, in the format `Fixture.swift` describes.
 
 </details>
 
