@@ -70,7 +70,7 @@ func testPageSearch() {
     }
     let walked = scan(.init(isSearched: false)), searched = scan(.init())
     let expected: Set = [
-        "back", "home", "editor", "mention", "card link", "card menu", "channel", "leave", "section", "thumbnail", "later", "frame link",
+        "close", "back", "home", "editor", "mention", "card link", "card menu", "channel", "leave", "section", "thumbnail", "later", "frame link",
         "read-only field", "mute link",
     ]
     precondition(Set(walked.targets.keys) == expected, "a walk of the page finds \(walked.targets.keys.sorted())")
