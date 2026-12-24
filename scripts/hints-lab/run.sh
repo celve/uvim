@@ -18,5 +18,7 @@ echo sample > "$LAB_DIR/a.txt"
 make build SCHEME=uvim-scan CONFIG=Release SIGN=- >&2
 swiftc "$lab/Window.swift" -o "$LAB_DIR/Window"
 # An optional screen lease wraps only the part that drives apps.
-"$@" "$lab/windows.sh"
+status=0
+"$@" "$lab/windows.sh" || status=$?
 python3 "$lab/score.py" "$LAB_DIR" | tee build/hints-lab.txt
+exit "$status"

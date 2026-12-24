@@ -3,13 +3,14 @@ set -euo pipefail
 
 if [[ $# == 3 ]]; then
     echo "$2" > "$LAB_DIR/$1.state"
-    build/Build/Products/Release/uvim-scan lab --pid "$3" > "$LAB_DIR/$1.run"
+    build/Build/Products/Release/uvim-scan lab --pid "$3" > "$LAB_DIR/$1.pending"
+    mv "$LAB_DIR/$1.pending" "$LAB_DIR/$1.run"
     exit
 fi
 
 measure() {
     echo "Measuring $1" >&2
-    "$LAB_DIR/Window" "$1" "$2" "${3:--}" "$0"
+    "$LAB_DIR/Window" "$1" "$2" "${3:--}" "$0" || { echo "Measurement failed for $1" >&2; exit 1; }
 }
 measure calculator com.apple.calculator
 measure finder com.apple.finder file:///System/Library/

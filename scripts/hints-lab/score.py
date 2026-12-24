@@ -37,7 +37,9 @@ def percent(a, b):
 
 def report(folder):
     labels = json.loads((corpus / 'expected.json').read_text())
-    print('Window Start First(ms/targets/stop) Retries Partial/20 Targets Matched Expected Recall% Precision% '
+    remaining = set(labels)
+    matched = targets = expected = 0
+    print('Window Start First(ms/targets/stop) Retries Partial/20 Targets Matched Expected Recall% Precision% After-pause(ms) '
           'Total Window Covers Page Reads Extra Walk (warm p50/p95 ms)')
     for path in sorted(folder.glob('*.run')):
         scans = read_scans(path.read_text().splitlines())
@@ -52,12 +54,22 @@ def report(folder):
         n = len(match(boxes, points))
         window = json.loads((corpus / f'{path.stem}.json').read_text())['windows'][-1]
         same_size = window['frame'][1] == [float(warm[-1][k]) for k in ('width', 'height')]
+        if same_size:
+            remaining.remove(path.stem)
+            matched += n
+            targets += len(points)
+            expected += len(boxes)
         scores = [n, len(boxes), percent(n, len(boxes)), percent(n, len(points))] if same_size else ['resized', '—', '—', '—']
         print(path.stem, path.with_suffix('.state').read_text().strip(),
               f"{first['total']}/{first['targets']}/{first['stop']}", len(scans)-21,
               sum(s['stop'] != 'complete' or s['lacksPage'] == 'true' for s in warm),
-              len(points), *scores,
+              len(points), *scores, warm[0]['total'],
               *(times(k) for k in 'total window covers page reads extra walk'.split()))
+    if remaining:
+        print('Overall unavailable, missing or resized:', ', '.join(sorted(remaining)))
+    else:
+        print(f'Overall recall {matched}/{expected} ({percent(matched, expected)}%), '
+              f'precision {matched}/{targets} ({percent(matched, targets)}%)')
 
 
 def test(path):

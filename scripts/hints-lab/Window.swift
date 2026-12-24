@@ -16,6 +16,11 @@ func read(_ e: AXUIElement, _ key: String) -> AnyObject? {
 func children(_ e: AXUIElement) -> [AXUIElement] { read(e, "AXChildren") as? [AXUIElement] ?? [] }
 func wait(_ seconds: Double) { RunLoop.main.run(until: Date() + seconds) }
 
+func fail(_ reason: String) -> Int32 {
+    fputs("\(name): \(reason)\n", stderr)
+    return 1
+}
+
 func measure() throws -> Int32 {
     let front = space.frontmostApplication
     defer { front?.activate() }
@@ -39,7 +44,7 @@ func measure() throws -> Int32 {
     }
     if newWindow, let existing {
         let app = AXUIElementCreateApplication(existing.processIdentifier)
-        guard let windows = read(app, "AXWindows") as? [AXUIElement] else { return 1 }
+        guard let windows = read(app, "AXWindows") as? [AXUIElement] else { return fail("Cannot read open windows") }
         before = windows
         if safari {
             existing.activate()
@@ -51,8 +56,10 @@ func measure() throws -> Int32 {
             AXUIElementPerformAction(item, "AXPress" as CFString)
             wait(1)
             let windows = read(app, "AXWindows") as? [AXUIElement] ?? []
-            guard windows.count == before.count + 1, let window = windows.first, !before.contains(window) else { return 1 }
-            owned = window
+            let added = windows.filter { !before.contains($0) }
+            guard added.count == 1 else { return fail("Could not identify the new Safari window") }
+            owned = added[0]
+            guard windows.first == owned else { return fail("New Safari window is not in front") }
         }
     }
     if chrome {
@@ -74,23 +81,23 @@ func measure() throws -> Int32 {
         space.openApplication(at: appURL, configuration: config, completionHandler: opened)
     } else { existing?.activate(); launched = existing; finished = true }
     while !finished { wait(0.1) }
-    guard let running = launched, !fresh || running != existing else { return 1 }
+    guard let running = launched, !fresh || running != existing else { return fail("Could not obtain the requested app instance") }
     let pid = running.processIdentifier, app = AXUIElementCreateApplication(pid)
     defer { if fresh { running.terminate(); wait(1) } }
     wait(fresh || safari ? 6 : 1)
     running.activate()
     wait(0.5)
-    guard running.isActive else { return 1 }
+    guard running.isActive else { return fail("App did not activate") }
     var restore: (() -> Void)?
     defer { restore?(); wait(0.5) }
     if bundle.hasPrefix("com.apple.") && (newWindow || fresh) {
-        guard let focused = read(app, "AXFocusedWindow") else { return 1 }
+        guard let focused = read(app, "AXFocusedWindow") else { return fail("No focused window") }
         let w = focused as! AXUIElement
         if newWindow {
-            guard !before.contains(w), owned == nil || owned == w else { return 1 }
+            guard !before.contains(w), owned == nil || owned == w else { return fail("Focus is outside the new window") }
             owned = w
         }
-        guard let size = read(w, "AXSize"), let position = read(w, "AXPosition") else { return 1 }
+        guard let size = read(w, "AXSize"), let position = read(w, "AXPosition") else { return fail("Cannot read window geometry") }
         restore = {
             AXUIElementSetAttributeValue(w, "AXSize" as CFString, size)
             AXUIElementSetAttributeValue(w, "AXPosition" as CFString, position)
@@ -101,7 +108,7 @@ func measure() throws -> Int32 {
         }
         let file = URL(fileURLWithPath: "Tests/ClickablesTests/Corpus/\(name).json")
         let tree = try JSONDecoder().decode(Recording.self, from: Data(contentsOf: file))
-        guard let frame = tree.windows.last?.frame else { return 1 }
+        guard let frame = tree.windows.last?.frame else { return fail("Recording has no window bounds") }
         var p = frame.origin, s = frame.size
         // Safari can discard a resize followed immediately by a move.
         AXUIElementSetAttributeValue(w, "AXPosition" as CFString, AXValueCreate(.cgPoint, &p)!)
