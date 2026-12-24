@@ -65,6 +65,19 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.celve.uvim.Vim
         GENERATE_INFOPLIST_FILE: YES
 
+  Clickables:
+    type: framework
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Sources/Clickables
+    dependencies:
+      - target: Core
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.celve.uvim.Clickables
+        GENERATE_INFOPLIST_FILE: YES
+
   # The menu-bar app: composition root + the menu, its whole UI. Embeds the two frameworks and Sparkle.
   uvim:
     type: application
@@ -124,6 +137,7 @@ schemes:
     build:
       targets:
         uvim: all
+        Clickables: all
     run:
       config: Debug
     archive:

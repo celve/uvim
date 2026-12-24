@@ -188,7 +188,7 @@ public enum AX {
     public struct AttributeBatch {
         private let slots: [AnyObject]
 
-        fileprivate init(slots: [AnyObject]) { self.slots = slots }
+        public init(slots: [AnyObject]) { self.slots = slots }
 
         public func string(_ index: Int) -> String? { slot(index) as? String }
 
@@ -260,21 +260,28 @@ public enum AX {
     /// drivable field to the blind lane for as long as the binding lives. One
     /// recovery policy here keeps every call site free of its own.
     public static func attributes(_ names: [String], of element: AXUIElement) -> AttributeBatch {
+        attributes(names, of: element, expired: { pastDeadline })
+    }
+
+    fileprivate static func attributes(_ names: [String], of element: AXUIElement, expired: () -> Bool) -> AttributeBatch {
         var values: CFArray?
-        if !pastDeadline, AXUIElementCopyMultipleAttributeValues(
+        if !expired(), AXUIElementCopyMultipleAttributeValues(
             element, names as CFArray, AXCopyMultipleAttributeOptions(), &values
         ) == .success, let list = values as? [AnyObject], list.count == names.count {
             return AttributeBatch(slots: list)
         }
         return AttributeBatch(slots: names.map { name -> AnyObject in
             var ref: CFTypeRef?
-            var error = pastDeadline ? AXError.cannotComplete : AXUIElementCopyAttributeValue(element, name as CFString, &ref)
+            let error = expired() ? AXError.cannotComplete : AXUIElementCopyAttributeValue(element, name as CFString, &ref)
             // Keep the batch's error marker, so `error(_:)` works on this path too.
-            guard error == .success else {
-                return AXValueCreate(.axError, &error).map { $0 as AnyObject } ?? NSNull()
-            }
+            guard error == .success else { return errorMarker(error) }
             return ref ?? NSNull()
         })
+    }
+
+    fileprivate static func errorMarker(_ error: AXError) -> AnyObject {
+        var error = error
+        return AXValueCreate(.axError, &error).map { $0 as AnyObject } ?? NSNull()
     }
 
     /// Walks up from `element` to the page that names its site, one batched read per hop.
@@ -570,6 +577,12 @@ public enum AX {
 
     // MARK: - Writes
 
+    @MainActor @discardableResult
+    public static func perform(_ action: String, on element: AXUIElement) -> AXError {
+        guard !pastDeadline else { return .cannotComplete }
+        return AXUIElementPerformAction(element, action as CFString)
+    }
+
     /// Target a span (move caret / select). Returns AXError so callers can
     /// detect rejection.
     @discardableResult
@@ -687,5 +700,22 @@ public enum AX {
             return ownerPid
         }
         return nil
+    }
+}
+
+extension AXReader {
+    /// Use handles owned by this scan, since the timeout belongs to the exact handle, including each child.
+    public func attributes(_ names: [String], of element: AXUIElement) -> AX.AttributeBatch {
+        func failed(_ error: AXError) -> AX.AttributeBatch {
+            AX.AttributeBatch(slots: Array(repeating: AX.errorMarker(error), count: names.count))
+        }
+
+        guard !pastDeadline else { return failed(.cannotComplete) }
+        // The system-wide element has no PID, but a sheet can have a different one from its window.
+        guard AX.ownerPID(of: element) != nil, messagingTimeout > 0 else { return failed(.illegalArgument) }
+        let result = AXUIElementSetMessagingTimeout(element, messagingTimeout)
+        guard result == .success else { return failed(result) }
+        defer { AXUIElementSetMessagingTimeout(element, 0) }
+        return AX.attributes(names, of: element, expired: { pastDeadline })
     }
 }
