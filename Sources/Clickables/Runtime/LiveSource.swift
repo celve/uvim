@@ -21,6 +21,7 @@ final class LiveSource {
     ]
 
     /// Chromium ignores a key it does not know, and finds everything when it knows none; a control is also anything that takes focus.
+    /// No key finds a combo box, progress bar or meter that takes no focus, or a row or cell outside a table.
     private static let pageSearch = [
         "AXSearchKey": ["Link", "Control", "TextField", "Frame", "Graphic", "Heading", "Table", "RadioGroup"].map { "AX\($0)SearchKey" },
         "AXVisibleOnly": true, "AXDirection": "AXDirectionNext", "AXResultsLimit": -1,
