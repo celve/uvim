@@ -16,7 +16,8 @@ struct FixtureScan {
         var count = 0
     }
 
-    enum Search { case answered, countsUnanswered, unanswered }
+    /// How a page answers a search; `counting` answers each count with the same number, or with none.
+    enum Search: Equatable { case answered, unanswered, counting(Int?) }
 
     /// The deadline passes during the call numbered `stopAfter`. With a `search`, Chromium's pages are searched, as live ones are.
     init(_ name: String, limits: ScanLimits = ScanLimits(), stopAfter: Int? = nil, occluders: [Occluder]? = nil, search: Search? = nil) {
@@ -31,7 +32,7 @@ struct FixtureScan {
         if let search {
             source = source.searchingPages(
                 { calls.searches.append($0); return search == .unanswered ? nil : Array(fixture.search(from: $0).dropFirst()) },
-                count: { search == .answered ? fixture.search(from: $0).count : nil }
+                count: { if case .counting(let count) = search { count } else { fixture.search(from: $0).count } }
             )
         }
         let start = ContinuousClock.now

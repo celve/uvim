@@ -76,8 +76,11 @@ func testPageSearch() {
     let skipped: Set = ["header", "title", "home text", "paragraph", "card body", "channel name", "far below", "footer link"]
     precondition(skipped.isDisjoint(with: searched.calls.read) && skipped.isSubset(of: walked.calls.read + ["footer link"]), "a search saves the rest")
 
-    let flat = FixtureScan("chromium-page", search: .countsUnanswered)
-    precondition(Set(flat.targets.keys).isSuperset(of: expected.subtracting(["card"])), "nothing inside another is lost when its place is not told")
+    for count in [nil, 0] {
+        let found = FixtureScan("chromium-page", search: .counting(count)).targets.keys
+        precondition(expected.subtracting(["card"]).isSubset(of: found), "nothing inside another is lost when its place is not told")
+    }
+    precondition(!FixtureScan("chromium-page", search: .counting(99)).targets.isEmpty, "a count past the last result ends there")
     let unanswered = FixtureScan("chromium-page", search: .unanswered)
     precondition(unanswered.targets == walked.targets && unanswered.calls.read == walked.calls.read, "a page whose search goes unanswered is walked")
     let webKit = FixtureScan("wrapped-pages", search: .answered)
