@@ -41,8 +41,8 @@
 "39":{"frame":[[30,97],[200,648]],"role":"AXColumn"},
 "40":{"children":["41"],"enabled":true,"frame":[[30,116],[200,32]],"role":"AXCell"},
 "41":{"children":["42","43"],"frame":[[36,116],[204,32]],"role":"AXUnknown"},
-"42":{"enabled":true,"frame":[[59,123],[141,18]],"role":"AXStaticText"},
+"42":{"enabled":true,"frame":[[59,123],[144,18]],"role":"AXStaticText"},
 "43":{"enabled":true,"frame":[[202,123],[21,18]],"role":"AXUnknown"},
 "44":{"children":["45"],"enabled":true,"frame":[[30,97],[200,19]],"role":"AXCell"},
-"45":{"enabled":true,"frame":[[35,98],[41,16]],"role":"AXStaticText"}
+"45":{"enabled":true,"frame":[[35,98],[48,16]],"role":"AXStaticText"}
 }}

@@ -180,11 +180,11 @@
 "178":{"children":["179"],"enabled":true,"frame":[[30,272],[212,0]],"role":"AXCell"},
 "179":{"frame":[[34,272],[216,0]],"role":"AXGroup"},
 "180":{"children":["181"],"enabled":true,"frame":[[30,202],[212,57]],"role":"AXCell"},
-"181":{"actions":["AXPress"],"enabled":true,"frame":[[36,206],[154,49]],"role":"AXButton"},
+"181":{"actions":["AXPress"],"enabled":true,"frame":[[36,206],[160,49]],"role":"AXButton"},
 "182":{"children":["183"],"enabled":true,"frame":[[30,202],[212,0]],"role":"AXCell"},
 "183":{"frame":[[34,202],[216,0]],"role":"AXGroup"},
 "184":{"children":["185"],"enabled":true,"frame":[[30,143],[212,46]],"role":"AXCell"},
-"185":{"actions":["AXPress"],"enabled":true,"frame":[[36,147],[123,38]],"role":"AXButton"},
+"185":{"actions":["AXPress"],"enabled":true,"frame":[[36,147],[128,38]],"role":"AXButton"},
 "186":{"children":["187"],"enabled":true,"frame":[[30,143],[212,0]],"role":"AXCell"},
 "187":{"frame":[[34,143],[216,0]],"role":"AXGroup"}
 }}

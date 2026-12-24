@@ -13,6 +13,8 @@ build/Build/Products/Release/uvim-scan record --app com.apple.finder --out windo
 
 Each line after the scan trace gives the kind, window-relative hit point and screen-relative frame. Use `--pid` in place of `--app` for a particular instance. Recording walks all children, including off-screen nodes. It keeps a fixed vocabulary of roles, subroles and actions, replaces other roles with AXUnknown and omits titles, values and identifiers. Review geometry and every string before sharing. Recording can fail on windows that change as they are read.
 
+Before sharing a recording, check whether the widths of text or controls could reveal private content. The committed Slack fixture rounds up text, link and text-sized control widths to multiples of 16 points. The Finder, Settings, Mail and Notes fixtures use the same rounding for sidebar account or folder labels and controls. This step applies to the fixtures only. The recorder preserves geometry. The original hand-labelled regions stay fixed.
+
 ## Reading the table
 
 First means the first timed scan of a fresh process, a new window or an existing window. After up to five immediate retries for a missing page or exhausted budget, the tool allows 2.5 seconds for Electron handlers. Times include all 20 warm scans. The 10th and 19th sorted times are p50 and p95. Accuracy compares the last warm scan with the recorded layout. A different window size prints `resized` in place of a score. Page, window size, scroll position, sign-in state and occluding windows can change. Recheck the screen before interpreting a change as a regression.
