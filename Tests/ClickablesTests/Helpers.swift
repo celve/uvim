@@ -12,23 +12,24 @@ struct FixtureScan {
         var read: [String] = []
         var actions: Set<String> = []
         var focusable: Set<String> = []
+        var count = 0
     }
 
-    /// The deadline passes once `stopAfter` elements are read.
+    /// The deadline passes during the call numbered `stopAfter`.
     init(_ name: String, limits: ScanLimits = ScanLimits(), stopAfter: Int? = nil, covered: Bool = true) {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/\(name).json")
         let fixture = try! Fixture(json: Data(contentsOf: file))
         let calls = Calls()
         let source = NodeSource<String>(
-            read: { calls.read.append($0); return fixture.source.read($0) },
-            actions: { calls.actions.insert($0); return fixture.source.actions($0) },
-            isFocusable: { calls.focusable.insert($0); return fixture.source.isFocusable($0) }
+            read: { calls.count += 1; calls.read.append($0); return fixture.source.read($0) },
+            actions: { calls.count += 1; calls.actions.insert($0); return fixture.source.actions($0) },
+            isFocusable: { calls.count += 1; calls.focusable.insert($0); return fixture.source.isFocusable($0) }
         )
         let start = ContinuousClock.now
         scan = TreeWalk.scan(
             from: fixture.root, source: source, screens: fixture.screens, occluders: covered ? fixture.occluders : [], epoch: 7,
             limits: limits, deadline: start + .seconds(1),
-            now: { stopAfter.map { calls.read.count >= $0 } == true ? start + .seconds(1) : start }
+            now: { stopAfter.map { calls.count >= $0 } == true ? start + .seconds(1) : start }
         )
         self.calls = calls
         for target in scan.clickables { targets[scan.node(target.id)!] = target }

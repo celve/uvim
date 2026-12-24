@@ -20,7 +20,8 @@
     "image": {"role": "AXImage", "frame": [[120, 380], [200, 20]], "actions": ["AXPress", "AXShowMenu"], "isWebNode": true, "isChromium": true},
     "heading": {"role": "AXHeading", "frame": [[120, 410], [200, 20]], "actions": ["AXShowMenu"], "isWebNode": true, "isChromium": true},
     "frame": {"role": "AXGroup", "frame": [[500, 400], [200, 200]], "isWebNode": true, "isChromium": true, "children": ["frame page"]},
-    "frame page": {"role": "AXWebArea", "frame": [[500, 400], [200, 200]], "isWebNode": true, "isChromium": true, "children": ["frame button"]},
+    "frame page": {"role": "AXWebArea", "frame": [[500, 400], [200, 200]], "isWebNode": true, "isChromium": true, "children": ["frame button", "outside its frame"]},
+    "outside its frame": {"role": "AXButton", "frame": [[720, 420], [80, 30]], "isWebNode": true, "isChromium": true},
     "frame button": {"role": "AXButton", "frame": [[520, 420], [80, 30]], "isWebNode": true, "isChromium": true}
   }
 }

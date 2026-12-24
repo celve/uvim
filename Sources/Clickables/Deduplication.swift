@@ -22,22 +22,20 @@ enum Deduplication {
             }
         }
 
+        func ancestors(of index: Int) -> [Int] {
+            found[index].visit.target.map { [$0] + ancestors(of: $0) } ?? []
+        }
         for index in found.indices where kept[index] {
-            var ancestor = found[index].visit.target
-            while let outer = ancestor, kept[index] {
-                ancestor = found[outer].visit.target
-                guard kept[outer] else { continue }
-                if bounds[outer].insetBy(dx: -1, dy: -1).contains(bounds[index]),
-                   sharesAction(found[outer], found[index], covers: bounds[index].contains(hitPoints[outer])) {
-                    kept[index] = false
-                } else {
-                    // The outer element's click must miss the target inside it.
-                    var rest = found[outer].region
-                    rest.subtract(bounds[index])
-                    if rest.isTargetable { found[outer].region = rest }
-                }
+            kept[index] = !ancestors(of: index).contains { outer in
+                kept[outer] && bounds[outer].insetBy(dx: -1, dy: -1).contains(bounds[index])
+                    && sharesAction(found[outer], found[index], covers: bounds[index].contains(hitPoints[outer]))
             }
         }
+        // An outer target's click must miss the targets kept inside it, so one with no room left goes.
+        for index in found.indices where kept[index] {
+            for outer in ancestors(of: index) { found[outer].region.subtract(bounds[index]) }
+        }
+        for index in found.indices where !found[index].region.isTargetable { kept[index] = false }
         return found.indices.filter { kept[$0] }.map { found[$0] }
     }
 

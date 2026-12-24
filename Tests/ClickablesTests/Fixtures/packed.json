@@ -1,0 +1,18 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [
+    {"frame": [[100, 100], [800, 600]], "isTarget": true}
+  ],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[100, 100], [800, 600]], "children": ["checkbox cell", "full row", "outer group"]},
+    "checkbox cell": {"role": "AXCell", "frame": [[120, 120], [24, 24]], "children": ["only checkbox"]},
+    "only checkbox": {"role": "AXCheckBox", "frame": [[122, 122], [20, 20]]},
+    "full row": {"role": "AXRow", "frame": [[120, 200], [120, 24]], "children": ["first checkbox", "slider"]},
+    "first checkbox": {"role": "AXCheckBox", "frame": [[120, 200], [24, 24]]},
+    "slider": {"role": "AXSlider", "frame": [[144, 200], [96, 24]]},
+    "outer group": {"role": "AXGroup", "frame": [[120, 300], [300, 100]], "actions": ["AXPress"], "children": ["inner row"]},
+    "inner row": {"role": "AXRow", "frame": [[120, 300], [200, 30]], "children": ["inner button"]},
+    "inner button": {"role": "AXButton", "frame": [[130, 305], [40, 20]]}
+  }
+}

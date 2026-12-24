@@ -1,0 +1,19 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [
+    {"frame": [[100, 100], [800, 600]], "isTarget": true}
+  ],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[100, 100], [800, 600]], "children": ["empty wrapper", "frameless wrapper", "usable wrapper"]},
+    "empty wrapper": {"role": "AXScrollArea", "frame": [[100, 100], [0, 0]], "children": ["page in an empty wrapper"]},
+    "page in an empty wrapper": {"role": "AXWebArea", "frame": [[100, 100], [200, 600]], "children": ["first link"]},
+    "first link": {"role": "AXLink", "frame": [[120, 120], [80, 20]]},
+    "frameless wrapper": {"role": "AXScrollArea", "children": ["page in a frameless wrapper"]},
+    "page in a frameless wrapper": {"role": "AXWebArea", "frame": [[300, 100], [200, 600]], "children": ["second link"]},
+    "second link": {"role": "AXLink", "frame": [[320, 120], [80, 20]]},
+    "usable wrapper": {"role": "AXScrollArea", "frame": [[500, 100], [200, 600]], "children": ["page in a usable wrapper"]},
+    "page in a usable wrapper": {"role": "AXWebArea", "frame": [[500, 100], [200, 3000]], "children": ["third link"]},
+    "third link": {"role": "AXLink", "frame": [[520, 120], [80, 20]]}
+  }
+}

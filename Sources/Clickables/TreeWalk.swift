@@ -42,8 +42,8 @@ public enum TreeWalk {
         var pendingInOverlays: ArraySlice<Visit<Node>> = []
 
         while let visit = pendingInOverlays.popFirst() ?? pending.popFirst() {
+            if now() >= deadline { break }
             if stats.nodes >= limits.nodes { stats.stop = .nodeCap; break }
-            if now() >= deadline { stats.stop = .budget; break }
             let reading = source.read(visit.node)
             stats.nodes += 1
             if stats.nodes == 1 { windowFrame = reading.frame ?? .null }
@@ -54,6 +54,7 @@ public enum TreeWalk {
             below.depth += 1
             below.inWebContent = visit.inWebContent || reading.role == "AXWebArea"
             below.parentRole = reading.role
+            below.parentScrolls = false
             if let frame {
                 if !visit.inWebContent, ["AXSheet", "AXPopover", "AXMenu"].contains(reading.role) {
                     // These draw above the window and outside its frame.
@@ -71,10 +72,11 @@ public enum TreeWalk {
                 let own = overlays.chain(from: visit.overlay)
                 for cover in occluders where !own.contains(where: { overlays[$0].isDrawn(by: cover) }) { candidate.region.subtract(cover) }
                 if candidate.isVisible {
-                    if reading.role == "AXScrollArea" || (reading.role == "AXWebArea" && visit.parentRole != "AXScrollArea") {
+                    if reading.role == "AXScrollArea" || (reading.role == "AXWebArea" && !visit.parentScrolls) {
                         areas.append(candidate)
+                        below.parentScrolls = reading.role == "AXScrollArea"
                     }
-                    if reading.enabled != false, let kind = kind(of: candidate, source: source, stats: &stats) {
+                    if reading.enabled != false, let kind = kind(of: candidate, source: source, stats: &stats, expired: { now() >= deadline }) {
                         candidate.kind = kind
                         found.append(candidate)
                         below.target = found.count - 1
@@ -93,6 +95,9 @@ public enum TreeWalk {
             }
         }
 
+        // A call the deadline cut short looks like an element with nothing to say, even on the last one.
+        if now() >= deadline { stats.stop = .budget }
+
         for index in found.indices { found[index].cover(with: overlays) }
         for index in areas.indices { areas[index].cover(with: overlays) }
         let targets = Deduplication.targets(among: found)
@@ -101,19 +106,22 @@ public enum TreeWalk {
         return Scan(window: windowFrame, epoch: epoch, targets: targets, areas: areas, stats: stats)
     }
 
-    private static func kind<Node>(of candidate: Candidate<Node>, source: NodeSource<Node>, stats: inout Scan<Node>.Stats) -> Clickable.Kind? {
+    private static func kind<Node>(
+        of candidate: Candidate<Node>, source: NodeSource<Node>, stats: inout Scan<Node>.Stats, expired: () -> Bool
+    ) -> Clickable.Kind? {
         let role = candidate.reading.role
         switch Classifier.verdict(role: role, subrole: candidate.reading.subrole, inWebContent: candidate.visit.inWebContent) {
         case .target(let kind): return kind
         case .never: return nil
         case .ambiguous:
-            var reads = 1
-            let isClickable = Classifier.isClickable(
-                role: role, inWebContent: candidate.visit.inWebContent, actions: source.actions(candidate.visit.node),
-                isFocusable: { reads += 1; return source.isFocusable(candidate.visit.node) }
-            )
-            stats.extraReads += reads
-            guard isClickable else { return nil }
+            func ask<Answer>(_ call: (Node) -> Answer) -> Answer? {
+                if expired() { return nil }
+                stats.extraReads += 1
+                return call(candidate.visit.node)
+            }
+            guard let actions = ask(source.actions), Classifier.isClickable(
+                role: role, inWebContent: candidate.visit.inWebContent, actions: actions, isFocusable: { ask(source.isFocusable) ?? false }
+            ) else { return nil }
             return role == "AXRow" || role == "AXCell" ? .row : .generic
         }
     }
@@ -126,6 +134,8 @@ struct Visit<Node> {
     var clip: CGRect
     var inWebContent = false
     var parentRole: String?
+    /// Whether the parent is a scroll area the scan already lists.
+    var parentScrolls = false
     /// Indexes of the nearest overlay and the nearest target above it.
     var overlay: Int?
     var target: Int?

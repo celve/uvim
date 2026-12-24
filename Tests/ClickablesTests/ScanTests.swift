@@ -8,7 +8,10 @@ func testClassification() {
         "color well": .control, "text field": .field, "text area": .field, "combo box": .field, "password": .field, "row": .row, "cell": .row,
     ]
     for (name, kind) in kinds { precondition(controls.targets[name]?.kind == kind, "a role alone makes \(name) a \(kind)") }
-    precondition(controls.calls.actions.isDisjoint(with: kinds.keys), "a role that settles it costs no call for actions")
+    precondition(
+        controls.calls.actions == ["pressable image", "icon with a menu", "plain group", "plain label", "pressable label"],
+        "only a role that leaves it open costs a call for actions"
+    )
     controls.expect(["pressable image", "icon with a menu", "pressable label"], "another role is a target by its actions")
     controls.reject(["plain group"], "a group with no action is not a target")
     controls.reject(["plain label"], "a label's own menu does not make it a target")
@@ -39,6 +42,14 @@ func testWebContent() {
     precondition(page.targets["pressable row"]?.kind == .row)
     precondition(page.targets["link"]!.inWebContent && !page.targets["toolbar button"]!.inWebContent)
     precondition(Set(page.scrollAreas.keys) == ["page", "frame page"], "a web area with no scroll area around it scrolls")
+    page.reject(["outside its frame"], "a web area clips its content")
+
+    let wrapped = FixtureScan("wrapped-pages")
+    precondition(
+        Set(wrapped.scrollAreas.keys) == ["page in an empty wrapper", "page in a frameless wrapper", "usable wrapper"],
+        "a page scrolls itself unless the scroll area around it is listed"
+    )
+    wrapped.expect(["first link", "second link", "third link"], "a page's targets show whatever its wrapper reports")
 }
 
 func testClipping() {
@@ -110,6 +121,12 @@ func testDuplicates() {
     duplicates.reject(["same group"], "near-identical frames need not be nested")
     duplicates.expect(["editor", "editor link", "editor button"], "links in an editor act apart from it")
     duplicates.hit("editor", 270, 420, "a click on an editor misses the link in its middle")
+
+    let packed = FixtureScan("packed")
+    precondition(
+        Set(packed.targets.keys) == ["only checkbox", "first checkbox", "slider", "outer group", "inner row", "inner button"],
+        "a target its inner ones leave no room to click goes, and only for those kept"
+    )
 }
 
 func testStops() {
@@ -125,8 +142,19 @@ func testStops() {
     precondition(shallow.scan.stats.stop == .depthCap && !shallow.calls.read.contains("deep group"), "the depth cap stops a branch")
     shallow.expect(["button"], "the depth cap keeps the rest of the tree")
 
-    let late = FixtureScan("cycle", stopAfter: 3)
+    let late = FixtureScan("cycle", stopAfter: 4)
     precondition(late.scan.stats.stop == .budget && late.calls.read.count == 3, "the deadline stops the walk")
     precondition(late.scan.stats.elapsed == .seconds(1))
     late.expect(["button"], "a budget stop keeps the targets found so far")
+
+    let calls: [(stopAfter: Int, actions: Int, focusable: Int)] = [(4, 0, 0), (5, 1, 0), (6, 1, 1)]
+    for call in calls {
+        let last = FixtureScan("last-element", stopAfter: call.stopAfter)
+        precondition(last.scan.stats.stop == .budget, "a deadline passed on the last element is still a budget stop")
+        precondition(
+            last.calls.actions.count == call.actions && last.calls.focusable.count == call.focusable, "no call starts after the deadline"
+        )
+        precondition(last.scan.stats.extraReads == call.actions + call.focusable)
+        last.expect(["link"], "a budget stop during an element's calls keeps the earlier targets")
+    }
 }
