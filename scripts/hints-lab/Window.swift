@@ -103,9 +103,11 @@ func measure() throws -> Int32 {
         let tree = try JSONDecoder().decode(Recording.self, from: Data(contentsOf: file))
         guard let frame = tree.windows.last?.frame else { return 1 }
         var p = frame.origin, s = frame.size
-        AXUIElementSetAttributeValue(w, "AXSize" as CFString, AXValueCreate(.cgSize, &s)!)
+        // Safari can discard a resize followed immediately by a move.
         AXUIElementSetAttributeValue(w, "AXPosition" as CFString, AXValueCreate(.cgPoint, &p)!)
-        wait(1)
+        wait(0.3)
+        AXUIElementSetAttributeValue(w, "AXSize" as CFString, AXValueCreate(.cgSize, &s)!)
+        wait(0.7)
     }
     let task = Process()
     task.executableURL = URL(fileURLWithPath: args[4])
