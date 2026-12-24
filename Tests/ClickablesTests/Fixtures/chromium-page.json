@@ -5,7 +5,7 @@
   ],
   "root": "window",
   "elements": {
-    "window": {"role": "AXWindow", "subrole": "AXStandardWindow", "frame": [[100, 100], [800, 600]], "children": ["back", "view"]},
+    "window": {"role": "AXWindow", "subrole": "AXStandardWindow", "frame": [[100, 100], [800, 600]], "children": ["view", "back"]},
     "back": {"role": "AXButton", "frame": [[110, 110], [30, 30]], "isChromium": true},
     "view": {"role": "AXScrollArea", "frame": [[100, 150], [800, 550]], "children": ["page"]},
     "page": {"role": "AXWebArea", "frame": [[100, 150], [800, 550]], "focusable": true, "isChromium": true, "children": ["header", "editor", "card", "tree", "thumbnail", "later", "frame", "locked button", "read-only field", "mute link", "far below"]},

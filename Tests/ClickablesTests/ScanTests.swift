@@ -123,9 +123,12 @@ func testMissingPage() {
         precondition(capped.stats.lacksPage && kept.walks == 1 && kept.scan.stats.stop == capped.stats.stop, "a walk stopped by a cap is not repeated")
     }
 
-    let cut = FixtureScan("chromium-page", stopAfter: 1).scan, cutInPage = FixtureScan("chromium-page", stopAfter: 9).scan
-    let late = wait([building, cut]).scan
-    precondition(late.clickables == building.clickables && late.stats.stop == .budget, "a walk cut short loses nothing the last one found")
+    for stop in 1...3 {
+        let cut = FixtureScan("chromium-page", stopAfter: stop, page: .init(isBuilding: true, timesOut: true)).scan, late = wait([building, cut]).scan
+        precondition(cut.clickables.isEmpty && !building.clickables.isEmpty)
+        precondition(late.clickables == building.clickables && late.stats.stop == .budget && late.stats.lacksPage, "a walk cut at \(stop) loses nothing")
+    }
+    let cutInPage = FixtureScan("chromium-page", stopAfter: 10).scan
     precondition(wait([building, cutInPage]).scan.clickables == cutInPage.clickables, "part of a page is better than none")
     precondition(wait([building, dialog]).scan.clickables == dialog.clickables, "a whole walk is newer, however little it found")
 }

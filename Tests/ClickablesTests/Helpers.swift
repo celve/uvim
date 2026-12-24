@@ -23,6 +23,8 @@ struct FixtureScan {
         var isBasic = true
         /// Its window does not list it yet.
         var isBuilding = false
+        /// The read the deadline passes in says nothing.
+        var timesOut = false
         /// All it holds, if not everything.
         var only: [String]?
         var isSearched = true
@@ -37,7 +39,10 @@ struct FixtureScan {
         let whole = try! Fixture(json: Data(contentsOf: file)), fixture = page.map(whole.showing) ?? whole
         let calls = Calls()
         var source = NodeSource<String>(
-            read: { calls.count += 1; calls.read.append($0); return fixture.source.read($0) },
+            read: {
+                calls.count += 1; calls.read.append($0)
+                return page?.timesOut == true && calls.count == stopAfter ? Reading(role: nil) : fixture.source.read($0)
+            },
             actions: { calls.count += 1; calls.actions.insert($0); return fixture.source.actions($0) },
             isFocusable: { calls.count += 1; calls.focusable.insert($0); return fixture.source.isFocusable($0) }
         )
