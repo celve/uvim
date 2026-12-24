@@ -71,14 +71,15 @@ func testPageSearch() {
     let walked = scan(.init(isSearched: false)), searched = scan(.init())
     let expected: Set = [
         "close", "back", "home", "editor", "mention", "card link", "card menu", "channel", "leave", "section", "thumbnail", "later", "frame link",
-        "read-only field", "mute link",
+        "read-only field", "mute link", "file link", "folder link",
     ]
     precondition(Set(walked.targets.keys) == expected, "a walk of the page finds \(walked.targets.keys.sorted())")
     expectSame(searched, as: walked, "a search finds what the walk does")
     searched.hit("editor", 270, 220, "a click on an editor misses the link in its middle")
     precondition(searched.calls.searches == ["page"] && searched.scrollAreas.count == 2, "a page is searched once, its frames with it")
-    let skipped: Set = ["header", "title", "home text", "paragraph", "card body", "channel name", "far below"]
-    precondition(skipped.isDisjoint(with: searched.calls.read) && skipped.isSubset(of: walked.calls.read), "a search saves the rest")
+    let skipped: Set = ["header", "home text", "paragraph", "card body", "channel name", "far below"]
+    precondition(skipped.union(["title", "photo", "files", "file"]).isDisjoint(with: searched.calls.read), "a search saves the rest")
+    precondition(skipped.isSubset(of: walked.calls.read))
 
     for count in [nil, 0, 99] {
         for name in searched.calls.counted {
@@ -86,16 +87,22 @@ func testPageSearch() {
         }
         let wrong = scan(.init(count: { _, _ in count }))
         expectSame(wrong, as: walked, "\(count ?? -1) results in each")
-        precondition(wrong.calls.counted.count == 2, "the page and its frame are walked at the first wrong count")
+        precondition(wrong.calls.counted.count == 2 && skipped.isSubset(of: wrong.calls.read), "a wrong count has the page walked, and its frame")
     }
     expectSame(scan(.init(isAnswered: false)), as: walked, "a page whose search goes unanswered is walked")
 
-    let full = scan(.init(isBasic: false, isSearched: false))
-    full.expect(["title", "card"], "a page that lists presses says what a script makes clickable")
-    expectSame(scan(.init(isBasic: false)), as: full, "a page that lists presses is walked")
+    let full = scan(.init(isBasic: false, isSearched: false)), asked = scan(.init(isBasic: false))
+    full.expect(["title", "card", "photo", "file size", "folder", "choice"], "a page that lists presses says what a script makes clickable")
+    expectSame(asked, as: full, "a search for all finds what the walk does")
+    precondition(skipped.isDisjoint(with: asked.calls.read), "and saves the rest")
+    for count in [nil, 0, 99] {
+        for name in asked.calls.counted {
+            expectSame(scan(.init(isBasic: false, count: { $0 == name ? count : $1 })), as: full, "\(count ?? -1) results in \(name), all asked for")
+        }
+    }
     for other in ["locked button", "read-only field", "mute link"] {
         let page = scan(.init(isBasic: false, only: ["title", other]))
-        page.expect(["title"], "\(other) does not show that no press is listed")
+        page.expect(["title"], "a \(other) does not show that no press is listed")
     }
     scan(.init(isBasic: false, only: ["title"])).expect(["title"], "nor does finding nothing")
 

@@ -48,8 +48,8 @@ struct FixtureScan {
         )
         if let page, page.isSearched {
             source = source.searchingPages(
-                { calls.searches.append($0); return page.isAnswered ? Array(fixture.search(from: $0).dropFirst()) : nil },
-                count: { calls.counted.append($0); return page.count($0, fixture.search(from: $0).count) }
+                { calls.searches.append($0); return page.isAnswered ? Array(fixture.search(from: $0, all: $1).dropFirst()) : nil },
+                count: { calls.counted.append($0); return page.count($0, fixture.search(from: $0, all: $1).count) }
             )
         }
         let start = ContinuousClock.now
@@ -90,10 +90,13 @@ private extension Fixture {
         return fixture
     }
 
-    /// What Chromium's search finds from an element down, itself included when it matches: links, frames and what takes focus or is a control, if it shows.
-    func search(from name: String, within page: CGRect? = nil) -> [String] {
+    /// What Chromium's search finds from an element down, itself included when it matches: links, frames and what takes focus or is a control, if it shows,
+    /// and with `all` its images, headings and tables; never a table's rows and cells or a list box's options.
+    func search(from name: String, all: Bool, within page: CGRect? = nil) -> [String] {
         let element = elements[name]!, page = page ?? elements["page"]!.frame!
-        let matches = ["AXLink", "AXButton", "AXPopUpButton", "AXTextField", "AXOutline", "AXRow", "AXWebArea"].contains(element.role) || element.focusable == true
-        return (matches && element.frame!.intersects(page) ? [name] : []) + (element.children ?? []).flatMap { search(from: $0, within: page) }
+        let roles = ["AXLink", "AXButton", "AXPopUpButton", "AXTextField", "AXOutline", "AXWebArea"] + (all ? ["AXImage", "AXHeading", "AXTable"] : [])
+        let matches = roles.contains(element.role ?? "") || element.focusable == true
+        return (matches && element.frame!.intersects(page) ? [name] : [])
+            + (element.children ?? []).flatMap { search(from: $0, all: all, within: page) }
     }
 }
