@@ -1,3 +1,10 @@
+import Foundation
+
+if CommandLine.arguments.contains("--corpus") {
+    try replayCorpus()
+    exit(0)
+}
+
 let now = ContinuousClock.now
 let expired = AXReader(deadline: now, messagingTimeout: 0.1)
 let active = AXReader(deadline: now + .seconds(60), messagingTimeout: 0.1)
