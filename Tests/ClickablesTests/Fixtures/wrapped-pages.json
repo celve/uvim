@@ -12,8 +12,9 @@
     "frameless wrapper": {"role": "AXScrollArea", "children": ["page in a frameless wrapper"]},
     "page in a frameless wrapper": {"role": "AXWebArea", "frame": [[300, 100], [200, 600]], "children": ["second link"]},
     "second link": {"role": "AXLink", "frame": [[320, 120], [80, 20]]},
-    "usable wrapper": {"role": "AXScrollArea", "frame": [[500, 100], [200, 600]], "children": ["page in a usable wrapper"]},
+    "usable wrapper": {"role": "AXScrollArea", "frame": [[500, 100], [200, 600]], "children": ["page in a usable wrapper", "nested scroll"]},
     "page in a usable wrapper": {"role": "AXWebArea", "frame": [[500, 100], [200, 3000]], "children": ["third link"]},
+    "nested scroll": {"role": "AXScrollArea", "frame": [[520, 300], [100, 100]]},
     "third link": {"role": "AXLink", "frame": [[520, 120], [80, 20]]}
   }
 }

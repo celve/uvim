@@ -46,7 +46,7 @@ func testWebContent() {
 
     let wrapped = FixtureScan("wrapped-pages")
     precondition(
-        Set(wrapped.scrollAreas.keys) == ["page in an empty wrapper", "page in a frameless wrapper", "usable wrapper"],
+        Set(wrapped.scrollAreas.keys) == ["page in an empty wrapper", "page in a frameless wrapper", "usable wrapper", "nested scroll"],
         "a page scrolls itself unless the scroll area around it is listed"
     )
     wrapped.expect(["first link", "second link", "third link"], "a page's targets show whatever its wrapper reports")
