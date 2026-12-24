@@ -1,13 +1,9 @@
-import Darwin
-
 /// One scan's budget, independent of AX.until on the main thread.
 public struct AXReader: Sendable {
-    let pid: pid_t
     let deadline: ContinuousClock.Instant
     let messagingTimeout: Float
 
-    public init(pid: pid_t, deadline: ContinuousClock.Instant, messagingTimeout: Float) {
-        self.pid = pid
+    public init(deadline: ContinuousClock.Instant, messagingTimeout: Float) {
         self.deadline = deadline
         self.messagingTimeout = messagingTimeout
     }

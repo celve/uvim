@@ -711,9 +711,11 @@ extension AXReader {
         }
 
         guard !pastDeadline else { return failed(.cannotComplete) }
-        guard pid > 0, AX.ownerPID(of: element) == pid, messagingTimeout > 0 else { return failed(.illegalArgument) }
+        // The system-wide element has no PID, but a sheet can have a different one from its window.
+        guard AX.ownerPID(of: element) != nil, messagingTimeout > 0 else { return failed(.illegalArgument) }
         let result = AXUIElementSetMessagingTimeout(element, messagingTimeout)
         guard result == .success else { return failed(result) }
+        defer { AXUIElementSetMessagingTimeout(element, 0) }
         return AX.attributes(names, of: element, expired: { pastDeadline })
     }
 }
