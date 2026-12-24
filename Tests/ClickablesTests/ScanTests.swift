@@ -112,7 +112,7 @@ func testOverlays() {
 
     func pane(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, isSameApp: Bool) -> Occluder {
         let frame = CGRect(x: x, y: y, width: width, height: height)
-        return Occluder(number: 1, window: frame, drawn: frame, isSameApp: isSameApp)
+        return Occluder(number: 1, window: frame, drawn: [frame], unknown: [], isSameApp: isSameApp)
     }
     let popover = pane(200, 200, 240, 200, isSameApp: true), menu = pane(205, 205, 90, 90, isSameApp: true)
     let panel = pane(300, 120, 400, 300, isSameApp: false)
@@ -128,13 +128,17 @@ func testOverlays() {
     between.reject(["popover button"], "another app's window over a popover is never taken for its own, however alike")
     let sibling = pane(180, 180, 280, 240, isSameApp: true)
     FixtureScan("popover", occluders: [menu, sibling, popover]).reject(["popover button"], "the app's window that fits best is the popover's")
-    let inset = Occluder(number: 1, window: popover.window, drawn: popover.window.insetBy(dx: 13, dy: 13), isSameApp: true)
+    let inset = Occluder(number: 1, window: popover.window, drawn: [popover.window.insetBy(dx: 13, dy: 13)], unknown: [], isSameApp: true)
     let edge = FixtureScan("popover", occluders: [menu, inset])
     edge.expect(["at the popover's edge", "popover button"], "a popover hides what it draws over, not its whole frame")
     FixtureScan("popover", occluders: []).reject(["at the popover's edge"], "one with no window of its own hides its frame")
     FixtureScan("popover", occluders: [popover, menu]).expect(["menu item"], "a window behind what opened a menu is not the menu's")
     let inWindow = FixtureScan("popover", occluders: [popover, panel])
     inWindow.expect(["menu item"], "a menu with no window of its own is as high as what it opened from")
+    let apart = pane(405, 405, 10, 10, isSameApp: true)
+    let unlike = Occluder(number: 1, window: popover.window, drawn: [], unknown: [popover.window], isSameApp: true)
+    let twins = FixtureScan("twins", occluders: [unlike, apart])
+    twins.expect(["button", "same button in the popover", "row", "button in the row's popover"], "targets of different windows are never one")
     let order = FixtureScan("overlays").calls.read
     precondition(order.firstIndex(of: "sheet button")! < order.firstIndex(of: "popover")!, "an overlay's contents are read first")
 }

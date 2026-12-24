@@ -16,8 +16,10 @@ public struct Occluder: Equatable, Sendable {
     let number: Int
     /// The window server's frame, which can reach past what the window draws.
     public let window: CGRect
-    /// What hides everything behind it; nil for a window with a clear middle, which may draw something elsewhere.
-    public let drawn: CGRect?
+    /// The parts that hide everything behind them, one for each screen at most.
+    public internal(set) var drawn: [CGRect]
+    /// Its parts on screens where its middle is clear, though it may draw something beside that.
+    public internal(set) var unknown: [CGRect]
     /// The scanned app's own windows may draw its sheets, popovers and menus.
     public let isSameApp: Bool
 }
@@ -82,7 +84,7 @@ public enum TreeWalk {
                     visit: visit, reading: reading, frame: frame, region: Region(frame.intersection(visit.clip), within: screens)
                 )
                 candidate.front = visit.overlay.flatMap { overlays[$0].front } ?? occluders.endIndex
-                for cover in occluders[..<candidate.front].compactMap(\.drawn) { candidate.region.subtract(cover) }
+                for cover in occluders[..<candidate.front].flatMap(\.drawn) { candidate.region.subtract(cover) }
                 if candidate.isVisible {
                     if reading.role == "AXScrollArea" || reading.role == "AXWebArea" {
                         areas.append(candidate)

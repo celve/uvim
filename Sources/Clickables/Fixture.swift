@@ -41,7 +41,7 @@ public struct Fixture: Codable {
 
     public var occluders: [Occluder] {
         windows.prefix { $0.isTarget != true }.enumerated().map {
-            Occluder(number: $0 + 1, window: $1.frame, drawn: $1.drawn ?? $1.frame, isSameApp: $1.isSameApp == true)
+            Occluder(number: $0 + 1, window: $1.frame, drawn: [$1.drawn ?? $1.frame], unknown: [], isSameApp: $1.isSameApp == true)
         }
     }
 

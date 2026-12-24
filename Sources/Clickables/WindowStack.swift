@@ -49,15 +49,22 @@ struct WindowStack {
         var found: [Occluder] = []
         for (index, window) in windows[..<position].enumerated() {
             guard window.pid != own, scanned.contains(where: { $0.intersects(window.frame) }) else { continue }
-            // Nothing answers for a point off the screens.
-            var showing = Region(window.frame, within: screens)
-            let shown = showing.bounds
-            for drawn in found.compactMap(\.drawn) { showing.subtract(drawn) }
+            // Apart for each screen, since nothing answers for a point off them.
+            let shown = Region(window.frame, within: screens)
+            var showing = shown
+            for drawn in found.flatMap(\.drawn) { showing.subtract(drawn) }
             if showing.pieces.isEmpty { continue }
             // Asked behind the window in front of it, so what covers this one does not change the answer.
             let front = index == 0 ? 0 : windows[index - 1].number
-            let drawn = shown.drawnPart { hits.number(at: $0, behind: front) ?? window.number == window.number }
-            found.append(Occluder(number: window.number, window: window.frame, drawn: drawn, isSameApp: window.pid == target.pid))
+            var occluder = Occluder(number: window.number, window: window.frame, drawn: [], unknown: [], isSameApp: window.pid == target.pid)
+            for piece in shown.pieces {
+                if let drawn = piece.drawnPart(isDrawn: { hits.number(at: $0, behind: front) ?? window.number == window.number }) {
+                    occluder.drawn.append(drawn)
+                } else {
+                    occluder.unknown.append(piece)
+                }
+            }
+            found.append(occluder)
         }
         return found
     }
@@ -92,11 +99,11 @@ private extension CGRect {
 }
 
 extension Scan {
-    /// Drops what sits under something drawn by a window whose middle is clear, and says when tests ran out before or here.
+    /// Drops what sits under something drawn by a window with a clear middle, and says when tests ran out before or here.
     mutating func settle(under occluders: [Occluder], hits: HitTests) {
         var unchecked = 0
         func isCovered(_ id: ClickableID, _ point: CGPoint) -> Bool {
-            let above = occluders[..<fronts[id.index]].filter { $0.drawn == nil && $0.window.contains(point) }
+            let above = occluders[..<fronts[id.index]].filter { $0.unknown.contains { $0.contains(point) } }
             if above.isEmpty { return false }
             guard let number = hits.number(at: point) else { unchecked += 1; return false }
             return above.contains { $0.number == number }
