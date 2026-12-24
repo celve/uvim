@@ -73,6 +73,9 @@ func testWindowStack() {
     precondition(isNear(uneven.occluders(above: 2)[0].drawn, odd), "margins of any width are found")
     precondition(uneven.occluders(above: 2, hits: uneven.hits(limit: 0))[0].drawn == alert, "an untested window hides its frame")
 
+    let obscured = Desk(windows: [window(1, body.insetBy(dx: 40, dy: 40)), window(2, alert, drawn: [body]), window(3, target)])
+    precondition(isNear(obscured.occluders(above: 3)[1].drawn, body), "a window is measured as if nothing covered it")
+
     let edge = CGRect(x: 1300, y: 100, width: 400, height: 300)
     let past = Desk(windows: [window(1, edge), window(2, Desk.screen)])
     precondition(past.occluders(above: 2)[0].drawn == CGRect(x: 1300, y: 100, width: 140, height: 300), "a window is measured where the screen shows it")

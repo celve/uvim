@@ -3,9 +3,10 @@
   "windows": [{"frame": [[0, 0], [1000, 800]], "isTarget": true}],
   "root": "window",
   "elements": {
-    "window": {"role": "AXWindow", "frame": [[0, 0], [1000, 800]], "children": ["beside the popover", "far button", "popover"]},
+    "window": {"role": "AXWindow", "frame": [[0, 0], [1000, 800]], "children": ["beside the popover", "far button", "at the popover's edge", "popover"]},
     "beside the popover": {"role": "AXButton", "frame": [[500, 300], [50, 30]]},
     "far button": {"role": "AXButton", "frame": [[900, 700], [50, 30]]},
+    "at the popover's edge": {"role": "AXButton", "frame": [[300, 388], [40, 12]]},
     "popover": {"role": "AXPopover", "frame": [[200, 200], [240, 200]], "children": ["popover button", "popover scroll", "menu"]},
     "popover button": {"role": "AXButton", "frame": [[360, 300], [50, 30]]},
     "popover scroll": {"role": "AXScrollArea", "frame": [[310, 340], [120, 50]]},
