@@ -34,7 +34,7 @@ public actor ClickableScanner {
     /// Nil when the app has no focused window; an app that never answered gets an empty scan that stopped on its budget.
     /// Its first scan makes a Chromium or Electron app build its pages' trees. A scan waits within its budget for a page that is not there yet,
     /// and `lacksPage` says it ended without one. An Electron app takes 2 s more to tell what only a script makes clickable.
-    public func scan(pid: pid_t? = nil, budget: Duration = .milliseconds(80), limits: ScanLimits = ScanLimits()) -> Scan<ElementHandle>? {
+    public func scan(pid: pid_t? = nil, budget: Duration = .milliseconds(120), limits: ScanLimits = ScanLimits()) -> Scan<ElementHandle>? {
         let start = ContinuousClock.now
         let epoch = epoch.withLock { $0 += 1; return $0 }
         guard let pid = pid ?? NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
@@ -56,21 +56,16 @@ public actor ClickableScanner {
             let screens = AX.displayBounds()
             occluders = window.frame.flatMap { ScreenWindows.occluders(above: $0, of: pid, screens: screens, hits: hits) }
             stages.covers = listing.duration(to: .now)
-            func walk() -> Scan<ElementHandle> {
+            scan = TreeWalk.untilPage {
                 TreeWalk.scan(
                     from: ElementHandle(element: window.element), source: source.nodes, screens: screens,
                     occluders: occluders ?? [], epoch: epoch, limits: limits, deadline: reader.deadline
                 )
-            }
-            scan = walk()
-            while scan.stats.lacksPage, !reader.pastDeadline {
-                // Chromium takes 5 to 160 ms to build a page's tree, and lists the page only when it is whole.
+            } pause: {
                 let pausing = ContinuousClock.now
                 Thread.sleep(forTimeInterval: 0.004)
                 stages.page += pausing.duration(to: .now)
-                let next = walk()
-                // One that ran out of budget before it reached a page has less than the last.
-                if next.stats.lacksPage, reader.pastDeadline { scan.stats.stop = .budget } else { scan = next }
+                return !reader.pastDeadline
             }
             let checking = ContinuousClock.now
             scan.settle(under: occluders ?? [], hits: hits)

@@ -128,6 +128,19 @@ public enum TreeWalk {
         return Scan(window: windowFrame, epoch: epoch, targets: targets, areas: scrollers, stats: stats)
     }
 
+    /// Repeats a `walk` until it finds the page a Chromium window holds, or `pause` says that time is up.
+    /// Chromium takes 5 to 160 ms to build a page's tree, and lists the page only when it is whole.
+    static func untilPage<Node>(walk: () -> Scan<Node>, pause: () -> Bool) -> Scan<Node> {
+        var scan = walk()
+        while scan.stats.lacksPage, pause() {
+            let next = walk()
+            // The budget can cut one shorter than the last.
+            if next.stats.stop != .budget || next.stats.nodes >= scan.stats.nodes { scan = next }
+        }
+        if scan.stats.lacksPage { scan.stats.stop = .budget }
+        return scan
+    }
+
     private static func kind<Node>(
         of candidate: Candidate<Node>, source: NodeSource<Node>, stats: inout Scan<Node>.Stats, expired: () -> Bool
     ) -> Clickable.Kind? {

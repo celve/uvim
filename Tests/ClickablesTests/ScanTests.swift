@@ -89,8 +89,23 @@ func testPageSearch() {
 
 func testMissingPage() {
     precondition(!FixtureScan("chromium-page").scan.stats.lacksPage && !FixtureScan("controls").scan.stats.lacksPage)
-    precondition(!FixtureScan("chromium-dialog").scan.stats.lacksPage, "a dialog Chromium draws has no page to wait for")
-    precondition(FixtureScan("chromium-page", limits: ScanLimits(nodes: 3)).scan.stats.lacksPage, "Chromium's window with no page read lacks it")
+    let dialog = FixtureScan("chromium-dialog").scan
+    precondition(!dialog.stats.lacksPage, "a dialog Chromium draws has no page to wait for")
+    let page = FixtureScan("chromium-page").scan, missing = FixtureScan("chromium-page", limits: ScanLimits(nodes: 3)).scan
+    precondition(missing.stats.lacksPage, "Chromium's window with no page read lacks it")
+    let cut = FixtureScan("chromium-page", stopAfter: 1).scan, cutInPage = FixtureScan("chromium-page", stopAfter: 9).scan
+    func wait(_ walks: [Scan<String>]) -> (scan: Scan<String>, walks: Int) {
+        var left = walks[...]
+        return (TreeWalk.untilPage(walk: { left.removeFirst() }, pause: { !left.isEmpty }), walks.count - left.count)
+    }
+    let found = wait([missing, missing, page, page])
+    precondition(found.walks == 3 && found.scan.stats.stop == .complete && found.scan.stats.nodes == page.stats.nodes, "a page is waited for")
+    precondition(wait([page, page]).walks == 1, "a page that is there is not")
+    let late = wait([missing, cut]).scan
+    precondition(late.clickables.count == missing.clickables.count && late.stats.stop == .budget, "a walk cut short loses nothing the last one found")
+    precondition(wait([missing, cutInPage]).scan.stats.nodes == cutInPage.stats.nodes, "part of a page is better than none")
+    precondition(wait([missing, dialog]).scan.stats.nodes == dialog.stats.nodes, "a whole walk is newer, however little it read")
+    precondition(wait([missing]).scan.stats.stop == .budget, "a window without its page is not complete")
 }
 
 func testClipping() {
