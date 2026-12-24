@@ -49,6 +49,7 @@ public enum TreeWalk {
         var areas: [Candidate<Node>] = []
         var overlays: [Overlay] = []
         var seen: Set<Node> = [window]
+        var isStandard = false, isChromium = false, hasPage = false
         let display = screens.reduce(CGRect.null) { $0.union($1) }
         var pending: ArraySlice = [Visit(node: window, depth: 0, clip: display)]
         // Read first: an overlay covers the rest, so a budget stop should keep its targets.
@@ -59,7 +60,12 @@ public enum TreeWalk {
             if stats.nodes >= limits.nodes { stats.stop = .nodeCap; break }
             let reading = source.read(visit.node)
             stats.nodes += 1
-            if stats.nodes == 1 { windowFrame = reading.frame ?? .null }
+            if stats.nodes == 1 {
+                windowFrame = reading.frame ?? .null
+                isStandard = reading.subrole == "AXStandardWindow"
+            }
+            isChromium = isChromium || reading.isChromium
+            hasPage = hasPage || reading.role == "AXWebArea"
 
             // Hosts report empty frames for containers whose children are visible, so one says nothing about where they are.
             let frame = reading.frame.flatMap { $0.isEmpty ? nil : $0 }
@@ -111,6 +117,8 @@ public enum TreeWalk {
 
         // A call the deadline cut short looks like an element with nothing to say, even on the last one.
         if now() >= deadline { stats.stop = .budget }
+        // Chromium calls every window that holds a page standard, and none of its dialogs and bubbles.
+        stats.lacksPage = isStandard && isChromium && !hasPage
 
         for index in found.indices { found[index].cover(with: overlays) }
         for index in areas.indices { areas[index].cover(with: overlays) }
@@ -118,6 +126,19 @@ public enum TreeWalk {
         let scrollers = Deduplication.scrollers(among: areas)
         stats.elapsed = start.duration(to: now())
         return Scan(window: windowFrame, epoch: epoch, targets: targets, areas: scrollers, stats: stats)
+    }
+
+    /// Repeats a `walk` until it finds the page a Chromium window holds, or `pause` says that time is up.
+    /// Chromium takes 5 to 160 ms to build a page's tree, and lists the page only when it is whole.
+    static func untilPage<Node>(walk: () -> Scan<Node>, pause: () -> Bool) -> Scan<Node> {
+        var scan = walk()
+        while scan.stats.stop == .complete, scan.stats.lacksPage {
+            guard pause() else { scan.stats.stop = .budget; break }
+            let next = walk()
+            // The budget can cut a walk short of what the last one found.
+            if next.stats.stop == .budget, next.clickables.count <= scan.clickables.count { scan.stats.stop = .budget } else { scan = next }
+        }
+        return scan
     }
 
     private static func kind<Node>(
