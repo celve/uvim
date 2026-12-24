@@ -95,7 +95,14 @@ func measure() throws -> Int32 {
             AXUIElementSetAttributeValue(w, "AXSize" as CFString, size)
             AXUIElementSetAttributeValue(w, "AXPosition" as CFString, position)
         }
-        var p = CGPoint(x: 20, y: 45), s = CGSize(width: 800, height: 700)
+        struct Recording: Decodable {
+            struct Window: Decodable { let frame: CGRect }
+            let windows: [Window]
+        }
+        let file = URL(fileURLWithPath: "Tests/ClickablesTests/Corpus/\(name).json")
+        let tree = try JSONDecoder().decode(Recording.self, from: Data(contentsOf: file))
+        guard let frame = tree.windows.last?.frame else { return 1 }
+        var p = frame.origin, s = frame.size
         AXUIElementSetAttributeValue(w, "AXSize" as CFString, AXValueCreate(.cgSize, &s)!)
         AXUIElementSetAttributeValue(w, "AXPosition" as CFString, AXValueCreate(.cgPoint, &p)!)
         wait(1)

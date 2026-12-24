@@ -40,7 +40,7 @@ struct ScanCommand {
         _ = AX.attributes([kAXRoleAttribute], of: AXUIElementCreateApplication(getpid()))
         func run(_ phase: String) async -> Bool {
             guard let scan = await scanner.scan(pid: pid) else { fail("No focused window") }
-            print(phase, scan.trace, "lacksPage=\(scan.stats.lacksPage)")
+            print(phase, scan.trace, "lacksPage=\(scan.stats.lacksPage) width=\(scan.window.width) height=\(scan.window.height)")
             for item in scan.clickables {
                 let point = item.hitPoint
                 print(item.kind, point.x - scan.window.minX, point.y - scan.window.minY, item.frame)

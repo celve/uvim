@@ -50,10 +50,13 @@ def report(folder):
         first = scans[0]
         boxes, points = labels[path.stem], warm[-1]['points']
         n = len(match(boxes, points))
+        window = json.loads((corpus / f'{path.stem}.json').read_text())['windows'][-1]
+        same_size = window['frame'][1] == [float(warm[-1][k]) for k in ('width', 'height')]
+        scores = [n, len(boxes), percent(n, len(boxes)), percent(n, len(points))] if same_size else ['resized', '—', '—', '—']
         print(path.stem, path.with_suffix('.state').read_text().strip(),
               f"{first['total']}/{first['targets']}/{first['stop']}", len(scans)-21,
               sum(s['stop'] != 'complete' or s['lacksPage'] == 'true' for s in warm),
-              len(points), n, len(boxes), percent(n, len(boxes)), percent(n, len(points)),
+              len(points), *scores,
               *(times(k) for k in 'total window covers page reads extra walk'.split()))
 
 
