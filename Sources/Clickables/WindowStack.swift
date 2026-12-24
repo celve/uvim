@@ -1,5 +1,29 @@
 import CoreGraphics
 
+/// One scan's questions of which window a click at a point lands on, up to a number of them and a deadline.
+final class HitTests {
+    enum Shortage { case budget, cap }
+
+    private var left: Int
+    private let isExpired: () -> Bool
+    private let window: (CGPoint) -> Int
+    /// Why the first question that went unanswered did.
+    private(set) var shortage: Shortage?
+
+    init(limit: Int, isExpired: @escaping () -> Bool, window: @escaping (CGPoint) -> Int) {
+        left = limit
+        self.isExpired = isExpired
+        self.window = window
+    }
+
+    func number(at point: CGPoint) -> Int? {
+        if isExpired() { shortage = shortage ?? .budget; return nil }
+        if left == 0 { shortage = shortage ?? .cap; return nil }
+        left -= 1
+        return window(point)
+    }
+}
+
 /// The windows on screen, front to back.
 struct WindowStack {
     struct Window: Equatable {
@@ -10,7 +34,8 @@ struct WindowStack {
 
     /// The windows above another one that a click can land on.
     struct Covers {
-        var solid: [CGRect] = []
+        /// Front to back.
+        var solid: [Occluder] = []
         /// Let a click through where they were tested, though they may draw something elsewhere.
         var clear: [Window] = []
     }
@@ -22,23 +47,24 @@ struct WindowStack {
         windows.firstIndex { $0.pid == pid && $0.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.insetBy(dx: -1, dy: -1).contains($0.frame) }
     }
 
-    /// `hit` returns the number of the window a click at a point lands on, or nil once it may not be asked again.
-    func covers(above position: Int, except own: Int32, hit: (CGPoint) -> Int?) -> Covers {
-        let target = windows[position].frame
+    /// A window whose tests ran out counts as solid over its whole frame.
+    func covers(above position: Int, except own: Int32, hits: HitTests) -> Covers {
+        let target = windows[position]
         var covers = Covers()
         for window in windows[..<position] where window.pid != own {
-            let over = window.frame.intersection(target)
+            let over = window.frame.intersection(target.frame)
             // A popover reaches past its window, so one beside the window counts too.
             let whole = over.isEmpty ? window.frame : over
             var part = Region(whole, within: [whole])
-            for cover in covers.solid { part.subtract(cover) }
+            for cover in covers.solid { part.subtract(cover.frame) }
             if part.pieces.isEmpty { continue }
             let tested = part.hitPoint
-            if hit(tested) ?? window.number == window.number {
+            if hits.number(at: tested) ?? window.number == window.number {
                 let solid = covers.solid
-                covers.solid.append(over.isEmpty ? window.frame : window.frame.drawnPart(around: tested) { point in
-                    solid.contains { $0.contains(point) } || hit(point) ?? window.number == window.number
-                })
+                let frame = over.isEmpty ? window.frame : window.frame.drawnPart(around: tested) { point in
+                    solid.contains { $0.frame.contains(point) } || hits.number(at: point) ?? window.number == window.number
+                }
+                covers.solid.append(Occluder(frame: frame, isSameApp: window.pid == target.pid))
             } else {
                 covers.clear.append(window)
             }
@@ -75,13 +101,18 @@ private extension CGRect {
 }
 
 extension Scan {
-    /// Drops what sits under the drawn part of a window that lets clicks through elsewhere.
-    mutating func remove(under clear: [WindowStack.Window], hit: (CGPoint) -> Int?) {
+    /// Drops what sits under the drawn part of a window that lets clicks through elsewhere, and says when tests ran out before or here.
+    mutating func settle(under clear: [WindowStack.Window], hits: HitTests) {
+        var unchecked = 0
         func isCovered(_ point: CGPoint) -> Bool {
             let above = clear.filter { $0.frame.contains(point) }
-            return !above.isEmpty && hit(point).map { number in above.contains { $0.number == number } } ?? false
+            if above.isEmpty { return false }
+            guard let number = hits.number(at: point) else { unchecked += 1; return false }
+            return above.contains { $0.number == number }
         }
         clickables.removeAll { isCovered($0.hitPoint) }
         scrollAreas.removeAll { isCovered($0.hitPoint) }
+        stats.unchecked = unchecked
+        if stats.stop == .complete, let shortage = hits.shortage { stats.stop = shortage == .budget ? .budget : .hitCap }
     }
 }

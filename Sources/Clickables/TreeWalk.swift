@@ -11,6 +11,18 @@ public struct ScanLimits: Sendable {
     }
 }
 
+/// The visible part of a window in front of the scanned one.
+public struct Occluder: Equatable, Sendable {
+    public let frame: CGRect
+    /// The scanned app's own windows may draw its sheets, popovers and menus.
+    public let isSameApp: Bool
+
+    public init(frame: CGRect, isSameApp: Bool) {
+        self.frame = frame
+        self.isSameApp = isSameApp
+    }
+}
+
 /// Finds a window's visible targets, breadth-first; pure, so `make test-clickables` covers it.
 public enum TreeWalk {
     /// Of an element's area, how much of what its clip could show must be visible.
@@ -18,12 +30,12 @@ public enum TreeWalk {
     /// How far the drawn part of an overlay's own window may be from its AX frame: a popover's is 13 points inside it.
     static let overlayMargin: CGFloat = 24
 
-    /// `occluders` are the frames of the windows above this one. The window's own sheets and popovers may be among them.
+    /// `occluders` are the windows above this one, front to back. Its own sheets and popovers may be among them.
     public static func scan<Node: Hashable>(
         from window: Node,
         source: NodeSource<Node>,
         screens: [CGRect],
-        occluders: [CGRect] = [],
+        occluders: [Occluder] = [],
         epoch: UInt64 = 0,
         limits: ScanLimits = ScanLimits(),
         deadline: ContinuousClock.Instant,
@@ -58,7 +70,9 @@ public enum TreeWalk {
                 if !visit.inWebContent, ["AXSheet", "AXPopover", "AXMenu"].contains(reading.role) {
                     // These draw above the window and outside its frame.
                     below.clip = display.intersection(frame)
-                    overlays.append(Overlay(frame: frame, parent: visit.overlay))
+                    let behind = visit.overlay.flatMap { overlays[$0].window }
+                    let window = occluders[..<(behind ?? occluders.endIndex)].nearest(to: frame) ?? behind
+                    overlays.append(Overlay(frame: frame, parent: visit.overlay, window: window))
                     below.overlay = overlays.count - 1
                 } else if ["AXWindow", "AXScrollArea", "AXWebArea"].contains(reading.role) || visit.parentRole == "AXSplitGroup" {
                     below.clip = visit.clip.intersection(frame)
@@ -68,8 +82,8 @@ public enum TreeWalk {
                 var candidate = Candidate(
                     visit: visit, reading: reading, frame: frame, region: Region(frame.intersection(visit.clip), within: screens)
                 )
-                let own = overlays.chain(from: visit.overlay)
-                for cover in occluders where !own.contains(where: { overlays[$0].isDrawn(by: cover) }) { candidate.region.subtract(cover) }
+                let own = visit.overlay.flatMap { overlays[$0].window }
+                for cover in occluders[..<(own ?? occluders.endIndex)] { candidate.region.subtract(cover.frame) }
                 if candidate.isVisible {
                     if reading.role == "AXScrollArea" || reading.role == "AXWebArea" {
                         areas.append(candidate)
@@ -143,11 +157,19 @@ struct Visit<Node> {
 struct Overlay {
     let frame: CGRect
     let parent: Int?
+    /// The occluder that draws it, so that only those before it cover its contents; nil when it is in the scanned window itself.
+    let window: Int?
+}
 
-    /// Whether a window in the occluder list is this overlay's own.
-    func isDrawn(by window: CGRect) -> Bool {
-        window.insetBy(dx: -TreeWalk.overlayMargin, dy: -TreeWalk.overlayMargin).contains(frame)
-            && frame.insetBy(dx: -TreeWalk.overlayMargin, dy: -TreeWalk.overlayMargin).contains(window)
+private extension ArraySlice<Occluder> {
+    /// The app's window that best fits an overlay's AX frame.
+    func nearest(to frame: CGRect) -> Int? {
+        func distance(_ index: Int) -> CGFloat {
+            let window = self[index].frame
+            return [window.minX - frame.minX, window.maxX - frame.maxX, window.minY - frame.minY, window.maxY - frame.maxY]
+                .map(\.magnitude).max()!
+        }
+        return indices.filter { self[$0].isSameApp && distance($0) <= TreeWalk.overlayMargin }.min { distance($0) < distance($1) }
     }
 }
 

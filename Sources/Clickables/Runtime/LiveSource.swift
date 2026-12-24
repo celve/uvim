@@ -50,7 +50,7 @@ final class LiveSource {
         )
     }
 
-    /// The app's focused window; one with a sheet open names the sheet, whose window is above it in the tree.
+    /// The app's focused window, or nil for none or no answer; one with a sheet open names the sheet, whose window is above it in the tree.
     func focusedWindow(of pid: pid_t) -> (element: AXUIElement, frame: CGRect?)? {
         guard var element = batch([kAXFocusedWindowAttribute], of: AXUIElementCreateApplication(pid)).element(0) else { return nil }
         for _ in 0..<ScanLimits().depth {

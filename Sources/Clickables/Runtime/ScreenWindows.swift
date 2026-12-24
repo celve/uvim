@@ -3,7 +3,7 @@ import AppKit
 /// The window server's answers, which take no permission and wait on no app.
 enum ScreenWindows {
     /// Nil when the list is refused, as it is outside a login session, or does not hold the window.
-    static func covers(above frame: CGRect, of pid: pid_t, hit: (CGPoint) -> Int?) -> WindowStack.Covers? {
+    static func covers(above frame: CGRect, of pid: pid_t, hits: HitTests) -> WindowStack.Covers? {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return nil
         }
@@ -13,7 +13,7 @@ enum ScreenWindows {
             else { return nil }
             return WindowStack.Window(number: number, pid: pid, frame: frame)
         })
-        return stack.position(of: pid, frame: frame).map { stack.covers(above: $0, except: getpid(), hit: hit) }
+        return stack.position(of: pid, frame: frame).map { stack.covers(above: $0, except: getpid(), hits: hits) }
     }
 
     /// The window a click at `point` lands on: one that ignores the mouse or is clear there does not count.

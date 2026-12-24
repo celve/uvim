@@ -7,6 +7,8 @@ public actor ClickableScanner {
     private static let log = Logger(subsystem: Log.subsystem, category: "clickables")
     /// Hit tests one scan may make, at about 0.1 ms each: five for a plain window above and thirteen for an alert.
     private static let hitTests = 100
+    /// Leaves 10 ms of the 250 a stalled app may cost for what follows the last call.
+    private static let cap = Duration.milliseconds(240)
 
     private let queue = DispatchSerialQueue(label: "\(Log.subsystem).clickables", qos: .userInteractive)
     public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
@@ -25,40 +27,37 @@ public actor ClickableScanner {
         epoch.withLock { $0 += 1 }
     }
 
-    /// Scans the front app, or `pid`, until `budget` runs out; a call the app is sitting on by then may take `callTimeout` more.
+    /// Scans the front app, or `pid`, until `budget` runs out. A call the app is sitting on by then ends within 250 ms of the start,
+    /// or within twice the budget for one over 120 ms, which is for tools.
     /// Nil when the app has no focused window; an app that never answered gets an empty scan that stopped on its budget.
-    public func scan(
-        pid: pid_t? = nil, budget: Duration = .milliseconds(80), callTimeout: Duration = .milliseconds(160), limits: ScanLimits = ScanLimits()
-    ) -> Scan<ElementHandle>? {
+    public func scan(pid: pid_t? = nil, budget: Duration = .milliseconds(80), limits: ScanLimits = ScanLimits()) -> Scan<ElementHandle>? {
         let start = ContinuousClock.now
         let epoch = epoch.withLock { $0 += 1; return $0 }
         guard let pid = pid ?? NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
-        let reader = AXReader(deadline: start + budget, messagingTimeout: Float(callTimeout / .seconds(1)))
+        // Never shorter than the budget, so a call that timed out has always used it up.
+        let timeout = max(Self.cap - budget, budget)
+        let reader = AXReader(deadline: start + budget, messagingTimeout: Float(timeout / .seconds(1)))
         let source = LiveSource(reader: reader)
+        let hits = HitTests(limit: Self.hitTests, isExpired: { reader.pastDeadline }, window: ScreenWindows.number)
         var stages = Scan<ElementHandle>.Stages()
+        var covers: WindowStack.Covers?
+        var scan = Scan<ElementHandle>(window: .null, epoch: epoch, targets: [], areas: [], stats: .init(stop: .budget))
 
         let window = source.focusedWindow(of: pid)
         stages.window = start.duration(to: .now)
-        if window == nil, !reader.pastDeadline { return nil }
-
-        var hits = 0
-        func hit(_ point: CGPoint) -> Int? {
-            hits += 1
-            return hits > Self.hitTests || reader.pastDeadline ? nil : ScreenWindows.number(at: point)
-        }
-        let listing = ContinuousClock.now
-        let covers = window?.frame.flatMap { ScreenWindows.covers(above: $0, of: pid, hit: hit) }
-        stages.covers = listing.duration(to: .now)
-
-        var scan = window.map {
-            TreeWalk.scan(
-                from: ElementHandle(element: $0.element), source: source.nodes, screens: AX.displayBounds(), occluders: covers?.solid ?? [],
-                epoch: epoch, limits: limits, deadline: reader.deadline
+        if !reader.pastDeadline {
+            guard let window else { return nil }
+            let listing = ContinuousClock.now
+            covers = window.frame.flatMap { ScreenWindows.covers(above: $0, of: pid, hits: hits) }
+            stages.covers = listing.duration(to: .now)
+            scan = TreeWalk.scan(
+                from: ElementHandle(element: window.element), source: source.nodes, screens: AX.displayBounds(),
+                occluders: covers?.solid ?? [], epoch: epoch, limits: limits, deadline: reader.deadline
             )
-        } ?? Scan(window: .null, epoch: epoch, targets: [], areas: [], stats: .init(stop: .budget))
-        let checking = ContinuousClock.now
-        scan.remove(under: covers?.clear ?? [], hit: hit)
-        stages.covers += checking.duration(to: .now)
+            let checking = ContinuousClock.now
+            scan.settle(under: covers?.clear ?? [], hits: hits)
+            stages.covers += checking.duration(to: .now)
+        }
 
         stages.reads = source.readTime
         stages.extraReads = source.extraTime

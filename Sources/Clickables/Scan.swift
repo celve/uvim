@@ -33,6 +33,8 @@ public struct ScrollArea: Identifiable, Equatable, Sendable {
 public struct Scan<Node> {
     public enum Stop: Equatable, Sendable {
         case complete, budget, nodeCap, depthCap
+        /// Too many windows above to test: some targets may be missing, or listed though covered.
+        case hitCap
     }
 
     public struct Stats: Equatable, Sendable {
@@ -45,6 +47,8 @@ public struct Scan<Node> {
         public internal(set) var calls = 0
         /// Windows above this one that hide part of the screen; nil when they could not be told, so covered targets may be listed.
         public internal(set) var covers: Int?
+        /// Targets and scroll areas listed though a window above may cover them, since tests ran out.
+        public internal(set) var unchecked = 0
         public internal(set) var stages = Stages()
     }
 
@@ -82,7 +86,7 @@ public struct Scan<Node> {
             ("extra", stages.extraReads), ("walk", walk),
         ].map { "\($0)=\(($1 / .milliseconds(1) * 10).rounded() / 10)" }
         return "epoch=\(epoch) stop=\(stats.stop) targets=\(clickables.count) areas=\(scrollAreas.count) nodes=\(stats.nodes) "
-            + "calls=\(stats.calls) above=\(stats.covers.map(String.init) ?? "unknown") ms: \(times.joined(separator: " "))"
+            + "calls=\(stats.calls) above=\(stats.covers.map(String.init) ?? "unknown") unchecked=\(stats.unchecked) ms: \(times.joined(separator: " "))"
     }
 }
 
