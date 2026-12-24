@@ -49,6 +49,12 @@ func testWebContent() {
         Set(wrapped.scrollAreas.keys) == ["page in an empty wrapper", "page in a frameless wrapper", "usable wrapper", "nested scroll"],
         "a page scrolls itself unless the scroll area around it is listed"
     )
+    let nested = FixtureScan("nested-scrolls")
+    precondition(
+        Set(nested.scrollAreas.keys) == ["outer", "inner", "grouped page", "frame in the page"], "a scroll area its inner ones leave no room in goes"
+    )
+    nested.hit("inner", 350, 350, "an inner scroll area is hit in its middle")
+    nested.hit("outer", 350, 150, "scrolling an outer area misses the one inside it")
     wrapped.expect(["first link", "second link", "third link"], "a page's targets show whatever its wrapper reports")
 }
 
