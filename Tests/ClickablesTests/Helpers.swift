@@ -12,19 +12,28 @@ struct FixtureScan {
         var read: [String] = []
         var actions: Set<String> = []
         var focusable: Set<String> = []
+        var searches: [String] = []
         var count = 0
     }
 
-    /// The deadline passes during the call numbered `stopAfter`.
-    init(_ name: String, limits: ScanLimits = ScanLimits(), stopAfter: Int? = nil, occluders: [Occluder]? = nil) {
+    enum Search { case answered, countsUnanswered, unanswered }
+
+    /// The deadline passes during the call numbered `stopAfter`. With a `search`, Chromium's pages are searched, as live ones are.
+    init(_ name: String, limits: ScanLimits = ScanLimits(), stopAfter: Int? = nil, occluders: [Occluder]? = nil, search: Search? = nil) {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/\(name).json")
         let fixture = try! Fixture(json: Data(contentsOf: file))
         let calls = Calls()
-        let source = NodeSource<String>(
+        var source = NodeSource<String>(
             read: { calls.count += 1; calls.read.append($0); return fixture.source.read($0) },
             actions: { calls.count += 1; calls.actions.insert($0); return fixture.source.actions($0) },
             isFocusable: { calls.count += 1; calls.focusable.insert($0); return fixture.source.isFocusable($0) }
         )
+        if let search {
+            source = source.searchingPages(
+                { calls.searches.append($0); return search == .unanswered ? nil : Array(fixture.search(from: $0).dropFirst()) },
+                count: { search == .answered ? fixture.search(from: $0).count : nil }
+            )
+        }
         let start = ContinuousClock.now
         scan = TreeWalk.scan(
             from: fixture.root, source: source, screens: fixture.screens, occluders: occluders ?? fixture.occluders, epoch: 7,
@@ -49,5 +58,14 @@ struct FixtureScan {
     func hit(_ name: String, _ x: CGFloat, _ y: CGFloat, _ rule: String) {
         let point = targets[name]?.hitPoint ?? scrollAreas[name]?.hitPoint
         precondition(point == CGPoint(x: x, y: y), "\(rule): \(name) is hit at \(String(describing: point))")
+    }
+}
+
+private extension Fixture {
+    /// What Chromium's search finds from an element down, itself included when it matches: links, frames and what takes focus or is a control, if it shows.
+    func search(from name: String, within page: CGRect? = nil) -> [String] {
+        let element = elements[name]!, page = page ?? elements["page"]!.frame!
+        let matches = ["AXLink", "AXButton", "AXPopUpButton", "AXOutline", "AXRow", "AXWebArea"].contains(element.role) || element.focusable == true
+        return (matches && element.frame!.intersects(page) ? [name] : []) + (element.children ?? []).flatMap { search(from: $0, within: page) }
     }
 }

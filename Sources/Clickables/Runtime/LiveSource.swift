@@ -16,7 +16,14 @@ final class LiveSource {
         kAXSizeAttribute,      // 4
         kAXEnabledAttribute,   // 5
         kAXChildrenAttribute,  // 6
+        AX.chromiumNodeIDAttribute,  // 7
     ]
+
+    /// Chromium ignores a key it does not know, and finds everything when it knows none; a control is also anything that takes focus.
+    private static let pageSearch = [
+        "AXSearchKey": ["AXLinkSearchKey", "AXControlSearchKey", "AXFrameSearchKey"], "AXVisibleOnly": true,
+        "AXDirection": "AXDirectionNext", "AXResultsLimit": -1,
+    ] as CFDictionary
 
     /// More children than this are worth a call to learn which show.
     private static let longList = 64
@@ -35,7 +42,8 @@ final class LiveSource {
                     let batch = batch(Self.attributes, of: node.element)
                     return Reading(
                         role: batch.string(0), subrole: batch.string(1), title: batch.string(2), frame: batch.frame(position: 3, size: 4),
-                        enabled: batch.bool(5), children: visible(batch.elements(6) ?? [], of: node.element).map(ElementHandle.init)
+                        enabled: batch.bool(5), isChromium: batch.string(7) != nil,
+                        children: visible(batch.elements(6) ?? [], of: node.element).map(ElementHandle.init)
                     )
                 }
             },
@@ -47,12 +55,29 @@ final class LiveSource {
                 calls += 1
                 return timed(\.extraTime) { reader.isSettable(kAXFocusedAttribute, of: node.element) }
             }
+        ).searchingPages(
+            { [self] page in (search("AXUIElementsForSearchPredicate", of: page) as? [AXUIElement])?.map(ElementHandle.init) },
+            count: { [self] result in search("AXUIElementCountForSearchPredicate", of: result) as? Int }
         )
+    }
+
+    private func search(_ attribute: String, of node: ElementHandle) -> AnyObject? {
+        calls += 1
+        return timed(\.readTime) { reader.answer(attribute, to: Self.pageSearch, of: node.element) }
+    }
+
+    /// Asks an Electron app to say which elements of its pages react to a click; no other app has the attribute. False when it could not be asked.
+    func askForFullTree(of pid: pid_t) -> Bool {
+        calls += 1
+        return reader.turnOn("AXManualAccessibility", of: AXUIElementCreateApplication(pid)) != .cannotComplete
     }
 
     /// The app's focused window, or nil for none or no answer; one with a sheet open names the sheet, whose window is above it in the tree.
     func focusedWindow(of pid: pid_t) -> (element: AXUIElement, frame: CGRect?)? {
-        guard var element = batch([kAXFocusedWindowAttribute], of: AXUIElementCreateApplication(pid)).element(0) else { return nil }
+        // Being asked for the application's role is what makes Chromium build its pages' trees.
+        guard var element = batch([kAXFocusedWindowAttribute, kAXRoleAttribute], of: AXUIElementCreateApplication(pid)).element(0) else {
+            return nil
+        }
         for _ in 0..<ScanLimits().depth {
             let batch = batch([kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXParentAttribute], of: element)
             guard batch.string(0) != kAXWindowRole, batch.string(0) != kAXApplicationRole, let parent = batch.element(3) else {

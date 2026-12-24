@@ -14,6 +14,8 @@ public actor ClickableScanner {
     public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     private nonisolated let epoch = OSAllocatedUnfairLock(initialState: UInt64(0))
+    /// Processes asked for their full tree, once each: Electron restarts a 2 s wait each time.
+    private var asked: Set<pid_t> = []
 
     public init() {}
 
@@ -30,6 +32,8 @@ public actor ClickableScanner {
     /// Scans the front app, or `pid`, until `budget` runs out. A call the app is sitting on by then ends within 250 ms of the start,
     /// or within twice the budget for one over 120 ms, which is for tools.
     /// Nil when the app has no focused window; an app that never answered gets an empty scan that stopped on its budget.
+    /// Its first scan makes a Chromium or Electron app build its pages' trees. A scan waits within its budget for a page that is not there yet,
+    /// and `lacksPage` says it ended without one. An Electron app takes 2 s more to tell what only a script makes clickable.
     public func scan(pid: pid_t? = nil, budget: Duration = .milliseconds(80), limits: ScanLimits = ScanLimits()) -> Scan<ElementHandle>? {
         let start = ContinuousClock.now
         let epoch = epoch.withLock { $0 += 1; return $0 }
@@ -43,18 +47,27 @@ public actor ClickableScanner {
         var occluders: [Occluder]?
         var scan = Scan<ElementHandle>(window: .null, epoch: epoch, targets: [], areas: [], stats: .init(stop: .budget))
 
+        if !asked.contains(pid), source.askForFullTree(of: pid) { asked.insert(pid) }
         let window = source.focusedWindow(of: pid)
         stages.window = start.duration(to: .now)
         if !reader.pastDeadline {
             guard let window else { return nil }
-            let screens = AX.displayBounds()
             let listing = ContinuousClock.now
+            let screens = AX.displayBounds()
             occluders = window.frame.flatMap { ScreenWindows.occluders(above: $0, of: pid, screens: screens, hits: hits) }
             stages.covers = listing.duration(to: .now)
-            scan = TreeWalk.scan(
-                from: ElementHandle(element: window.element), source: source.nodes, screens: screens,
-                occluders: occluders ?? [], epoch: epoch, limits: limits, deadline: reader.deadline
-            )
+            while true {
+                scan = TreeWalk.scan(
+                    from: ElementHandle(element: window.element), source: source.nodes, screens: screens,
+                    occluders: occluders ?? [], epoch: epoch, limits: limits, deadline: reader.deadline
+                )
+                if !scan.stats.lacksPage { break }
+                if reader.pastDeadline { scan.stats.stop = .budget; break }
+                // Chromium takes 5 to 160 ms to build a page's tree, and lists the page only when it is whole.
+                let pausing = ContinuousClock.now
+                Thread.sleep(forTimeInterval: 0.004)
+                stages.page += pausing.duration(to: .now)
+            }
             let checking = ContinuousClock.now
             scan.settle(under: occluders ?? [], hits: hits)
             stages.covers += checking.duration(to: .now)

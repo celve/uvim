@@ -14,8 +14,9 @@ public struct Fixture: Codable {
         public var focusable: Bool?
         public var actions: [String]?
         public var children: [String]?
-        /// Whether it carries AXDOMIdentifier, as web nodes do, and ChromeAXNodeId; the walk itself goes by AXWebArea.
+        /// Whether it carries AXDOMIdentifier, as web nodes do; the walk itself goes by AXWebArea.
         public var isWebNode: Bool?
+        /// Whether it carries ChromeAXNodeId.
         public var isChromium: Bool?
     }
 
@@ -51,7 +52,7 @@ public struct Fixture: Codable {
                 let element = elements[name]
                 return Reading(
                     role: element?.role, subrole: element?.subrole, title: element?.title, frame: element?.frame,
-                    enabled: element?.enabled, children: element?.children ?? []
+                    enabled: element?.enabled, isChromium: element?.isChromium == true, children: element?.children ?? []
                 )
             },
             actions: { elements[$0]?.actions ?? [] },

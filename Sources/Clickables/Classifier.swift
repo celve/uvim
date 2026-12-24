@@ -15,8 +15,8 @@ enum Classifier {
         case "AXRadioButton": .target(subrole == "AXTabButton" ? .tab : .control)
         case "AXDisclosureTriangle", "AXSlider", "AXIncrementor", "AXColorWell": .target(.control)
         case "AXTextField", "AXTextArea", "AXComboBox": .target(.field)
-        // A web table's rows are layout until they list a press.
-        case "AXRow", "AXCell": inWebContent ? .ambiguous : .target(.row)
+        // A web table's rows are layout until they list a press; a web tree's are its items.
+        case "AXRow", "AXCell": inWebContent && subrole != "AXOutlineRow" ? .ambiguous : .target(.row)
         // Native containers list AXShowMenu, and some AXPress, for the view as a whole.
         case nil, "AXApplication", "AXWindow", "AXSheet", "AXPopover", "AXMenu", "AXMenuBar", "AXToolbar", "AXTabGroup",
              "AXSplitGroup", "AXSplitter", "AXScrollArea", "AXScrollBar", "AXWebArea", "AXTable", "AXOutline", "AXList",

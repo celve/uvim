@@ -47,6 +47,8 @@ public struct Scan<Node> {
         public internal(set) var calls = 0
         /// Windows above this one that may hide part of it; nil when they could not be told, so covered targets may be listed.
         public internal(set) var covers: Int?
+        /// Chromium drew the window but listed no page in it: one it was still building, or a window that has none.
+        public internal(set) var lacksPage = false
         /// Targets and scroll areas listed though a window above may cover them, since tests ran out.
         public internal(set) var unchecked = 0
         public internal(set) var stages = Stages()
@@ -56,8 +58,10 @@ public struct Scan<Node> {
     public struct Stages: Equatable, Sendable {
         /// Finding the focused window.
         public internal(set) var window = Duration.zero
-        /// The window list and its hit tests.
+        /// The displays, the window list and its hit tests.
         public internal(set) var covers = Duration.zero
+        /// Pauses for Chromium to build a page's tree.
+        public internal(set) var page = Duration.zero
         public internal(set) var reads = Duration.zero
         /// Calls for one element's actions or focusability.
         public internal(set) var extraReads = Duration.zero
@@ -82,10 +86,10 @@ public struct Scan<Node> {
     /// One log line of counts and milliseconds, with nothing the app wrote.
     public var trace: String {
         let stages = stats.stages
-        let walk = stats.elapsed - stages.window - stages.covers - stages.reads - stages.extraReads
+        let walk = stats.elapsed - stages.window - stages.covers - stages.page - stages.reads - stages.extraReads
         let times = [
-            ("total", stats.elapsed), ("window", stages.window), ("covers", stages.covers), ("reads", stages.reads),
-            ("extra", stages.extraReads), ("walk", walk),
+            ("total", stats.elapsed), ("window", stages.window), ("covers", stages.covers), ("page", stages.page),
+            ("reads", stages.reads), ("extra", stages.extraReads), ("walk", walk),
         ].map { "\($0)=\(($1 / .milliseconds(1) * 10).rounded() / 10)" }
         return "epoch=\(epoch) stop=\(stats.stop) targets=\(clickables.count) areas=\(scrollAreas.count) nodes=\(stats.nodes) "
             + "calls=\(stats.calls) above=\(stats.covers.map(String.init) ?? "unknown") unchecked=\(stats.unchecked) ms: \(times.joined(separator: " "))"

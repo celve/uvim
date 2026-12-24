@@ -34,7 +34,8 @@ func testClassification() {
 
 func testWebContent() {
     let page = FixtureScan("web-page")
-    page.expect(["toolbar button", "link", "card", "image", "pressable row", "frame button"], "web targets")
+    page.expect(["toolbar button", "link", "card", "image", "pressable row", "tree row", "frame button"], "web targets")
+    precondition(page.targets["tree row"]?.kind == .row && !page.calls.actions.contains("tree row"), "a web tree's row is an item, press or not")
     page.reject(["table row", "table cell"], "a web table's row needs a press")
     page.reject(["div", "heading", "focusable div"], "every web node lists AXShowMenu, so it says nothing")
     page.reject(["pressable div"], "a web group needs focus as well as a press")
@@ -56,6 +57,36 @@ func testWebContent() {
     nested.hit("inner", 350, 350, "an inner scroll area is hit in its middle")
     nested.hit("outer", 350, 150, "scrolling an outer area misses the one inside it")
     wrapped.expect(["first link", "second link", "third link"], "a page's targets show whatever its wrapper reports")
+}
+
+func testPageSearch() {
+    let walked = FixtureScan("chromium-page"), searched = FixtureScan("chromium-page", search: .answered)
+    let expected: Set = [
+        "back", "home", "editor", "mention", "card", "card menu", "channel", "leave", "section", "thumbnail", "later", "frame link",
+    ]
+    precondition(Set(walked.targets.keys) == expected, "a walk of the page finds \(walked.targets.keys.sorted())")
+    precondition(Set(searched.targets.keys) == expected, "a search finds what the walk does, and found \(searched.targets.keys.sorted())")
+    for name in expected {
+        precondition(searched.targets[name]!.hitPoint == walked.targets[name]!.hitPoint, "a search keeps where \(name) is hit")
+        precondition(searched.targets[name]!.kind == walked.targets[name]!.kind)
+    }
+    precondition(Set(searched.scrollAreas.keys) == Set(walked.scrollAreas.keys) && walked.scrollAreas.count == 2, "a page's frames scroll")
+    searched.hit("editor", 270, 220, "a click on an editor misses the link in its middle")
+    precondition(searched.calls.searches == ["page"], "a page is searched once, its frames with it")
+    let skipped: Set = ["header", "title", "home text", "paragraph", "card body", "channel name", "far below", "footer link"]
+    precondition(skipped.isDisjoint(with: searched.calls.read) && skipped.isSubset(of: walked.calls.read + ["footer link"]), "a search saves the rest")
+
+    let flat = FixtureScan("chromium-page", search: .countsUnanswered)
+    precondition(Set(flat.targets.keys).isSuperset(of: expected.subtracting(["card"])), "nothing inside another is lost when its place is not told")
+    let unanswered = FixtureScan("chromium-page", search: .unanswered)
+    precondition(unanswered.targets == walked.targets && unanswered.calls.read == walked.calls.read, "a page whose search goes unanswered is walked")
+    let webKit = FixtureScan("wrapped-pages", search: .answered)
+    precondition(webKit.calls.searches.isEmpty && webKit.targets == FixtureScan("wrapped-pages").targets, "only Chromium's pages are searched")
+}
+
+func testMissingPage() {
+    precondition(!FixtureScan("chromium-page").scan.stats.lacksPage && !FixtureScan("controls").scan.stats.lacksPage)
+    precondition(FixtureScan("chromium-page", limits: ScanLimits(nodes: 3)).scan.stats.lacksPage, "Chromium's window with no page read lacks it")
 }
 
 func testClipping() {

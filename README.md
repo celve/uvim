@@ -523,6 +523,8 @@ The app scheme also builds `Clickables → Core`. The app does not yet embed the
 along with Core's scan deadline checks, and scans the windows in `Tests/ClickablesTests/Fixtures`,
 one JSON file each, in the format `Fixture.swift` describes. `ClickableScanner`, in `Runtime/`, runs the
 same walk on live AX reads and logs one line of counts and timings per scan under the `clickables` category.
+Its first scan of a Chromium browser or an Electron app switches the app's accessibility tree on, which stays
+on until the app quits. In their pages it reads only the links, controls and frames that a search finds.
 
 </details>
 

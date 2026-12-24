@@ -736,6 +736,19 @@ extension AXReader {
         return settable.boolValue
     }
 
+    /// The answer to a parameterized attribute; nil when the element gives none.
+    public func answer(_ name: String, to parameter: CFTypeRef, of element: AXUIElement) -> AnyObject? {
+        var answer: CFTypeRef?
+        _ = bounded(element) { AXUIElementCopyParameterizedAttributeValue(element, name as CFString, parameter, &answer) }
+        return answer
+    }
+
+    public func turnOn(_ name: String, of element: AXUIElement) -> AXError {
+        var error = AXError.cannotComplete
+        let made = bounded(element) { error = AXUIElementSetAttributeValue(element, name as CFString, kCFBooleanTrue) }
+        return made == .success ? error : made
+    }
+
     /// Makes one call under this reader's deadline and timeout, or says why it was not made.
     private func bounded(_ element: AXUIElement, _ call: () -> Void) -> AXError {
         guard !pastDeadline else { return .cannotComplete }

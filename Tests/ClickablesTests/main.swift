@@ -6,6 +6,8 @@ precondition(!active.pastDeadline, "an expired scan must not stop another scan")
 
 testClassification()
 testWebContent()
+testPageSearch()
+testMissingPage()
 testClipping()
 testWindowsAbove()
 testOverlays()
