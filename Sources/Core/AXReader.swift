@@ -1,6 +1,6 @@
 /// One scan's budget, independent of AX.until on the main thread.
 public struct AXReader: Sendable {
-    let deadline: ContinuousClock.Instant
+    public let deadline: ContinuousClock.Instant
     let messagingTimeout: Float
 
     public init(deadline: ContinuousClock.Instant, messagingTimeout: Float) {

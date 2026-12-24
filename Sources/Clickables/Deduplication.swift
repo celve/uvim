@@ -4,14 +4,15 @@ enum Deduplication {
     /// Intersection over union above which two targets are one to the eye.
     static let sameFrame: CGFloat = 0.9
 
-    /// Drops what is no longer visible and all but one of the targets a click cannot tell apart.
+    /// Drops what is no longer visible and all but one of the targets in a window that a click cannot tell apart.
     static func targets<Node>(among found: [Candidate<Node>]) -> [Candidate<Node>] {
         let bounds = found.map(\.region.bounds)
         let hitPoints = found.map(\.region.hitPoint)
         var kept = found.map(\.isVisible)
 
         for index in found.indices where kept[index] {
-            for other in found.indices[..<index] where kept[other] && overlap(bounds[index], bounds[other]) > sameFrame {
+            for other in found.indices[..<index]
+                where kept[other] && found[index].front == found[other].front && overlap(bounds[index], bounds[other]) > sameFrame {
                 if specificity(found[index].kind) > specificity(found[other].kind) {
                     kept[other] = false
                 } else {
@@ -23,7 +24,7 @@ enum Deduplication {
 
         for index in found.indices where kept[index] {
             kept[index] = !found.ancestors(of: index, by: \.target).contains { outer in
-                kept[outer] && bounds[outer].insetBy(dx: -1, dy: -1).contains(bounds[index])
+                kept[outer] && found[index].front == found[outer].front && bounds[outer].insetBy(dx: -1, dy: -1).contains(bounds[index])
                     && sharesAction(found[outer], found[index], covers: bounds[index].contains(hitPoints[outer]))
             }
         }

@@ -33,6 +33,8 @@ public struct ScrollArea: Identifiable, Equatable, Sendable {
 public struct Scan<Node> {
     public enum Stop: Equatable, Sendable {
         case complete, budget, nodeCap, depthCap
+        /// Too many windows above to test: some targets may be missing, or listed though covered.
+        case hitCap
     }
 
     public struct Stats: Equatable, Sendable {
@@ -41,20 +43,52 @@ public struct Scan<Node> {
         public internal(set) var extraReads = 0
         public internal(set) var elapsed = Duration.zero
         public internal(set) var stop = Stop.complete
+        /// Calls made to apps, serial fallbacks included; zero for a fixture.
+        public internal(set) var calls = 0
+        /// Windows above this one that may hide part of it; nil when they could not be told, so covered targets may be listed.
+        public internal(set) var covers: Int?
+        /// Targets and scroll areas listed though a window above may cover them, since tests ran out.
+        public internal(set) var unchecked = 0
+        public internal(set) var stages = Stages()
+    }
+
+    /// Where a live scan's time went; what is left of `elapsed` is the walk's own.
+    public struct Stages: Equatable, Sendable {
+        /// Finding the focused window.
+        public internal(set) var window = Duration.zero
+        /// The window list and its hit tests.
+        public internal(set) var covers = Duration.zero
+        public internal(set) var reads = Duration.zero
+        /// Calls for one element's actions or focusability.
+        public internal(set) var extraReads = Duration.zero
     }
 
     /// Null when the window reported no frame.
     public let window: CGRect
     public let epoch: UInt64
     /// In the order the walk met them.
-    public let clickables: [Clickable]
-    public let scrollAreas: [ScrollArea]
-    public let stats: Stats
+    public internal(set) var clickables: [Clickable]
+    public internal(set) var scrollAreas: [ScrollArea]
+    public internal(set) var stats: Stats
     let nodes: [Node]
+    /// For each node, how many of the windows above the scanned one are in front of it.
+    let fronts: [Int]
 
     /// The element behind an ID, whose process may not be the window's: another one can host a sheet's controls.
     public func node(_ id: ClickableID) -> Node? {
         id.epoch == epoch && nodes.indices.contains(id.index) ? nodes[id.index] : nil
+    }
+
+    /// One log line of counts and milliseconds, with nothing the app wrote.
+    public var trace: String {
+        let stages = stats.stages
+        let walk = stats.elapsed - stages.window - stages.covers - stages.reads - stages.extraReads
+        let times = [
+            ("total", stats.elapsed), ("window", stages.window), ("covers", stages.covers), ("reads", stages.reads),
+            ("extra", stages.extraReads), ("walk", walk),
+        ].map { "\($0)=\(($1 / .milliseconds(1) * 10).rounded() / 10)" }
+        return "epoch=\(epoch) stop=\(stats.stop) targets=\(clickables.count) areas=\(scrollAreas.count) nodes=\(stats.nodes) "
+            + "calls=\(stats.calls) above=\(stats.covers.map(String.init) ?? "unknown") unchecked=\(stats.unchecked) ms: \(times.joined(separator: " "))"
     }
 }
 

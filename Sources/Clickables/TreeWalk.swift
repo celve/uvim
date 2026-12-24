@@ -11,19 +11,32 @@ public struct ScanLimits: Sendable {
     }
 }
 
+/// A window in front of the scanned one.
+public struct Occluder: Equatable, Sendable {
+    let number: Int
+    /// The window server's frame, which can reach past what the window draws.
+    public let window: CGRect
+    /// The parts that hide everything behind them, one for each screen at most.
+    public internal(set) var drawn: [CGRect]
+    /// Its parts on screens where its middle is clear, though it may draw something beside that.
+    public internal(set) var unknown: [CGRect]
+    /// The scanned app's own windows may draw its sheets, popovers and menus.
+    public let isSameApp: Bool
+}
+
 /// Finds a window's visible targets, breadth-first; pure, so `make test-clickables` covers it.
 public enum TreeWalk {
     /// Of an element's area, how much of what its clip could show must be visible.
     static let minimumShare: CGFloat = 0.25
-    /// Wide enough for the arrow and margins a popover's window adds around its AX frame.
-    static let overlayMargin: CGFloat = 24
+    /// How far an overlay's own window may reach past its AX frame: 75 points for an alert on macOS 27, none for a popover or Open sheet.
+    static let overlayMargin: CGFloat = 80
 
-    /// `occluders` are the frames of the windows above this one. The window's own sheets and popovers may be among them.
+    /// `occluders` are the windows above this one, front to back. Its own sheets and popovers may be among them.
     public static func scan<Node: Hashable>(
         from window: Node,
         source: NodeSource<Node>,
         screens: [CGRect],
-        occluders: [CGRect] = [],
+        occluders: [Occluder] = [],
         epoch: UInt64 = 0,
         limits: ScanLimits = ScanLimits(),
         deadline: ContinuousClock.Instant,
@@ -58,7 +71,9 @@ public enum TreeWalk {
                 if !visit.inWebContent, ["AXSheet", "AXPopover", "AXMenu"].contains(reading.role) {
                     // These draw above the window and outside its frame.
                     below.clip = display.intersection(frame)
-                    overlays.append(Overlay(frame: frame, parent: visit.overlay))
+                    let opener = visit.overlay.flatMap { overlays[$0].front }
+                    let own = occluders[..<(opener ?? occluders.endIndex)].nearest(to: frame)
+                    overlays.append(Overlay(frame: frame, parent: visit.overlay, front: own ?? opener, hasWindow: own != nil))
                     below.overlay = overlays.count - 1
                 } else if ["AXWindow", "AXScrollArea", "AXWebArea"].contains(reading.role) || visit.parentRole == "AXSplitGroup" {
                     below.clip = visit.clip.intersection(frame)
@@ -68,8 +83,8 @@ public enum TreeWalk {
                 var candidate = Candidate(
                     visit: visit, reading: reading, frame: frame, region: Region(frame.intersection(visit.clip), within: screens)
                 )
-                let own = overlays.chain(from: visit.overlay)
-                for cover in occluders where !own.contains(where: { overlays[$0].isDrawn(by: cover) }) { candidate.region.subtract(cover) }
+                candidate.front = visit.overlay.flatMap { overlays[$0].front } ?? occluders.endIndex
+                for cover in occluders[..<candidate.front].flatMap(\.drawn) { candidate.region.subtract(cover) }
                 if candidate.isVisible {
                     if reading.role == "AXScrollArea" || reading.role == "AXWebArea" {
                         areas.append(candidate)
@@ -143,11 +158,21 @@ struct Visit<Node> {
 struct Overlay {
     let frame: CGRect
     let parent: Int?
+    /// The occluder that draws it or what it opened from, so that only those before it hide its contents; nil for the scanned window.
+    let front: Int?
+    /// Whether that occluder is its own, and so already hides what is behind it.
+    let hasWindow: Bool
+}
 
-    /// Whether a window in the occluder list is this overlay's own.
-    func isDrawn(by window: CGRect) -> Bool {
-        window.insetBy(dx: -1, dy: -1).contains(frame)
-            && frame.insetBy(dx: -TreeWalk.overlayMargin, dy: -TreeWalk.overlayMargin).contains(window)
+private extension ArraySlice<Occluder> {
+    /// The app's window that best fits an overlay's AX frame.
+    func nearest(to frame: CGRect) -> Int? {
+        func distance(_ index: Int) -> CGFloat {
+            let window = self[index].window
+            return [window.minX - frame.minX, window.maxX - frame.maxX, window.minY - frame.minY, window.maxY - frame.maxY]
+                .map(\.magnitude).max()!
+        }
+        return indices.filter { self[$0].isSameApp && distance($0) <= TreeWalk.overlayMargin }.min { distance($0) < distance($1) }
     }
 }
 
@@ -164,6 +189,8 @@ struct Candidate<Node> {
     let frame: CGRect
     var region: Region
     var kind = Clickable.Kind.generic
+    /// How many occluders are in front of the window that draws it.
+    var front = 0
 
     /// Measured against what the clip has room for, since a document can be far taller than its viewport.
     var isVisible: Bool {
@@ -173,7 +200,7 @@ struct Candidate<Node> {
 
     /// Takes away what an overlay hides, unless this is inside it or both opened side by side.
     mutating func cover(with overlays: [Overlay]) {
-        for overlay in overlays where visit.overlay == nil || overlays.chain(from: overlay.parent).contains(visit.overlay!) {
+        for overlay in overlays where !overlay.hasWindow && (visit.overlay == nil || overlays.chain(from: overlay.parent).contains(visit.overlay!)) {
             region.subtract(overlay.frame)
         }
     }
@@ -193,7 +220,7 @@ extension Scan {
             scrollAreas: areas.enumerated().map { index, area in
                 ScrollArea(id: ClickableID(epoch: epoch, index: targets.count + index), frame: area.frame, hitPoint: area.region.hitPoint)
             },
-            stats: stats, nodes: (targets + areas).map(\.visit.node)
+            stats: stats, nodes: (targets + areas).map(\.visit.node), fronts: (targets + areas).map(\.front)
         )
     }
 }

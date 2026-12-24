@@ -1,0 +1,13 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [{"frame": [[0, 0], [1000, 800]], "isTarget": true}],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[0, 0], [1000, 800]], "children": ["under the margin", "under the alert button", "sheet"]},
+    "under the margin": {"role": "AXButton", "frame": [[220, 320], [30, 30]]},
+    "under the alert button": {"role": "AXButton", "frame": [[285, 325], [30, 30]]},
+    "sheet": {"role": "AXSheet", "frame": [[275, 275], [250, 150]], "children": ["alert button", "alert text"]},
+    "alert button": {"role": "AXButton", "frame": [[285, 325], [30, 30]]},
+    "alert text": {"role": "AXScrollArea", "frame": [[330, 300], [100, 60]]}
+  }
+}

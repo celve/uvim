@@ -94,21 +94,51 @@ func testWindowsAbove() {
     precondition(!covered.calls.actions.contains("covered image"), "a covered element costs no call for actions")
     precondition(covered.scrollAreas["scroll"] != nil)
     covered.hit("scroll", 195, 450, "a window below covers nothing")
-    FixtureScan("covered", covered: false).expect(["covered", "mostly covered"], "only the windows above cover them")
+    FixtureScan("covered", occluders: []).expect(["covered", "mostly covered"], "only the windows above cover them")
 }
 
 func testOverlays() {
-    for covered in [true, false] {
-        let overlays = FixtureScan("overlays", covered: covered)
+    for occluders in [nil, [Occluder]()] {
+        let overlays = FixtureScan("overlays", occluders: occluders)
         overlays.expect(["beside the sheet"], "a sheet covers only what is under it")
         overlays.reject(["under the sheet"], "a sheet covers the window")
         precondition(overlays.scrollAreas.isEmpty, "a sheet covers a scroll area")
         overlays.expect(["sheet button", "first item", "second item"], "an overlay's own window does not cover its targets")
         overlays.reject(["sheet popup"], "a menu covers the sheet it opened from")
         overlays.expect(["in the popover", "past the window"], "a popover reaches outside its window")
-        let page = FixtureScan("covered-wrapper", covered: covered)
+        let page = FixtureScan("covered-wrapper", occluders: occluders)
         precondition(Set(page.scrollAreas.keys) == ["page"], "a page scrolls itself when a sheet covers the scroll area around it")
     }
+
+    func pane(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, isSameApp: Bool) -> Occluder {
+        let frame = CGRect(x: x, y: y, width: width, height: height)
+        return Occluder(number: 1, window: frame, drawn: [frame], unknown: [], isSameApp: isSameApp)
+    }
+    let popover = pane(200, 200, 240, 200, isSameApp: true), menu = pane(205, 205, 90, 90, isSameApp: true)
+    let panel = pane(300, 120, 400, 300, isSameApp: false)
+    let behind = FixtureScan("popover", occluders: [menu, popover, panel])
+    behind.expect(["popover button", "menu item", "far button"], "a window behind a popover does not cover it")
+    precondition(behind.scrollAreas["popover scroll"] != nil, "nor its scroll areas")
+    behind.reject(["beside the popover"], "a window behind a popover still covers the window under both")
+    let inFront = FixtureScan("popover", occluders: [panel, menu, popover])
+    inFront.reject(["popover button", "beside the popover"], "a window in front of a popover covers it")
+    precondition(inFront.scrollAreas["popover scroll"] == nil, "and its scroll areas")
+    let between = FixtureScan("popover", occluders: [menu, pane(200, 200, 240, 200, isSameApp: false), popover])
+    between.expect(["menu item"], "what covers a popover may be behind the menu it opened")
+    between.reject(["popover button"], "another app's window over a popover is never taken for its own, however alike")
+    let sibling = pane(180, 180, 280, 240, isSameApp: true)
+    FixtureScan("popover", occluders: [menu, sibling, popover]).reject(["popover button"], "the app's window that fits best is the popover's")
+    let inset = Occluder(number: 1, window: popover.window, drawn: [popover.window.insetBy(dx: 13, dy: 13)], unknown: [], isSameApp: true)
+    let edge = FixtureScan("popover", occluders: [menu, inset])
+    edge.expect(["at the popover's edge", "popover button"], "a popover hides what it draws over, not its whole frame")
+    FixtureScan("popover", occluders: []).reject(["at the popover's edge"], "one with no window of its own hides its frame")
+    FixtureScan("popover", occluders: [popover, menu]).expect(["menu item"], "a window behind what opened a menu is not the menu's")
+    let inWindow = FixtureScan("popover", occluders: [popover, panel])
+    inWindow.expect(["menu item"], "a menu with no window of its own is as high as what it opened from")
+    let apart = pane(405, 405, 10, 10, isSameApp: true)
+    let unlike = Occluder(number: 1, window: popover.window, drawn: [], unknown: [popover.window], isSameApp: true)
+    let twins = FixtureScan("twins", occluders: [unlike, apart])
+    twins.expect(["button", "same button in the popover", "row", "button in the row's popover"], "targets of different windows are never one")
     let order = FixtureScan("overlays").calls.read
     precondition(order.firstIndex(of: "sheet button")! < order.firstIndex(of: "popover")!, "an overlay's contents are read first")
 }
