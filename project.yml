@@ -78,6 +78,19 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.celve.uvim.Clickables
         GENERATE_INFOPLIST_FILE: YES
 
+  uvim-scan:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Sources/Scan
+    dependencies:
+      - target: Core
+      - target: Clickables
+    settings:
+      base:
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path"
+        SKIP_INSTALL: YES
+
   # The menu-bar app: composition root + the menu, its whole UI. Embeds the two frameworks and Sparkle.
   uvim:
     type: application
@@ -133,6 +146,10 @@ targets:
           SPARKLE_PUBLIC_KEY: "Tnc/icsEcgLzrfgXPmx4TUVBf2u0vXr7k4OoADOdL2Y="
 
 schemes:
+  uvim-scan:
+    build:
+      targets:
+        uvim-scan: all
   uvim:
     build:
       targets:
