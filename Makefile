@@ -56,6 +56,13 @@ test:
 	@swiftc -j$(JOBS) -o $(DERIVED)/vim-engine-test $(VIM_PURE) $(CORE_PURE) Tests/VimEngineTests/*.swift
 	@$(DERIVED)/vim-engine-test
 
+.PHONY: test-nav
+NAV_PURE := $(shell find Sources/Nav -name '*.swift' -not -path '*/Runtime/*')
+test-nav:
+	@mkdir -p $(DERIVED)
+	@swiftc -j$(JOBS) -o $(DERIVED)/nav-test $(NAV_PURE) Sources/Core/Mods.swift Sources/Clickables/Scan.swift Tests/NavTests/*.swift
+	@$(DERIVED)/nav-test
+
 test-clickables:
 	@mkdir -p $(DERIVED)
 	@swiftc -j$(JOBS) -o $(DERIVED)/clickables-test $(CLICKABLES_PURE) Sources/Core/AXReader.swift Tests/ClickablesTests/*.swift

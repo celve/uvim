@@ -27,11 +27,18 @@ private struct Desk {
 
     /// A scan of a fixture in the window numbered `target`, as the live scanner runs it.
     func scan(_ name: String, target: Int, hits: HitTests? = nil) -> (targets: Set<String>, areas: Set<String>, stats: Scan<String>.Stats) {
+        let scan = settled(name, target: target, hits: hits)
+        return (Set(scan.clickables.map { scan.node($0.id)! }), Set(scan.scrollAreas.map { scan.node($0.id)! }), scan.stats)
+    }
+}
+
+private extension Desk {
+    func settled(_ name: String, target: Int, hits: HitTests? = nil) -> Scan<String> {
         let hits = hits ?? self.hits()
         let occluders = occluders(above: target, hits: hits)
         var scan = FixtureScan(name, occluders: occluders).scan
         scan.settle(under: occluders, hits: hits)
-        return (Set(scan.clickables.map { scan.node($0.id)! }), Set(scan.scrollAreas.map { scan.node($0.id)! }), scan.stats)
+        return scan
     }
 }
 
@@ -108,6 +115,24 @@ func testAlertUnderOtherWindows() {
     precondition(clear.scan("alert", target: 3).targets.contains("alert button"), "an alert's own window never hides its button, even with a clear middle")
     let short = untested.scan("alert", target: 3, hits: untested.hits(limit: 0))
     precondition(short.targets.contains("alert button") && short.stats.stop == .hitCap, "nor when it could not be tested")
+}
+
+func testStandIns() {
+    let target = window(2, CGRect(x: 0, y: 0, width: 800, height: 600), pid: 7)
+    let label = CGRect(x: 10, y: 100, width: 74, height: 32), row = CGRect(x: 84, y: 100, width: 156, height: 32)
+    let field = CGRect(x: 332, y: 350, width: 200, height: 32), magnifier = CGRect(x: 300, y: 350, width: 32, height: 32)
+    let cases: [(drawn: [CGRect], listed: Set<String>)] = [
+        ([], ["label", "empty search"]), ([row, magnifier], ["label", "empty search"]),
+        ([label, field], ["labelled row", "magnifier"]), ([label, row, field, magnifier], []),
+    ]
+    for (drawn, listed) in cases {
+        let found = Desk(windows: [window(1, Desk.screen, drawn: drawn), target]).scan("labels", target: 2)
+        let names: Set = ["label", "labelled row", "labelled cell", "empty search", "magnifier"]
+        precondition(found.targets.intersection(names) == listed && found.stats.stop == .complete, "under \(drawn): \(found.targets.intersection(names))")
+    }
+    let scan = Desk(windows: [window(1, Desk.screen, drawn: [label]), target]).settled("labels", target: 2)
+    let order = scan.clickables.map { scan.node($0.id)! }
+    precondition(order.firstIndex(of: "labelled row")! < order.firstIndex(of: "named row")!, "a row that comes back keeps its place")
 }
 
 func testDisplays() {
