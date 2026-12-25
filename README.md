@@ -271,7 +271,7 @@ puts the pointer back where it was. uvim beeps when it finds nothing to click or
   open only the browser's own buttons do.
 - A label on something that another app's window, or a card or menu of the page itself, covers never clicks the
   cover: `f` works there in Safari and most native apps, and does nothing in Chromium pages.
-- `d` and `u` move a small scrolling box inside a page by half the page, as browsers do not list such boxes.
+- `d` and `u` move a small scrolling box inside a page by half the page where the browser does not list it.
 - The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
 - While navigation is on, uvim takes ⌘⇧Space before an app that has it as a shortcut of its own, such as Warp.
 - The first labels in a Chromium browser or an Electron app switch on its accessibility tree, until it quits.
