@@ -94,12 +94,14 @@ func testOverlap() {
 func testCrowds() {
     let corner = [(0, 0), (5, 0), (0, 5), (5, 5)].map { CGRect(x: $0.0, y: $0.1, width: 5, height: 5) }
     precondition(hiddenTexts(LabelLayout.places(for: corner.map { ($0, size) }, on: main)) == 0, "four in a corner")
-    let spot = Array(repeating: CGRect(x: 700, y: 400, width: 20, height: 20), count: 60)
-    let icons = (0..<400).map { CGRect(x: 100 + $0 % 20 * 12, y: 100 + $0 / 20 * 12, width: 12, height: 12) }
-    for targets in [spot, icons] {
-        let places = LabelLayout.places(for: targets.map { ($0, size) }, on: main)
-        precondition(hiddenTexts(places) == 0 && places.allSatisfy(main.contains), "every text can be read while the screen has room")
+    let wide = CGSize(width: 29, height: 16), spot = CGRect(x: 700, y: 400, width: 20, height: 20)
+    let icons = (0..<400).map { CGRect(x: 100 + $0 % 20 * 20, y: 100 + $0 / 20 * 20, width: 20, height: 20) }
+    for targets in [Array(repeating: spot, count: 12), icons] {
+        let places = LabelLayout.places(for: targets.map { ($0, wide) }, on: main)
+        precondition(hiddenTexts(places) == 0 && places.allSatisfy { main.contains($0) && $0.size == wide }, "every text can be read while there is room nearby")
     }
+    let heap = LabelLayout.places(for: Array(repeating: (spot, wide), count: 60), on: main)
+    precondition(hiddenTexts(heap) > 0 && heap.allSatisfy { hypot($0.minX - heap[0].minX, $0.minY - heap[0].minY) < 48 }, "and none leaves its target")
 
     let beside = [CGRect(x: 100, y: 100, width: 20, height: 20), CGRect(x: 117, y: 100, width: 60, height: 20)]
     precondition(LabelLayout.places(for: beside.map { ($0, size) }, on: main)[1].minX == 157, "a free corner before one that covers a margin")
@@ -111,10 +113,10 @@ func testCrowds() {
 
 func testNearestFree() {
     let bounds = CGRect(x: 0, y: 0, width: 100, height: 60), box = CGSize(width: 10, height: 10)
-    func nearest(_ x: CGFloat, _ y: CGFloat, avoiding taken: CGRect) -> CGPoint? {
+    func nearest(_ x: CGFloat, _ y: CGFloat, avoiding taken: CGRect, closerThan reach: CGFloat = 100) -> CGPoint? {
         var places = TakenPlaces(on: bounds)
         places.add(taken)
-        return places.nearestFree(to: CGRect(origin: CGPoint(x: x, y: y), size: box), within: bounds)?.origin
+        return places.nearestFree(to: CGRect(origin: CGPoint(x: x, y: y), size: box), within: bounds, closerThan: reach)?.origin
     }
     let middle = CGRect(x: 30, y: 20, width: 40, height: 20)
     precondition(nearest(5, 5, avoiding: middle) == CGPoint(x: 5, y: 5))
@@ -123,6 +125,7 @@ func testNearestFree() {
     precondition(nearest(45, 14, avoiding: middle) == CGPoint(x: 45, y: 10), "up")
     precondition(nearest(45, 36, avoiding: middle) == CGPoint(x: 45, y: 40), "down")
     precondition(nearest(5, 5, avoiding: bounds) == nil)
+    precondition(nearest(24, 25, avoiding: middle, closerThan: 4) == nil && nearest(24, 25, avoiding: middle, closerThan: 5) != nil)
 }
 
 func testMark() {
@@ -139,12 +142,12 @@ func testMark() {
     for targets in [ends, rows] {
         let taken = LabelLayout.places(for: targets.map { ($0, size) }, on: main)
         let place = LabelLayout.markPlace(mark, targets: targets, on: main, avoiding: taken)
-        precondition(main.contains(place) && hiddenTexts(taken + [place]) == 0, "clear of every text while the screen has room")
+        precondition(main.contains(place) && taken.allSatisfy { $0.intersection(place).isEmpty }, "clear of every label")
     }
     let beside = LabelLayout.markPlace(mark, targets: ends, on: main, avoiding: ends)
-    precondition(beside == CGRect(x: 690, y: 870, width: 60, height: 16), "the readable place nearest to the one under the targets")
+    precondition(beside == CGRect(x: 690, y: 16, width: 60, height: 16), "else in the middle of the screen")
     let gap = [CGRect(x: 0, y: 0, width: 1380, height: 900), CGRect(x: 1380, y: 0, width: 60, height: 884)]
-    precondition(LabelLayout.markPlace(mark, targets: [main], on: main, avoiding: gap) == CGRect(x: 1376, y: 884, width: 60, height: 16), "the one place left")
+    precondition(LabelLayout.markPlace(mark, targets: [main], on: main, avoiding: gap) == CGRect(x: 1380, y: 884, width: 60, height: 16), "or at a side")
     precondition(LabelLayout.markPlace(mark, targets: [main], on: main, avoiding: [main]) == bottom, "on the screen with no room left")
 }
 

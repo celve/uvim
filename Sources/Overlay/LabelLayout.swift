@@ -28,42 +28,50 @@ enum LabelLayout {
     /// The clear space at a label's sides and at its top and bottom, which another label may cover.
     static let margin = CGSize(width: 4, height: 2)
 
-    /// A place on `screen` for a label of each size, in the order given. Small targets choose first, since large ones have other room.
+    /// How far a label may go from its first spot to be readable; farther off it could not be told whose it is.
+    static let reach: CGFloat = 48
+
+    /// A place on `screen` for a label of each size, in the order given: the first free one in or beside its target, else the nearest
+    /// within reach where no text is covered, else the one of the first that covers least.
+    /// Small targets choose first, since large ones have other room.
     static func places(for labels: [(target: CGRect, size: CGSize)], on screen: CGRect) -> [CGRect] {
         var places = [CGRect](repeating: .null, count: labels.count)
         var taken = TakenPlaces(on: screen)
         let order = labels.indices.sorted { (labels[$0].target.area, $0) < (labels[$1].target.area, $1) }
         for index in order {
             let (target, size) = labels[index]
-            places[index] = place(size, at: spots(for: size, on: target.intersection(screen)), on: screen, avoiding: &taken)
+            let own = spots(for: size, on: target.intersection(screen)).map { place(size, at: $0, on: screen) }
+            places[index] = own.first { taken.hidden(by: $0) == 0 }
+                ?? taken.nearestFree(to: text(own[0]), within: text(screen), closerThan: reach)?.insetBy(dx: -margin.width, dy: -margin.height)
+                ?? taken.leastHiding(own)
             taken.add(places[index])
         }
         return places
     }
 
-    /// A place for a mark about all the labels: under their targets, else over them, else near there.
+    /// A place for a mark about all the labels: under their targets, else over them, else in the middle or at a side of the screen.
     static func markPlace(_ size: CGSize, targets: [CGRect], on screen: CGRect, avoiding places: [CGRect]) -> CGRect {
         let all = targets.reduce(CGRect.null) { $0.union($1) }.intersection(screen)
         let x = all.midX - size.width / 2
         var taken = TakenPlaces(on: screen)
         places.forEach { taken.add($0) }
-        return place(size, at: [CGPoint(x: x, y: all.maxY + 4), CGPoint(x: x, y: all.minY - 4 - size.height)], on: screen, avoiding: &taken)
+        let rows = stride(from: screen.minY, to: screen.maxY, by: size.height)
+        let spots = [CGPoint(x: x, y: all.maxY + 4), CGPoint(x: x, y: all.minY - 4 - size.height)]
+            + [screen.midX - size.width / 2, screen.minX, screen.maxX].flatMap { x in rows.map { CGPoint(x: x, y: $0) } }
+        return taken.leastHiding(spots.map { place(size, at: $0, on: screen) })
     }
 
-    /// The first spot, moved onto the screen, that is free; else the place nearest to the first one where no text is covered;
-    /// else the spot that hides least.
-    private static func place(_ size: CGSize, at spots: [CGPoint], on screen: CGRect, avoiding taken: inout TakenPlaces) -> CGRect {
-        let places = spots.map { spot in
-            CGRect(
-                x: max(screen.minX, min(spot.x.rounded(), screen.maxX - size.width)),
-                y: max(screen.minY, min(spot.y.rounded(), screen.maxY - size.height)),
-                width: size.width, height: size.height
-            )
-        }
-        func text(_ place: CGRect) -> CGRect { place.insetBy(dx: margin.width, dy: margin.height) }
-        return places.first { taken.hidden(by: $0) == 0 }
-            ?? taken.nearestFree(to: text(places[0]), within: text(screen))?.insetBy(dx: -margin.width, dy: -margin.height)
-            ?? places.min { taken.hidden(by: $0) < taken.hidden(by: $1) }!
+    /// The whole points nearest to `spot` that keep the place on the screen.
+    private static func place(_ size: CGSize, at spot: CGPoint, on screen: CGRect) -> CGRect {
+        CGRect(
+            x: max(screen.minX, min(spot.x.rounded(), screen.maxX - size.width)),
+            y: max(screen.minY, min(spot.y.rounded(), screen.maxY - size.height)),
+            width: size.width, height: size.height
+        )
+    }
+
+    private static func text(_ place: CGRect) -> CGRect {
+        place.insetBy(dx: margin.width, dy: margin.height)
     }
 
     /// Inside the target from its top left, then just outside it.
@@ -90,8 +98,6 @@ struct TakenPlaces {
     private var cells: [[CGRect]]
     private var edges: Set<CGFloat> = []
     private var largest = CGSize.zero
-    /// The size that last found no free place; none comes back, since places are only added.
-    private var tooLarge: CGSize?
 
     init(on screen: CGRect) {
         self.screen = screen
@@ -112,20 +118,18 @@ struct TakenPlaces {
         return area
     }
 
-    /// The place of the same size nearest to `place` that is within `bounds` and covers none taken.
-    mutating func nearestFree(to place: CGRect, within bounds: CGRect) -> CGRect? {
-        if let tooLarge, place.width >= tooLarge.width, place.height >= tooLarge.height { return nil }
-        // Close by first, since a row is otherwise followed across the whole screen before a nearer one is tried.
-        var reach: CGFloat = 32
-        while reach < 2 * (bounds.width + bounds.height) {
-            if let found = nearestFree(to: place, within: bounds, closerThan: reach) { return found }
-            reach *= 2
+    /// The first of `places` that covers the least of those taken.
+    func leastHiding(_ places: [CGRect]) -> CGRect {
+        var least = (place: CGRect.null, hidden: CGFloat.infinity)
+        for place in places where least.hidden > 0 {
+            let hidden = hidden(by: place)
+            if hidden < least.hidden { least = (place, hidden) }
         }
-        tooLarge = place.size
-        return nil
+        return least.place
     }
 
-    private func nearestFree(to place: CGRect, within bounds: CGRect, closerThan reach: CGFloat) -> CGRect? {
+    /// The place of the same size nearest to `place` that is within `bounds` and covers none taken.
+    func nearestFree(to place: CGRect, within bounds: CGRect, closerThan reach: CGFloat) -> CGRect? {
         var nearest: CGRect?, distance = reach
         for step in stride(from: 0, to: reach, by: 1) where step < distance {
             for y in [place.minY - step, place.minY + step] where y >= bounds.minY && y + place.height <= bounds.maxY {
