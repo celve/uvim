@@ -53,8 +53,8 @@ public actor ClickableScanner {
             guard let window else { return nil }
             let listing = ContinuousClock.now
             let screens = AX.displayBounds()
-            let listed = window.frame.flatMap { ScreenWindows.occluders(above: $0, of: pid, screens: screens, hits: hits) }
-            occluders = listed?.above
+            let stack = ScreenWindows.stack()
+            occluders = window.frame.flatMap { ScreenWindows.occluders(above: $0, of: pid, in: stack, screens: screens, hits: hits) }
             stages.covers = listing.duration(to: .now)
             scan = TreeWalk.untilPage {
                 TreeWalk.scan(
@@ -70,7 +70,12 @@ public actor ClickableScanner {
             }
             let checking = ContinuousClock.now
             scan.settle(under: occluders ?? [], hits: hits)
-            scan.windows = listed.map { $0.above.map { [$0.number] } + [$0.own] } ?? []
+            scan.root = ElementHandle(element: window.element)
+            if let frame = window.frame {
+                let near = stack.near(frame, except: getpid())
+                scan.isUndisturbed = { ScreenWindows.stack().near(frame, except: getpid()) == near }
+                scan.windows = occluders.map { $0.map { [$0.number] } + [stack.positions(of: pid, frame: frame).map { stack.windows[$0].number }] } ?? []
+            }
             stages.covers += checking.duration(to: .now)
         }
 

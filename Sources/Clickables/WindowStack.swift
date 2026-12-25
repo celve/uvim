@@ -26,7 +26,7 @@ final class HitTests {
 }
 
 /// The windows on screen, front to back.
-struct WindowStack {
+struct WindowStack: Equatable {
     struct Window: Equatable {
         let number: Int
         let pid: Int32
@@ -36,13 +36,18 @@ struct WindowStack {
     let windows: [Window]
 
     /// AX does not name its window's number, so the frontmost one of that process and frame is taken.
-    func position(of pid: Int32, frame: CGRect) -> Int? {
-        windows.firstIndex { $0.pid == pid && $0.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.insetBy(dx: -1, dy: -1).contains($0.frame) }
+    func position(of pid: Int32, frame: CGRect) -> Int? { positions(of: pid, frame: frame).first }
+
+    func positions(of pid: Int32, frame: CGRect) -> [Int] {
+        windows.indices.filter {
+            let window = windows[$0]
+            return window.pid == pid && window.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.insetBy(dx: -1, dy: -1).contains(window.frame)
+        }
     }
 
-    /// The numbers of that window and of its process's others with the same frame, any of which may be the one AX means.
-    func twins(of position: Int) -> [Int] {
-        windows.filter { $0.pid == windows[position].pid && $0.frame == windows[position].frame }.map(\.number)
+    /// The windows that reach into `frame`, but those of `own`.
+    func near(_ frame: CGRect, except own: Int32) -> WindowStack {
+        WindowStack(windows: windows.filter { $0.pid != own && $0.frame.intersects(frame) })
     }
 
     /// The windows that may hide part of the one at `position` or of its app's windows over it, front to back.
@@ -107,6 +112,7 @@ extension Scan {
     /// Drops what sits under something drawn by a window with a clear middle, unless what gave way to it does not, and says when tests ran out before or here.
     mutating func settle(under occluders: [Occluder], hits: HitTests) {
         var unchecked = 0
+        let fronts = fronts
         func isCovered(_ id: ClickableID, _ point: CGPoint) -> Bool {
             let above = occluders[..<fronts[id.index]].filter { $0.unknown.contains { $0.contains(point) } }
             if above.isEmpty { return false }

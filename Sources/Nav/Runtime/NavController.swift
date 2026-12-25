@@ -20,8 +20,6 @@ public final class NavController {
     private let overlay = LabelOverlay()
     private let chord = Prefs.navigationChord
     private let takesBareKeys: () -> Bool
-    /// Told each window that labels go up in, and nil on `stop()`: forgetting one asks its app, which a key must not wait for.
-    public var onLabelled: ((AXUIElement?) -> Void)?
     private var reducer = NavReducer()
     private var token: InputHub.Token?
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
@@ -30,12 +28,14 @@ public final class NavController {
     private var shown: (scan: Scan<ElementHandle>, pid: pid_t)?
     private var scanning: Task<Void, Never>?
     private var mouseMonitor: Any?
+    /// Hears the labelled window close, since an app's last one closes with no change of focus.
+    private var closing: AXObserver?
     private var clicking: Task<Void, Never>?
     /// When each Electron app first scanned has its whole tree.
     private var electronTrees: [pid_t: ContinuousClock.Instant] = [:]
 
-    /// The scan whose scroll areas are in use, when a key last used them, and the window under the pointer then.
-    private var areas: (pid: pid_t, scan: Scan<ElementHandle>, usedAt: ContinuousClock.Instant, under: Int?)?
+    /// The scan whose scroll areas are in use, and when a key last used them.
+    private var areas: (pid: pid_t, scan: Scan<ElementHandle>, usedAt: ContinuousClock.Instant)?
     /// Scroll keys waiting for a scan of their app to find its areas.
     private var pending: (pid: pid_t, scrolls: [NavReducer.Scroll], scan: Task<Void, Never>)?
 
@@ -52,7 +52,6 @@ public final class NavController {
 
     public func stop() {
         interrupt("stopped")
-        onLabelled?(nil)
         token.map(InputHub.shared.unregister)
         token = nil
         observers.forEach { $0.center.removeObserver($0.token) }
@@ -146,6 +145,17 @@ public final class NavController {
         scanning = nil
         mouseMonitor.map(NSEvent.removeMonitor)
         mouseMonitor = nil
+        closing.map { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource($0), .commonModes) }
+        closing = nil
+    }
+
+    private func hearClosing(of window: AXUIElement, in pid: pid_t) {
+        guard closing == nil, AXObserverCreate(pid, { _, _, _, controller in
+            guard let controller else { return }
+            MainActor.assumeIsolated { Unmanaged<NavController>.fromOpaque(controller).takeUnretainedValue().interrupt("window") }
+        }, &closing) == .success, let closing else { return }
+        AXObserverAddNotification(closing, window, kAXUIElementDestroyedNotification as CFString, Unmanaged.passUnretained(self).toOpaque())
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(closing), .commonModes)
     }
 
     // MARK: - Labels
@@ -179,7 +189,7 @@ public final class NavController {
         keepAreas(of: scan, of: pid)
         _ = perform(reducer.scanned(invocation, targets: targets), isPartial: isPartial)
         if targets.isEmpty { NSSound.beep() }
-        if reducer.isActive { onLabelled?(targets.first.flatMap { scan?.node($0.id) }.flatMap { AX.window(of: $0.element) }) }
+        if reducer.isActive, let window = scan?.root?.element { hearClosing(of: window, in: pid) }
         Self.log.debug("""
             labels=\(targets.count) partial=\(isPartial) ms after the key: scanned=\(self.keyAt.duration(to: scanned) / .milliseconds(1)) \
             shown=\(self.keyAt.duration(to: .now) / .milliseconds(1))
@@ -210,7 +220,7 @@ public final class NavController {
             pending?.scrolls.append(scroll)
             return
         }
-        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, !needsNewAreas { return post(scroll) }
+        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, areas.scan.isUndisturbed() { return post(scroll) }
         pending?.scan.cancel()
         pending = (pid, [scroll], Task { [weak self, scanner] in
             var scan: Scan<ElementHandle>?
@@ -228,25 +238,15 @@ public final class NavController {
     }
 
     private func keepAreas(of scan: Scan<ElementHandle>?, of pid: pid_t) {
-        areas = scan.map { (pid, $0, .now, Pointer.windowNumber(at: pointer)) }
-    }
-
-    private var pointer: CGPoint { CGEvent(source: nil)?.location ?? .zero }
-
-    private var spot: ScrollSpot? {
-        areas.flatMap { ScrollSpot(among: $0.scan.scrollAreas, pointer: Pointer.windowOwner(at: pointer) == $0.pid ? pointer : nil) }
-    }
-
-    /// Whether another window is under the pointer than at the last key, or is over the area that a scroll would go to.
-    private var needsNewAreas: Bool {
-        guard let areas, let spot, let own = areas.scan.windows(of: spot.area) else { return false }
-        return Pointer.windowNumber(at: pointer) != areas.under || Pointer.windowNumber(at: spot.point).map(own.contains) == false
+        areas = scan.map { (pid, $0, .now) }
     }
 
     private func post(_ scroll: NavReducer.Scroll) {
-        guard let spot else { return NSSound.beep() }
-        areas?.usedAt = .now
-        areas?.under = Pointer.windowNumber(at: pointer)
+        guard let areas else { return NSSound.beep() }
+        self.areas?.usedAt = .now
+        guard let spot = ScrollSpot(among: areas.scan.scrollAreas, pointer: CGEvent(source: nil)?.location, reaches: { area, point in
+            Pointer.windowOwner(at: point, among: areas.scan.windows(of: area.id)) == areas.pid
+        }) else { return NSSound.beep() }
         let half = Int(spot.height / 2)
         switch scroll {
         case .down: Pointer.scroll(at: spot.point, down: Self.step, by: .pixel)

@@ -398,7 +398,6 @@ final class AppModel: ObservableObject {
     private func startNavigation() {
         navigation?.stop()
         navigation = navigationEnabled ? NavController { [controller] in controller.focusKindForKeydown() == .other } : nil
-        navigation?.onLabelled = { [controller] in controller.follow(labelled: $0) }
         controller.onFocusNotice = navigationEnabled ? { [weak self] in self?.navigation?.interrupt("focus") } : nil
         controller.navigates = navigationEnabled ? { Prefs.navigates(in: $0) } : nil
         navigatesFrontApp = Prefs.navigates(in: frontApp?.bundleID)

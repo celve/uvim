@@ -18,9 +18,9 @@ public enum Pointer {
     private nonisolated static let tapLocation: CGEventTapLocation = .cgSessionEventTap
 
     /// Clicks `element` at `point`, nil where nothing shows of it, and puts the pointer back. `pid` is the scanned app, whose window may show another process's controls.
-    /// `windows` are the numbers of those that may have drawn the element, when that is known: any other at the point has come over it since.
+    /// `windows` are the numbers its window may have, nil when they are not known: any other at the point covers it.
     public static func click(_ click: PointerClick = .left, at point: CGPoint?, on element: AXUIElement, in pid: pid_t, windows: [Int]? = nil) -> Outcome {
-        let top = point.flatMap(windowNumber).flatMap { windows?.contains($0) == false ? nil : process(of: $0) }
+        let top = point.flatMap { windowOwner(at: $0, among: windows) }
         switch (click.route(top: top, owners: [pid, AX.ownerPID(of: element) ?? pid], isShown: point != nil), point) {
         case (.mouse, let point?):
             post(click, at: point)
@@ -75,16 +75,11 @@ public enum Pointer {
         }
     }
 
-    /// Nil off the screens. Windows that ignore the mouse, as an overlay's do, are looked through.
-    public static func windowOwner(at point: CGPoint) -> pid_t? { windowNumber(at: point).flatMap(process) }
-
-    public static func windowNumber(at point: CGPoint) -> Int? {
+    /// Nil off the screens, and where a window that is not one of `windows` is in front. Windows that ignore the mouse, as an overlay's do, are looked through.
+    public static func windowOwner(at point: CGPoint, among windows: [Int]? = nil) -> pid_t? {
         let flipped = NSPoint(x: point.x, y: CGDisplayBounds(CGMainDisplayID()).height - point.y)
         let number = NSWindow.windowNumber(at: flipped, belowWindowWithWindowNumber: 0)
-        return number > 0 ? number : nil
-    }
-
-    private static func process(of number: Int) -> pid_t? {
+        guard number > 0, windows?.contains(number) != false else { return nil }
         var id = UnsafeRawPointer(bitPattern: number)
         guard let ids = CFArrayCreate(nil, &id, 1, nil),
               let list = CGWindowListCreateDescriptionFromArray(ids) as? [[String: Any]] else { return nil }

@@ -202,11 +202,14 @@ func testOverlays() {
     behind.expect(["popover button", "menu item", "far button"], "a window behind a popover does not cover it")
     precondition(behind.scrollAreas["popover scroll"] != nil, "nor its scroll areas")
     var drawn = behind.scan
-    precondition(drawn.windows(of: behind.targets["menu item"]!.id) == nil, "a scan that could not tell the windows names none")
-    drawn.windows = [[11], [12], [13], [14, 15]]
-    for (name, numbers) in [("menu item", [11]), ("popover button", [12]), ("far button", [14, 15])] {
-        precondition(drawn.windows(of: behind.targets[name]!.id) == numbers, "\(name) is drawn by \(numbers)")
+    func numbers(_ name: String, _ isUndisturbed: Bool) -> [Int]? {
+        drawn.isUndisturbed = { isUndisturbed }
+        return drawn.windows(of: behind.targets[name]!.id)
     }
+    precondition(numbers("far button", true) == nil && numbers("far button", false) == [], "in a window macOS did not list, only while nothing has changed")
+    drawn.windows = [[11], [12], [13], [14, 15]]
+    precondition(numbers("menu item", false) == [11] && numbers("popover button", false) == [12], "each target is in the window that drew it")
+    precondition(numbers("far button", true) == [14, 15] && numbers("far button", false) == [], "one of two alike, only while nothing has changed")
     behind.reject(["beside the popover"], "a window behind a popover still covers the window under both")
     let inFront = FixtureScan("popover", occluders: [panel, menu, popover])
     inFront.reject(["popover button", "beside the popover"], "a window in front of a popover covers it")
