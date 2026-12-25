@@ -28,7 +28,7 @@ extension Fixture {
         guard let window = source.focusedWindow(of: pid), let frame = window.frame else { throw RecordingError.missingWindow }
         let screens = AX.displayBounds()
         let hits = HitTests(limit: .max, isExpired: { reader.pastDeadline }, window: ScreenWindows.number)
-        guard let above = ScreenWindows.occluders(above: frame, of: pid, screens: screens, hits: hits) else {
+        guard let above = ScreenWindows.occluders(above: frame, of: pid, screens: screens, hits: hits)?.above else {
             throw RecordingError.missingStack
         }
         var windows = above.map {

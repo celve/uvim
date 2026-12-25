@@ -20,6 +20,8 @@ public final class NavController {
     private let overlay = LabelOverlay()
     private let chord = Prefs.navigationChord
     private let takesBareKeys: () -> Bool
+    /// Told the window that labels go up in, and nil when they go.
+    public var onLabelled: ((AXUIElement?) -> Void)?
     private var reducer = NavReducer()
     private var token: InputHub.Token?
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
@@ -32,8 +34,8 @@ public final class NavController {
     /// When each Electron app first scanned has its whole tree.
     private var electronTrees: [pid_t: ContinuousClock.Instant] = [:]
 
-    /// The latest scan's scroll areas, and when a key last used them.
-    private var areas: (pid: pid_t, all: [ScrollArea], usedAt: ContinuousClock.Instant)?
+    /// The scan whose scroll areas are in use, when a key last used them, and the window under the pointer then.
+    private var areas: (pid: pid_t, scan: Scan<ElementHandle>, usedAt: ContinuousClock.Instant, under: Int?)?
     /// Scroll keys waiting for a scan of their app to find its areas.
     private var pending: (pid: pid_t, scrolls: [NavReducer.Scroll], scan: Task<Void, Never>)?
 
@@ -139,6 +141,7 @@ public final class NavController {
 
     private func releaseKeys() {
         token.map(InputHub.shared.release)
+        onLabelled?(nil)
         scanning?.cancel()
         scanning = nil
         mouseMonitor.map(NSEvent.removeMonitor)
@@ -176,6 +179,7 @@ public final class NavController {
         keepAreas(of: scan, of: pid)
         _ = perform(reducer.scanned(invocation, targets: targets), isPartial: isPartial)
         if targets.isEmpty { NSSound.beep() }
+        if reducer.isActive { onLabelled?(targets.first.flatMap { scan?.node($0.id) }.flatMap { AX.window(of: $0.element) }) }
         Self.log.debug("""
             labels=\(targets.count) partial=\(isPartial) ms after the key: scanned=\(self.keyAt.duration(to: scanned) / .milliseconds(1)) \
             shown=\(self.keyAt.duration(to: .now) / .milliseconds(1))
@@ -189,7 +193,7 @@ public final class NavController {
         clicking = Task {
             let point = await ClickAim.point(on: target, element, in: shown.pid)
             guard !Task.isCancelled else { return }
-            let outcome = Pointer.click(click.pointerClick, at: point, on: element, in: shown.pid)
+            let outcome = Pointer.click(click.pointerClick, at: point, on: element, in: shown.pid, windows: shown.scan.windows(of: target.id))
             Self.log.debug("click on \(target.role, privacy: .public): \("\(outcome)", privacy: .public)")
             switch outcome {
             case .clicked, .pressed: break
@@ -206,7 +210,7 @@ public final class NavController {
             pending?.scrolls.append(scroll)
             return
         }
-        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast { return post(scroll) }
+        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, !needsNewAreas { return post(scroll) }
         pending?.scan.cancel()
         pending = (pid, [scroll], Task { [weak self, scanner] in
             var scan: Scan<ElementHandle>?
@@ -224,14 +228,25 @@ public final class NavController {
     }
 
     private func keepAreas(of scan: Scan<ElementHandle>?, of pid: pid_t) {
-        areas = scan.map { (pid, $0.scrollAreas, .now) }
+        areas = scan.map { (pid, $0, .now, Pointer.windowNumber(at: pointer)) }
+    }
+
+    private var pointer: CGPoint { CGEvent(source: nil)?.location ?? .zero }
+
+    private var spot: ScrollSpot? {
+        areas.flatMap { ScrollSpot(among: $0.scan.scrollAreas, pointer: Pointer.windowOwner(at: pointer) == $0.pid ? pointer : nil) }
+    }
+
+    /// Whether another window is under the pointer than at the last key, or is over the area that a scroll would go to.
+    private var needsNewAreas: Bool {
+        guard let areas, let spot, let own = areas.scan.windows(of: spot.area) else { return false }
+        return Pointer.windowNumber(at: pointer) != areas.under || Pointer.windowNumber(at: spot.point).map(own.contains) == false
     }
 
     private func post(_ scroll: NavReducer.Scroll) {
-        guard let areas else { return NSSound.beep() }
-        self.areas?.usedAt = .now
-        let pointer = CGEvent(source: nil).map(\.location).flatMap { Pointer.windowOwner(at: $0) == areas.pid ? $0 : nil }
-        guard let spot = ScrollSpot(among: areas.all, pointer: pointer) else { return NSSound.beep() }
+        guard let spot else { return NSSound.beep() }
+        areas?.usedAt = .now
+        areas?.under = Pointer.windowNumber(at: pointer)
         let half = Int(spot.height / 2)
         switch scroll {
         case .down: Pointer.scroll(at: spot.point, down: Self.step, by: .pixel)

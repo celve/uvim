@@ -40,6 +40,11 @@ struct WindowStack {
         windows.firstIndex { $0.pid == pid && $0.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.insetBy(dx: -1, dy: -1).contains($0.frame) }
     }
 
+    /// The numbers of that window and of its process's others with the same frame, any of which may be the one AX means.
+    func twins(of position: Int) -> [Int] {
+        windows.filter { $0.pid == windows[position].pid && $0.frame == windows[position].frame }.map(\.number)
+    }
+
     /// The windows that may hide part of the one at `position` or of its app's windows over it, front to back.
     /// One whose tests ran out counts as drawn all over.
     func occluders(above position: Int, except own: Int32, screens: [CGRect], hits: HitTests) -> [Occluder] {

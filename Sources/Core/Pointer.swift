@@ -18,8 +18,10 @@ public enum Pointer {
     private nonisolated static let tapLocation: CGEventTapLocation = .cgSessionEventTap
 
     /// Clicks `element` at `point`, nil where nothing shows of it, and puts the pointer back. `pid` is the scanned app, whose window may show another process's controls.
-    public static func click(_ click: PointerClick = .left, at point: CGPoint?, on element: AXUIElement, in pid: pid_t) -> Outcome {
-        switch (click.route(top: point.flatMap(windowOwner), owners: [pid, AX.ownerPID(of: element) ?? pid], isShown: point != nil), point) {
+    /// `windows` are the numbers of those that may have drawn the element, when that is known: any other at the point has come over it since.
+    public static func click(_ click: PointerClick = .left, at point: CGPoint?, on element: AXUIElement, in pid: pid_t, windows: [Int]? = nil) -> Outcome {
+        let top = point.flatMap(windowNumber).flatMap { windows?.contains($0) == false ? nil : process(of: $0) }
+        switch (click.route(top: top, owners: [pid, AX.ownerPID(of: element) ?? pid], isShown: point != nil), point) {
         case (.mouse, let point?):
             post(click, at: point)
             return .clicked
@@ -74,10 +76,15 @@ public enum Pointer {
     }
 
     /// Nil off the screens. Windows that ignore the mouse, as an overlay's do, are looked through.
-    public static func windowOwner(at point: CGPoint) -> pid_t? {
+    public static func windowOwner(at point: CGPoint) -> pid_t? { windowNumber(at: point).flatMap(process) }
+
+    public static func windowNumber(at point: CGPoint) -> Int? {
         let flipped = NSPoint(x: point.x, y: CGDisplayBounds(CGMainDisplayID()).height - point.y)
         let number = NSWindow.windowNumber(at: flipped, belowWindowWithWindowNumber: 0)
-        guard number > 0 else { return nil }
+        return number > 0 ? number : nil
+    }
+
+    private static func process(of number: Int) -> pid_t? {
         var id = UnsafeRawPointer(bitPattern: number)
         guard let ids = CFArrayCreate(nil, &id, 1, nil),
               let list = CGWindowListCreateDescriptionFromArray(ids) as? [[String: Any]] else { return nil }

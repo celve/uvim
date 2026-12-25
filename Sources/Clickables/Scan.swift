@@ -81,10 +81,18 @@ public struct Scan<Node> {
     let nodes: [Node]
     /// For each node, how many of the windows above the scanned one are in front of it.
     let fronts: [Int]
+    /// The number of each window above, front to back, and then those the scanned one may have; empty when they could not be told.
+    var windows: [[Int]] = []
 
     /// The element behind an ID, whose process may not be the window's: another one can host a sheet's controls.
     public func node(_ id: ClickableID) -> Node? {
         id.epoch == epoch && nodes.indices.contains(id.index) ? nodes[id.index] : nil
+    }
+
+    /// The number of the window that drew an element when the scan began, or of each it may have been; nil when that is not known.
+    public func windows(of id: ClickableID) -> [Int]? {
+        guard id.epoch == epoch, fronts.indices.contains(id.index), windows.indices.contains(fronts[id.index]) else { return nil }
+        return windows[fronts[id.index]]
     }
 
     /// One log line of counts and milliseconds, with nothing the app wrote.
