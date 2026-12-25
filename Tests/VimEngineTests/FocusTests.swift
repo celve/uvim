@@ -302,3 +302,44 @@ func testTypingTarget() {
     precondition(target(of: pageButton, bound: menuInput, refocus: pageButton) == pageButton && targetLookups == 1)
     precondition(target(of: deadRow, bound: plainInput, refocus: menuRow) == deadRow && targetLookups == 2, "another field's row")
 }
+
+// MARK: - What has focus, for navigation's bare keys
+
+func testFocusKind() {
+    func kind(
+        _ role: String?, web: Bool = true, secure: Bool = false, inEditable: Bool? = false, valueSettable: Bool? = false, caret: Bool? = false
+    ) -> FocusKind {
+        FocusKind.of(FocusKind.Reading(
+            role: role, isSecure: secure, isWeb: web, inEditable: inEditable, valueSettable: valueSettable, caretInEditable: caret
+        ))
+    }
+    for role in ["AXButton", "AXLink", "AXList", "AXTable", "AXOutline", "AXWebArea", "AXGroup", "AXRow", "AXStaticText"] {
+        precondition(kind(role) == .other, "\(role) takes no text")
+        precondition(kind(role, inEditable: true) == .unboundEditable, "\(role) inside an editable")
+        precondition(kind(role, inEditable: nil) == .unboundEditable, "\(role) whose ancestor read failed")
+        precondition(kind(role, caret: true) == .unboundEditable, "\(role) highlighted for an editor that holds the caret")
+        precondition(kind(role, caret: nil) == .unboundEditable, "\(role) whose caret read failed")
+    }
+    for role in ["AXButton", "AXList", "AXTable", "AXOutline"] {
+        precondition(kind(role, web: false) == .other, "a native \(role)")
+    }
+    for role in ["AXWindow", "AXSheet", "AXGroup", "AXScrollArea", "AXSplitGroup", "AXTabGroup", "AXToolbar", "AXRow"] {
+        precondition(kind(role, web: false) == .unboundEditable, "a native \(role) may stand for a view that takes text and is silent")
+    }
+    for role in TypingTarget.textRoles.union(["AXIncrementor", "AXMenuItem", "AXLayoutArea", "AXUnknown", "AXMadeUp"]) {
+        precondition(kind(role) == .unboundEditable, "\(role) takes text, or may")
+    }
+    precondition(kind(nil) == .unboundEditable, "a failed read")
+    precondition(kind("AXWebArea", valueSettable: true) == .unboundEditable, "Safari's editable page")
+    precondition(kind("AXCell", valueSettable: nil) == .unboundEditable, "a part of a page whose settable read failed")
+    precondition(kind("AXCheckBox", valueSettable: true) == .other, "a control's settable value is its state")
+    precondition(kind("AXTextField", secure: true) == .secure && kind(nil, secure: true) == .secure)
+
+    precondition(FocusKind.current(.other, settled: 0.1, inFront: true) == .other)
+    precondition(FocusKind.current(.other, settled: 0.05, inFront: true) == .unboundEditable, "focus may still be moving")
+    precondition(FocusKind.current(.other, settled: -3, inFront: true) == .unboundEditable, "read before the key or click that may have moved it")
+    precondition(FocusKind.current(.other, settled: 9, inFront: false) == .unboundEditable, "another app is in front")
+    precondition(FocusKind.current(nil, settled: 9, inFront: true) == .unboundEditable, "nothing read")
+    precondition(FocusKind.current(.secure, settled: 0, inFront: false) == .secure)
+    precondition(FocusKind.current(.unboundEditable, settled: 9, inFront: true) == .unboundEditable)
+}

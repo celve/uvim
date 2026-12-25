@@ -14,6 +14,8 @@ public struct KeyEvent {
     /// event, so non-US layouts resolve without a keycode table.
     public let characters: String
 
+    public var chord: KeyChord { KeyChord(keyCode: keyCode, mods: mods) }
+
     public init?(cgType: CGEventType, cgEvent: CGEvent) {
         switch cgType {
         case .keyDown: kind = .keyDown
