@@ -41,9 +41,10 @@ struct NavReducer {
             guard !targets.isEmpty else { return cancel() }
             let hints = Hint.assign(targets, keeping: old)
             if !prefix.isEmpty {
-                let before = old.filter { $0.text.hasPrefix(prefix) }
-                let after = hints.filter { $0.text.hasPrefix(prefix) }
-                guard before.elementsEqual(after, by: { $0.matches($1) }) else { return cancel() }
+                let after = Dictionary(uniqueKeysWithValues: hints.map { ($0.text, $0) })
+                for hint in old where hint.text.hasPrefix(prefix) {
+                    guard let current = after[hint.text], hint.matches(current) else { return cancel() }
+                }
             }
             state = .showing(click, hints, prefix)
             return prefix.isEmpty ? [.show(hints)] : [.show(hints), .narrow(prefix)]
@@ -51,19 +52,20 @@ struct NavReducer {
     }
 
     // nil passes the key down the chain. An empty list consumes it without effects.
-    mutating func key(_ text: String, mods: Mods = [], editable: Bool = false,
-                      isRepeat: Bool = false) -> [Effect]? {
-        let chord = text == " " && mods == [.command, .shift]
-        let shifted = mods == .shift && ["F", "D", "G"].contains(text)
+    mutating func key(_ characters: String, mods: Mods = [], editable: Bool = false,
+                      isRepeat: Bool = false, matchesChord: Bool? = nil) -> [Effect]? {
+        let chord = matchesChord ?? (characters == " " && mods == [.command, .shift])
+        let text = mods == .shift ? characters.uppercased() : characters.lowercased()
         let pending = state == .pendingG
         if pending { state = .idle }
-        guard mods.isEmpty || chord || shifted else { return nil }
+        guard mods.isEmpty || chord || mods == .shift else { return nil }
 
         switch state {
         case .waiting, .showing:
             if mods.isEmpty && text == "\u{1b}" { return cancel() }
             if isRepeat || chord { return [] }
             guard case let .showing(click, hints, prefix) = state else { return [] }
+            if mods == .shift { return cancel() }
             if text == "\u{7f}" {
                 let shorter = String(prefix.dropLast())
                 state = .showing(click, hints, shorter)
@@ -78,9 +80,9 @@ struct NavReducer {
             return [.narrow(next)]
 
         case .idle, .pendingG:
-            guard chord || !editable else { return nil }
+            if chord { return start(.left, isRepeat) }
+            guard !editable, mods.isEmpty || ["F", "D", "G"].contains(text) else { return nil }
             switch text {
-            case " " where chord: return start(.left, isRepeat)
             case "f": return start(.left, isRepeat)
             case "F": return start(.command, isRepeat)
             case "r": return start(.right, isRepeat)

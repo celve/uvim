@@ -29,7 +29,7 @@ struct Hint: Equatable {
     }
 
     static func assign(_ targets: [Clickable], keeping old: [Hint] = []) -> [Hint] {
-        let names = labels(count: targets.count)
+        let names = labels(count: targets.count, keeping: old)
         if old.isEmpty { return zip(names, targets).map(Hint.init) }
 
         let available = Set(names)
@@ -48,7 +48,7 @@ struct Hint: Equatable {
         return names.map { Hint(text: $0, target: reserved[$0] ?? rest.next()!) }
     }
 
-    static func labels(count: Int) -> [String] {
+    static func labels(count: Int, keeping old: [Hint] = []) -> [String] {
         let letters = "asdfghjkl".map(String.init)
         if count <= letters.count { return Array(letters.prefix(count)) }
         var level = letters
@@ -57,6 +57,10 @@ struct Hint: Equatable {
         }
         // Each split buys up to eight more leaves. Keep every short leaf we can.
         let short = level.count - (count - level.count + 7) / 8
+        if !old.isEmpty {
+            let used = Set(old.map(\.text))
+            level = level.filter { used.contains($0) } + level.filter { !used.contains($0) }
+        }
         var result = Array(level.prefix(short))
         for prefix in level.dropFirst(short) {
             for letter in letters.prefix(count - result.count) {

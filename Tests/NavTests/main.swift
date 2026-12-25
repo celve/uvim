@@ -2,11 +2,11 @@ import CoreGraphics
 
 typealias Effect = NavReducer.Effect
 
-func targets(_ count: Int, epoch: UInt64 = 1) -> [Clickable] {
+func targets(_ count: Int, epoch: UInt64 = 1, kind: Clickable.Kind = .button, title: String? = nil) -> [Clickable] {
     (0..<count).map {
         Clickable(id: ClickableID(epoch: epoch, index: $0),
                   frame: CGRect(x: $0 * 10, y: 0, width: 9, height: 9), hitPoint: .zero,
-                  kind: .button, role: "AXButton", subrole: nil, title: nil, inWebContent: false)
+                  kind: kind, role: "AXButton", subrole: nil, title: title, inWebContent: false)
     }
 }
 
@@ -27,8 +27,8 @@ let refreshed = targets(500, epoch: 2).reversed()
 let clock = ContinuousClock()
 var first = [Hint]()
 var second = [Hint]()
-let initial = clock.measure { first = Hint.assign(batch) }
-let refresh = clock.measure { second = Hint.assign(Array(refreshed), keeping: first) }
+let initial = (0..<5).map { _ in clock.measure { first = Hint.assign(batch) } }.min()!
+let refresh = (0..<5).map { _ in clock.measure { second = Hint.assign(Array(refreshed), keeping: first) } }.min()!
 precondition(first.count == 500 && second.count == 500)
 for (a, b) in zip(first, second) {
     precondition(a.text == b.text && a.target.frame == b.target.frame && b.target.id.epoch == 2)
@@ -68,7 +68,7 @@ for (key, direction) in scrolls {
     precondition(nav.key(key, mods: mods) == [.scroll(direction)])
 }
 for mods: Mods in [.command, .control, .option, .fn, .shift, [.command, .shift, .option]] {
-    precondition(nav.key("f", mods: mods) == nil)
+    precondition(nav.key("j", mods: mods) == nil)
     precondition(nav.key(" ", mods: mods) == nil)
 }
 precondition(nav.key("g", editable: true) == nil)
@@ -95,7 +95,8 @@ precondition(nav.key("l") == [.narrow("l")])
 let more = targets(11, epoch: 2)
 let expanded = Hint.assign(more.reversed(), keeping: old)
 precondition(expanded.dropLast().map(\.target.frame) == ten.map(\.frame))
-precondition(nav.scanned(3, targets: more.reversed()) == leave)
+precondition(nav.scanned(3, targets: more.reversed()) == [.show(expanded), .narrow("l")])
+precondition(nav.key("a") == leave + [.click(more[8], .left)])
 
 for key in [escape, "x", "a"] {
     var run = NavReducer()
@@ -108,5 +109,39 @@ for key in [escape, "x", "a"] {
     let click: [Effect] = key == "a" ? [.click(updated[8], .left)] : []
     precondition(run.key(key) == leave + click)
     precondition(run.state == .idle)
+}
+var custom = NavReducer()
+precondition(custom.key(" ", mods: [.command, .shift], matchesChord: false) == nil)
+precondition(custom.key("x", mods: .control, editable: true, matchesChord: true) == enter)
+precondition(custom.key("A", mods: .shift) == [])
+precondition(custom.key("a") == [])
+precondition(custom.scanned(1, targets: ten) == [.show(old)])
+precondition(custom.key("l", editable: true) == [.narrow("l")])
+precondition(custom.scanned(1, targets: more.reversed()) == [.show(expanded), .narrow("l")])
+precondition(custom.key("a", editable: true) == leave + [.click(more[8], .left)])
+
+for changed in [targets(9), targets(10, kind: .link), targets(10, title: "New")] {
+    var run = NavReducer()
+    precondition(run.key("f") == enter)
+    precondition(run.scanned(1, targets: ten) == [.show(old)])
+    precondition(run.key("f", isRepeat: true) == [])
+    precondition(run.key("l") == [.narrow("l")])
+    precondition(run.scanned(1, targets: changed) == leave)
+}
+
+var keys = NavReducer()
+precondition(keys.key("g") == [] && keys.key("a", mods: .command) == nil && keys.state == .idle)
+precondition(keys.key("F") == enter && keys.state == .waiting(.left))
+precondition(keys.scanned(1, targets: ten) == [.show(old)])
+precondition(keys.key("A", mods: .shift) == leave)
+precondition(keys.key("r") == [.takeKeys, .scan(2)])
+precondition(keys.scanned(2, targets: ten) == [.show(old)])
+precondition(keys.scanned(1, targets: []) == [] && keys.state == .showing(.right, old, ""))
+precondition(keys.scanned(2, targets: []) == leave)
+
+let partial = Hint.assign(targets(25))
+let full = Hint.assign(targets(200), keeping: partial)
+for hint in partial where hint.text.count == 2 {
+    precondition(full.contains(hint))
 }
 print("Navigation tests passed")
