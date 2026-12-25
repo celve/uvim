@@ -246,6 +246,8 @@ struct Candidate<Node> {
     var kind = Clickable.Kind.generic
     /// Whether this is a search field's magnifier that opens no menu, so a click on it goes to the field.
     var isMagnifier = false
+    /// The target that gave way to this one, for when a last test finds this one covered; one at most.
+    var standIn: [Candidate] = []
     /// How many occluders are in front of the window that draws it.
     var front = 0
 
@@ -271,19 +273,23 @@ struct Candidate<Node> {
 
 extension Scan {
     init(window: CGRect, epoch: UInt64, targets: [Candidate<Node>], areas: [Candidate<Node>], stats: Stats) {
+        func clickable(_ target: Candidate<Node>, at index: Int) -> Clickable {
+            Clickable(
+                id: ClickableID(epoch: epoch, index: index), frame: target.frame, hitPoint: target.region.hitPoint, kind: target.kind,
+                role: target.reading.role ?? "", subrole: target.reading.subrole, title: target.reading.title,
+                inWebContent: target.visit.inWebContent
+            )
+        }
+        let replaced = targets.indices.filter { !targets[$0].standIn.isEmpty }, standIns = replaced.map { targets[$0].standIn[0] }
+        let all = targets + areas + standIns
         self.init(
             window: window, epoch: epoch,
-            clickables: targets.enumerated().map { index, target in
-                Clickable(
-                    id: ClickableID(epoch: epoch, index: index), frame: target.frame, hitPoint: target.region.hitPoint, kind: target.kind,
-                    role: target.reading.role ?? "", subrole: target.reading.subrole, title: target.reading.title,
-                    inWebContent: target.visit.inWebContent
-                )
-            },
+            clickables: targets.enumerated().map { clickable($1, at: $0) },
             scrollAreas: areas.enumerated().map { index, area in
                 ScrollArea(id: ClickableID(epoch: epoch, index: targets.count + index), frame: area.frame, hitPoint: area.region.hitPoint)
             },
-            stats: stats, nodes: (targets + areas).map(\.visit.node), fronts: (targets + areas).map(\.front)
+            standIns: Dictionary(uniqueKeysWithValues: zip(replaced, standIns.enumerated().map { clickable($1, at: targets.count + areas.count + $0) })),
+            stats: stats, nodes: all.map(\.visit.node), fronts: all.map(\.front)
         )
     }
 }

@@ -5,7 +5,8 @@ enum Deduplication {
     static let sameFrame: CGFloat = 0.9
 
     /// Drops what is no longer visible and all but one of the targets in a window that a click cannot tell apart.
-    static func targets<Node>(among found: [Candidate<Node>]) -> [Candidate<Node>] {
+    static func targets<Node>(among all: [Candidate<Node>]) -> [Candidate<Node>] {
+        var found = all
         let bounds = found.map(\.region.bounds)
         let hitPoints = found.map(\.region.hitPoint)
         var kept = found.map(\.isVisible)
@@ -22,19 +23,26 @@ enum Deduplication {
             }
         }
 
-        // A button that is all a native row holds is its label; it stays unless a click on the row lands on it.
-        for index in found.indices where kept[index] && found[index].kind == .button {
-            guard let row = found[index].visit.fills else { continue }
-            for outer in found.ancestors(of: index, by: \.target)
-                where found[outer].visit.depth >= row && found[outer].kind == .row && !bounds[index].contains(hitPoints[outer]) {
-                kept[outer] = false
-            }
-        }
-
         for index in found.indices where kept[index] {
             kept[index] = !found.ancestors(of: index, by: \.target).contains { outer in
                 kept[outer] && found[index].front == found[outer].front && bounds[outer].insetBy(dx: -1, dy: -1).contains(bounds[index])
                     && sharesAction(found[outer], found[index], covers: bounds[index].contains(hitPoints[outer]))
+            }
+        }
+
+        // Only now is what is left of each target known, so none gives way to one that goes.
+        func yield(_ index: Int, to other: Int) {
+            kept[index] = false
+            found[other].standIn = [found[index]]
+        }
+        for index in found.indices where kept[index] && found[index].kind == .button {
+            let depth = found[index].visit.depth
+            let outers = found.ancestors(of: index, by: \.target).filter { kept[$0] }
+            if found[index].isMagnifier {
+                if let field = outers.first(where: { found[$0].kind == .field && found[$0].visit.depth == depth - 1 }) { yield(index, to: field) }
+            } else if let top = found[index].visit.fills, let row = outers.first(where: { found[$0].kind == .row && found[$0].visit.depth >= top }),
+                      !found.indices.contains(where: { kept[$0] && found.ancestors(of: $0, by: \.target).contains(index) }) {
+                yield(row, to: index)
             }
         }
         return separate(found, kept: kept, by: \.target)
@@ -69,7 +77,6 @@ enum Deduplication {
         case (_, .generic), (.row, .row), (.button, .button), (.button, .link), (.link, .button), (.link, .link): true
         // A click on a native cell's text selects its row.
         case (.row, .field): !inner.visit.inWebContent
-        case (.field, .button): inner.isMagnifier
         default: false
         }
     }

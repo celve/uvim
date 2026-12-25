@@ -99,7 +99,7 @@ private extension CGRect {
 }
 
 extension Scan {
-    /// Drops what sits under something drawn by a window with a clear middle, and says when tests ran out before or here.
+    /// Drops what sits under something drawn by a window with a clear middle, unless what gave way to it does not, and says when tests ran out before or here.
     mutating func settle(under occluders: [Occluder], hits: HitTests) {
         var unchecked = 0
         func isCovered(_ id: ClickableID, _ point: CGPoint) -> Bool {
@@ -108,7 +108,10 @@ extension Scan {
             guard let number = hits.number(at: point) else { unchecked += 1; return false }
             return above.contains { $0.number == number }
         }
-        clickables.removeAll { isCovered($0.id, $0.hitPoint) }
+        clickables = clickables.compactMap { target in
+            if !isCovered(target.id, target.hitPoint) { return target }
+            return standIns[target.id.index].flatMap { isCovered($0.id, $0.hitPoint) ? nil : $0 }
+        }
         scrollAreas.removeAll { isCovered($0.id, $0.hitPoint) }
         stats.unchecked = unchecked
         if stats.stop == .complete, let shortage = hits.shortage { stats.stop = shortage == .budget ? .budget : .hitCap }
