@@ -453,7 +453,7 @@ xcodebuild -project uvim.xcodeproj -scheme uvim -configuration Debug \
 
 ```
 uvim/
-├── project.yml                 # XcodeGen spec — 4 framework targets + the app
+├── project.yml                 # XcodeGen spec — 5 framework targets + the app
 ├── Makefile                    # gen / build / run / test / release / dist / publish / clean / …
 ├── Info.plist                  # Sparkle's feed and key, merged into the generated plist
 ├── uvim.entitlements           # intentionally empty — uvim runs non-sandboxed

@@ -30,11 +30,12 @@ public final class LabelOverlay {
         observer.map(NotificationCenter.default.removeObserver)
     }
 
-    /// Replaces what is shown. `isPartial` adds a mark saying that targets may be missing; with no labels nothing is shown.
-    public func show(_ labels: [OverlayLabel], isPartial: Bool = false) {
+    /// Replaces what is shown, narrowed to `typed` from the start. `isPartial` adds a mark saying that targets may be missing.
+    /// With no labels nothing is shown.
+    public func show(_ labels: [OverlayLabel], typed: String = "", isPartial: Bool = false) {
         self.labels = labels
         self.isPartial = isPartial
-        typed = ""
+        self.typed = typed
         update(draw)
     }
 
@@ -56,7 +57,6 @@ public final class LabelOverlay {
     private func screensChanged() {
         makePanels()
         update(draw)
-        narrow(to: typed)
     }
 
     private func draw() {
@@ -65,6 +65,7 @@ public final class LabelOverlay {
         let shown = Dictionary(grouping: labels) { LabelLayout.screen(showing: $0.target, in: frames) }
         for (index, panel) in panels.enumerated() {
             panel.show(shown[index] ?? [], isPartial: isPartial, on: frames[index])
+            if !typed.isEmpty { panel.narrow(to: typed) }
         }
     }
 
