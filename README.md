@@ -245,7 +245,7 @@ in the menu, and **Navigation in _App_** below it turns it off or on for one app
 
 | Key | What it does |
 |---|---|
-| `f` | Puts a short label on everything you can click in the front window; type a label to click there |
+| `f` | Puts a short label on what uvim finds to click in the front window; type a label to click there |
 | `F` | The same with a ⌘-click, which opens a link in a new tab |
 | `r` `D` | The same with a right click, or a double click |
 | ⌘⇧Space | Does what `f` does, inside a text field too |
