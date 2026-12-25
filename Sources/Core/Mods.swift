@@ -43,3 +43,14 @@ public struct Mods: OptionSet, Hashable, Codable, Sendable {
         return glyphs
     }
 }
+
+/// One key with its modifiers, as preferences store a shortcut.
+public struct KeyChord: Hashable, Sendable {
+    public var keyCode: Int
+    public var mods: Mods
+
+    public init(keyCode: Int, mods: Mods) {
+        self.keyCode = keyCode
+        self.mods = mods
+    }
+}
