@@ -5,6 +5,7 @@ enum Deduplication {
     static let sameFrame: CGFloat = 0.9
 
     /// Drops what is no longer visible and all but one of the targets in a window that a click cannot tell apart.
+    /// Those that give way to another stay in the list and name it.
     static func targets<Node>(among found: [Candidate<Node>]) -> [Candidate<Node>] {
         let bounds = found.map(\.region.bounds)
         let hitPoints = found.map(\.region.hitPoint)
@@ -28,7 +29,25 @@ enum Deduplication {
                     && sharesAction(found[outer], found[index], covers: bounds[index].contains(hitPoints[outer]))
             }
         }
-        return separate(found, kept: kept, by: \.target)
+
+        // Settled last, so a target gives way only to one that is listed, and changes no other's hit point.
+        var listed = separate(found, kept: kept, by: \.target)
+        for (index, button) in listed.enumerated() {
+            guard let button, button.kind == .button else { continue }
+            let outers = found.ancestors(of: index, by: \.target).filter { listed[$0] != nil }
+            if button.isMagnifier {
+                listed[index]!.winner = outers.first { found[$0].kind == .field && found[$0].visit.depth == button.visit.depth - 1 }
+            } else if let top = button.visit.fills, let row = outers.first(where: { found[$0].kind == .row && found[$0].visit.depth >= top }) {
+                listed[row]!.winner = index
+            }
+        }
+        let order = listed.indices.filter { listed[$0] != nil }
+        let places = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        return order.map { index in
+            var target = listed[index]!
+            target.winner = target.winner.map { places[$0]! }
+            return target
+        }
     }
 
     /// Drops what is no longer visible, and a page whose scroll area stays.
@@ -39,18 +58,18 @@ enum Deduplication {
             let isParent = found[outer].visit.depth == found[index].visit.depth - 1
             return !(visible[outer] && isParent && found[outer].reading.role == "AXScrollArea")
         }
-        return separate(found, kept: kept, by: \.scroller)
+        return separate(found, kept: kept, by: \.scroller).compactMap { $0 }
     }
 
-    /// Moves each hit point off what is kept inside its element, and drops an element with no room left.
+    /// Moves each hit point off what is kept inside its element; nil for one that is not kept or has no room left.
     private static func separate<Node>(
         _ found: [Candidate<Node>], kept: [Bool], by ancestor: KeyPath<Visit<Node>, Int?>
-    ) -> [Candidate<Node>] {
+    ) -> [Candidate<Node>?] {
         var separated = found
         for index in found.indices where kept[index] {
             for outer in found.ancestors(of: index, by: ancestor) { separated[outer].region.subtract(found[index].region.bounds) }
         }
-        return separated.indices.filter { kept[$0] && separated[$0].region.isTargetable }.map { separated[$0] }
+        return separated.indices.map { kept[$0] && separated[$0].region.isTargetable ? separated[$0] : nil }
     }
 
     /// Whether clicking `inner` does what clicking `outer` does; `covers` says that a click on `outer` lands on it.

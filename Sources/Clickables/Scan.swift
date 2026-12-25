@@ -73,6 +73,8 @@ public struct Scan<Node> {
     /// In the order the walk met them.
     public internal(set) var clickables: [Clickable]
     public internal(set) var scrollAreas: [ScrollArea]
+    /// What gave way to a target, by the target's index.
+    let standIns: [Int: Clickable]
     public internal(set) var stats: Stats
     let nodes: [Node]
     /// For each node, how many of the windows above the scanned one are in front of it.
