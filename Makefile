@@ -63,6 +63,13 @@ test-nav:
 	@swiftc -j$(JOBS) -o $(DERIVED)/nav-test $(NAV_PURE) Sources/Core/Mods.swift Sources/Clickables/Scan.swift Tests/NavTests/*.swift
 	@$(DERIVED)/nav-test
 
+.PHONY: test-pointer
+# Which mouse events each click is, and when an accessibility action stands in for it: posts nothing, no grant.
+test-pointer:
+	@mkdir -p $(DERIVED)
+	@swiftc -o $(DERIVED)/pointer-test Sources/Core/PointerClick.swift Tests/PointerTests/main.swift
+	@$(DERIVED)/pointer-test
+
 test-clickables:
 	@mkdir -p $(DERIVED)
 	@swiftc -j$(JOBS) -o $(DERIVED)/clickables-test $(CLICKABLES_PURE) Sources/Core/AXReader.swift Tests/ClickablesTests/*.swift

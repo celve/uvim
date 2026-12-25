@@ -418,6 +418,7 @@ The Xcode project is generated from [`project.yml`](project.yml) by XcodeGen and
 | `make run`       | Build, then launch the Debug `uvim.app`                              |
 | `make test`      | Run the pure engine's tests: no Xcode project, no permissions        |
 | `make test-clickables` | Run the pure Clickables tests with no Xcode project or permissions |
+| `make test-pointer` | Run the tests of a synthesized click's events and its fallback, which post none: no permissions |
 | `make test-pasteboard` | Run the pasteboard loan's tests on a private pasteboard: no permissions |
 | `make test-beliefs` | Run the beliefs file's tests in a temporary directory: no permissions |
 | `make test-prefs` | Run the Normal Mode Key's, update channels' and first command's tests, which store nothing: no permissions |
@@ -472,7 +473,7 @@ uvim/
 │   ├── Core/                   # Core framework — what the engine stands on: InputHub
 │   │                           #   (one shared CGEventTap) and TapStanding (when it may be
 │   │                           #   created), HelpGuide (the Help window's steps), KeyEvent/Mods, field reads
-│   │                           #   (AX, MarkerText, WebAreaWalk), Synth (posted keys), Prefs,
+│   │                           #   (AX, MarkerText, WebAreaWalk), Synth (posted keys), Pointer (posted clicks and scrolls), Prefs,
 │   │                           #   capability config (Surface, CapabilityConfig,
 │   │                           #   CapabilitySeeds), SecureInput, LoginItem, Log.
 │   │                           #   NO Keychain in uvim's copy.
@@ -496,6 +497,7 @@ uvim/
 ├── Tests/
 │   ├── VimEngineTests/         # `make test`: the engine driven through Sim, as preconditions
 │   ├── ClickablesTests/        # `make test-clickables`: the walk and its rules on made-up windows (Fixtures/)
+│   ├── PointerTests/           # `make test-pointer`: a click's events, and when an accessibility action stands in
 │   ├── PasteboardTests/        # `make test-pasteboard`: the paste's loan on a private pasteboard
 │   ├── BeliefsTests/           # `make test-beliefs`: the beliefs file in a temporary directory
 │   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key, update channels and first command
