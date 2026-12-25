@@ -170,14 +170,13 @@ func testWindowsAbove() {
 func testOverlays() {
     for occluders in [nil, [Occluder]()] {
         let overlays = FixtureScan("overlays", occluders: occluders)
-        overlays.expect(["beside the sheet"], "a sheet covers only what is under it")
-        overlays.reject(["under the sheet"], "a sheet covers the window")
-        precondition(overlays.scrollAreas.isEmpty, "a sheet covers a scroll area")
+        overlays.reject(["under the sheet", "beside the sheet"], "a sheet blocks the window")
+        precondition(overlays.scrollAreas.isEmpty, "a sheet blocks a scroll area")
         overlays.expect(["sheet button", "first item", "second item"], "an overlay's own window does not cover its targets")
         overlays.reject(["sheet popup"], "a menu covers the sheet it opened from")
         overlays.expect(["in the popover", "past the window"], "a popover reaches outside its window")
         let page = FixtureScan("covered-wrapper", occluders: occluders)
-        precondition(Set(page.scrollAreas.keys) == ["page"], "a page scrolls itself when a sheet covers the scroll area around it")
+        precondition(Set(page.scrollAreas.keys) == ["page"], "a page scrolls itself when a popover covers the scroll area around it")
     }
 
     func pane(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, isSameApp: Bool) -> Occluder {
@@ -211,6 +210,64 @@ func testOverlays() {
     twins.expect(["button", "same button in the popover", "row", "button in the row's popover"], "targets of different windows are never one")
     let order = FixtureScan("overlays").calls.read
     precondition(order.firstIndex(of: "sheet button")! < order.firstIndex(of: "popover")!, "an overlay's contents are read first")
+}
+
+func testSheets() {
+    for occluders in [nil, [Occluder]()] {
+        let sheet = FixtureScan("sheet", occluders: occluders)
+        sheet.reject(["beside the sheet"], "a sheet blocks its whole window")
+        precondition(sheet.scrollAreas.isEmpty, "a window behind a sheet does not scroll")
+        sheet.expect(["inner button"], "a sheet's own controls work")
+        sheet.reject(["sheet button"], "a sheet blocks the sheet it opened from")
+        sheet.expect(["minimize", "zoom"], "a window with a sheet can be minimized and zoomed")
+        sheet.expect(["popover button"], "a popover beside a sheet works")
+    }
+}
+
+func testLabels() {
+    let labels = FixtureScan("labels")
+    labels.expect(["label"], "a button that is all a row holds stays")
+    labels.reject(["labelled row", "labelled cell"], "and the row it labels goes")
+    labels.expect(["named row", "eject", "row of buttons", "first", "second", "wide row", "install"], "a row with more in it acts apart from its buttons")
+    labels.expect(["tree row", "web button"], "a web row acts apart from its button")
+    labels.expect(["opener row", "popover button", "page row", "button on the page"], "a button in a row's popover or page does not label it")
+    labels.expect(["named outer row", "inner label"], "a label takes only its own row")
+    labels.reject(["inner row"], "and does so in a nested outline")
+    labels.expect(["toggle row", "toggle"], "a row's only checkbox acts apart from it")
+    labels.expect(["half covered row"], "a row stays when its label is covered")
+    labels.expect(["row with a full button", "checkbox in the button"], "a row does not give way to a button with no room left")
+    labels.reject(["card row"], "a row in a card gives way to its label too")
+    labels.hit("card", 120, 466, "but a click on the card still misses the row")
+    labels.expect(["empty search"], "a search field stays")
+    labels.reject(["magnifier"], "and its magnifier is the field")
+    labels.expect(["bare magnifier", "magnifier in view"], "a magnifier stays when the field is covered")
+    labels.expect(["editor", "magnifier in the editor"], "a magnifier gives way to its own field only")
+    labels.reject(["covered search", "search under a popover", "search in the editor"], "a covered field is not a target")
+    labels.expect(["filled search", "one end", "other end"], "of two buttons in a search field either may clear it")
+    labels.expect(["mirrored search", "far button"], "nor is one at the far end known for a magnifier")
+    labels.expect(["menu search", "recent searches"], "a magnifier's menu acts apart from the field")
+    precondition(labels.calls.actions.isDisjoint(with: ["one end", "other end", "label", "eject"]), "no other button costs a call for actions")
+}
+
+func testHeadings() {
+    let sidebar = FixtureScan("headings")
+    sidebar.expect(["item", "item with icon", "indented item"], "a sidebar's items stay beside its headings")
+    sidebar.reject(["heading", "heading cell"], "a short row whose text starts before the items' is a heading")
+    sidebar.reject(["pressable heading", "pressable text"], "a heading's text goes with it")
+    sidebar.reject(["heading with a button"], "a heading may hold a button")
+    sidebar.expect(["add"], "which stays")
+    sidebar.reject(["spacer", "empty spacer"], "a short row with nothing to show is a spacer")
+    sidebar.expect(["short item with a triangle", "short label", "short item"], "a short row that looks like an item is one")
+    sidebar.expect(["short branch", "tall leaf"], "a disclosure triangle marks an item, wherever its text starts")
+    sidebar.expect(["short note", "tall note"], "text a point further left is no heading")
+    sidebar.expect(["one script", "taller script"], "nor is a row a little shorter")
+    sidebar.expect(["folder", "file"], "rows of one height are items, however indented")
+    sidebar.expect(["caption", "picture"], "an item with no label says nothing of a shorter row")
+    sidebar.reject(["only heading in view"], "an item scrolled away says nothing")
+    sidebar.expect(["item in view"], "one in view does")
+    let cut = FixtureScan("headings", stopAfter: sidebar.calls.count - 1)
+    precondition(cut.scan.stats.stop == .budget)
+    cut.expect(["heading", "empty spacer"], "a walk cut short takes no row for a heading")
 }
 
 func testDuplicates() {

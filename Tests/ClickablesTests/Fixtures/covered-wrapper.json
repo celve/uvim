@@ -6,10 +6,10 @@
   ],
   "root": "window",
   "elements": {
-    "window": {"role": "AXWindow", "frame": [[0, 0], [800, 600]], "children": ["wrapper", "sheet"]},
+    "window": {"role": "AXWindow", "frame": [[0, 0], [800, 600]], "children": ["wrapper", "popover"]},
     "wrapper": {"role": "AXScrollArea", "frame": [[0, 0], [800, 600]], "children": ["page"]},
     "page": {"role": "AXWebArea", "frame": [[0, 120], [800, 480]], "children": ["link"]},
     "link": {"role": "AXLink", "frame": [[10, 515], [130, 30]]},
-    "sheet": {"role": "AXSheet", "frame": [[0, 0], [800, 480]]}
+    "popover": {"role": "AXPopover", "frame": [[0, 0], [800, 480]]}
   }
 }
