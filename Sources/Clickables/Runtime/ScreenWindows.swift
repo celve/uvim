@@ -1,4 +1,5 @@
 import AppKit
+import Core
 
 /// The window server's answers, which take no permission and wait on no app.
 enum ScreenWindows {
@@ -16,6 +17,15 @@ enum ScreenWindows {
     /// Nil when `stack` does not hold the window.
     static func occluders(above frame: CGRect, of pid: pid_t, in stack: WindowStack = stack(), screens: [CGRect], hits: HitTests) -> [Occluder]? {
         stack.position(of: pid, frame: frame).map { stack.occluders(above: $0, except: getpid(), screens: screens, hits: hits) }
+    }
+
+    /// The window at `point`, if the app says that it is the one `element` is in.
+    static func number(of element: AXUIElement, at point: CGPoint, in pid: pid_t) -> Int? {
+        let reader = AXReader(deadline: .now + .milliseconds(50), messagingTimeout: 0.05)
+        func window(_ element: AXUIElement) -> AXUIElement? { reader.attributes([kAXWindowAttribute], of: element).element(0) }
+        guard let own = window(element), let hit = reader.element(at: point, of: AXUIElementCreateApplication(pid)),
+              CFEqual(window(hit) ?? hit, own) else { return nil }
+        return number(at: point, behind: 0)
     }
 
     /// The first window behind `front` that a click at `point` would land on: one that ignores the mouse or is clear there does not count.

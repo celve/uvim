@@ -71,10 +71,11 @@ public actor ClickableScanner {
             let checking = ContinuousClock.now
             scan.settle(under: occluders ?? [], hits: hits)
             scan.root = ElementHandle(element: window.element)
-            if let frame = window.frame {
-                let near = stack.near(frame, except: getpid())
-                scan.isUndisturbed = { ScreenWindows.stack().near(frame, except: getpid()) == near }
-                scan.windows = occluders.map { $0.map { [$0.number] } + [stack.positions(of: pid, frame: frame).map { stack.windows[$0].number }] } ?? []
+            if !stack.windows.isEmpty {
+                scan.identify(window.frame, of: pid, under: occluders ?? [], in: stack) { ScreenWindows.number(of: $0.element, at: $1, in: pid) }
+            }
+            scan.isUndisturbed = { [frame = window.frame, near = stack.near(window.frame, except: getpid())] in
+                ScreenWindows.stack().near(frame, except: getpid()) == near
             }
             stages.covers += checking.duration(to: .now)
         }

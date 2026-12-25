@@ -31,23 +31,20 @@ struct WindowStack: Equatable {
         let number: Int
         let pid: Int32
         let frame: CGRect
+
+        func isLike(_ frame: CGRect, of pid: Int32) -> Bool {
+            pid == self.pid && self.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.insetBy(dx: -1, dy: -1).contains(self.frame)
+        }
     }
 
     let windows: [Window]
 
     /// AX does not name its window's number, so the frontmost one of that process and frame is taken.
-    func position(of pid: Int32, frame: CGRect) -> Int? { positions(of: pid, frame: frame).first }
+    func position(of pid: Int32, frame: CGRect) -> Int? { windows.firstIndex { $0.isLike(frame, of: pid) } }
 
-    func positions(of pid: Int32, frame: CGRect) -> [Int] {
-        windows.indices.filter {
-            let window = windows[$0]
-            return window.pid == pid && window.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.insetBy(dx: -1, dy: -1).contains(window.frame)
-        }
-    }
-
-    /// The windows that reach into `frame`, but those of `own`.
-    func near(_ frame: CGRect, except own: Int32) -> WindowStack {
-        WindowStack(windows: windows.filter { $0.pid != own && $0.frame.intersects(frame) })
+    /// The windows that reach into `frame`, or all when it is nil, but those of `own`.
+    func near(_ frame: CGRect?, except own: Int32) -> WindowStack {
+        WindowStack(windows: windows.filter { $0.pid != own && frame.map($0.frame.intersects) != false })
     }
 
     /// The windows that may hide part of the one at `position` or of its app's windows over it, front to back.
@@ -109,6 +106,16 @@ private extension CGRect {
 }
 
 extension Scan {
+    /// Finds which window drew what, by its frame. Where the app has several of that frame, or none, `confirm` tells the number from an element and its point.
+    mutating func identify(_ frame: CGRect?, of pid: Int32, under occluders: [Occluder], in stack: WindowStack, confirm: (Node, CGPoint) -> Int?) {
+        let points = clickables.map { ($0.id.index, $0.hitPoint) } + scrollAreas.map { ($0.id.index, $0.hitPoint) }
+        windows = (occluders.map(\.window) + [frame]).enumerated().map { front, frame in
+            let alike = stack.windows.filter { window in frame.map { window.isLike($0, of: pid) } == true }.map(\.number)
+            if alike.count == 1 { return alike }
+            return points.first { fronts[$0.0] == front }.flatMap { confirm(nodes[$0.0], $0.1) }.map { [$0] } ?? []
+        }
+    }
+
     /// Drops what sits under something drawn by a window with a clear middle, unless what gave way to it does not, and says when tests ran out before or here.
     mutating func settle(under occluders: [Occluder], hits: HitTests) {
         var unchecked = 0
