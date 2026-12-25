@@ -59,13 +59,20 @@ struct Hint: Equatable {
         let short = level.count - (count - level.count + 7) / 8
         if !old.isEmpty {
             let used = Set(old.map(\.text))
-            level = level.filter { used.contains($0) } + level.filter { !used.contains($0) }
+            let split = Dictionary(grouping: old, by: { String($0.text.dropLast()) })
+            let free = level.filter { !used.contains($0) }
+            level = level.filter { used.contains($0) } + free.sorted {
+                (split[$0]?.count ?? 0) < (split[$1]?.count ?? 0)
+            }
         }
         var result = Array(level.prefix(short))
+        // Leave the newest split partially filled so older groups keep their letters.
+        var slots = count - short - (level.count - short - 1) * letters.count
         for prefix in level.dropFirst(short) {
-            for letter in letters.prefix(count - result.count) {
+            for letter in letters.prefix(slots) {
                 result.append(prefix + letter)
             }
+            slots = letters.count
         }
         return result
     }

@@ -41,9 +41,16 @@ struct NavReducer {
             guard !targets.isEmpty else { return cancel() }
             let hints = Hint.assign(targets, keeping: old)
             if !prefix.isEmpty {
-                let after = Dictionary(uniqueKeysWithValues: hints.map { ($0.text, $0) })
-                for hint in old where hint.text.hasPrefix(prefix) {
-                    guard let current = after[hint.text], hint.matches(current) else { return cancel() }
+                let before = Dictionary(uniqueKeysWithValues: old.map { ($0.text, $0) })
+                let after = hints.filter { $0.text.hasPrefix(prefix) }
+                guard !after.isEmpty else { return cancel() }
+                for hint in after {
+                    if hint.text == prefix { return cancel() }
+                    if let prior = before[hint.text] {
+                        if !prior.matches(hint) { return cancel() }
+                    } else if hints.count < old.count && old.contains(where: { $0.text.hasPrefix(hint.text) }) {
+                        return cancel()
+                    }
                 }
             }
             state = .showing(click, hints, prefix)
