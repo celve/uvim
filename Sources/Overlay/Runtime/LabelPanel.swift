@@ -22,21 +22,17 @@ final class LabelPanel: NSPanel {
 
     /// `screen` is this panel's frame in the labels' coordinates.
     func show(_ labels: [OverlayLabel], isPartial: Bool, on screen: CGRect) {
-        shown.forEach { $0.layer.removeFromSuperlayer() }
+        contentView?.layer?.sublayers = nil
         shown = []
         guard !labels.isEmpty else { return orderOut(nil) }
-        let art = art
-        var drawings = labels.map { art.drawing(of: $0.text) }
-        var places = LabelLayout.places(for: zip(labels, drawings).map { ($0.target, $1.size) }, on: screen)
-        if isPartial {
-            let mark = art.drawing(of: "partial")
+        let scale = backingScaleFactor, sheet = art.sheet(of: labels.map(\.text) + (isPartial ? ["partial"] : []))
+        var places = LabelLayout.places(for: zip(labels, sheet.cells).map { ($0.target, $1.size) }, on: screen)
+        if isPartial, let mark = sheet.cells.last {
             places.append(LabelLayout.markPlace(mark.size, targets: labels.map(\.target), on: screen, avoiding: places))
-            drawings.append(mark)
         }
-        for (index, drawing) in drawings.enumerated() {
+        for (index, cell) in sheet.cells.enumerated() {
             let layer = CALayer()
-            layer.contentsScale = backingScaleFactor
-            layer.contents = drawing.image
+            layer.show(cell, of: sheet.image, scale: scale)
             layer.frame = LabelLayout.flipped(places[index].offsetBy(dx: -screen.minX, dy: -screen.minY), firstScreenHeight: screen.height)
             contentView?.layer?.addSublayer(layer)
             if index < labels.count { shown.append((labels[index].text, layer)) }
@@ -45,10 +41,11 @@ final class LabelPanel: NSPanel {
     }
 
     func narrow(to typed: String) {
-        let art = art
-        for (text, layer) in shown {
-            layer.isHidden = !text.hasPrefix(typed)
-            if !layer.isHidden { layer.contents = art.drawing(of: text, typed: typed.count).image }
+        shown.forEach { $0.layer.isHidden = !$0.text.hasPrefix(typed) }
+        let left = shown.filter { !$0.layer.isHidden }
+        let sheet = art.sheet(of: left.map(\.text), typed: typed.count)
+        for (label, cell) in zip(left, sheet.cells) {
+            label.layer.show(cell, of: sheet.image, scale: backingScaleFactor)
         }
     }
 
