@@ -4,11 +4,11 @@ import AppKit
 @MainActor
 public enum Pointer {
     public enum Outcome: Equatable, Sendable {
-        /// The mouse events were posted; what they hit is the app's to say.
+        /// The mouse events are queued to post at once; what they hit is the app's to say.
         case clicked
         /// Another app's window covers the point, or no screen shows it, and the element took the accessibility action instead.
         case pressed
-        /// As `pressed`, but nothing was done, since the element offers no action that does what this click would.
+        /// As `pressed`, but nothing was done, since the element did not confirm in time an action that does what this click would.
         case covered
         /// As `pressed`, but the action failed; after `.cannotComplete` it may still have landed.
         case failed(AXError)
