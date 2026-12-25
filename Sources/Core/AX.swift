@@ -429,8 +429,12 @@ public enum AX {
 
     /// The node holding the selection's start in `element`'s page, which Chromium answers from any element of the page.
     public static func caretNode(of element: AXUIElement) -> AXUIElement? {
-        guard let selection = textMarkerRange(copyAttribute(element, kAXSelectedTextMarkerRangeAttribute)) else { return nil }
-        return node(at: AXTextMarkerRangeCopyStartMarker(selection), in: element)
+        copyAttribute(element, kAXSelectedTextMarkerRangeAttribute).flatMap { caretNode(selection: $0, in: element) }
+    }
+
+    /// `caretNode(of:)` for a selection already read.
+    public static func caretNode(selection: AnyObject, in element: AXUIElement) -> AXUIElement? {
+        textMarkerRange(selection).flatMap { node(at: AXTextMarkerRangeCopyStartMarker($0), in: element) }
     }
 
     /// The field's start marker, from which `markerLength(from:to:end:in:)` measures.
@@ -578,9 +582,14 @@ public enum AX {
 
     /// `rangeSettable` with a failed read as nil rather than false.
     public static func rangeSettability(of element: AXUIElement) -> Bool? {
+        settability(kAXSelectedTextRangeAttribute, of: element)
+    }
+
+    /// Whether an attribute can be set; nil when the read fails.
+    public static func settability(_ attribute: String, of element: AXUIElement) -> Bool? {
         var settable: DarwinBoolean = false
         guard !pastDeadline else { return nil }
-        switch AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &settable) {
+        switch AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) {
         case .success: return settable.boolValue
         case .noValue, .attributeUnsupported: return false
         default: return nil
