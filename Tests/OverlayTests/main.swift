@@ -1,0 +1,115 @@
+import CoreGraphics
+
+let size = CGSize(width: 20, height: 16)
+let main = CGRect(x: 0, y: 0, width: 1440, height: 900)
+
+func place(_ target: CGRect, on screen: CGRect = main) -> CGRect {
+    LabelLayout.places(for: [(target, size)], on: screen)[0]
+}
+
+func overlaps(_ places: [CGRect]) -> Int {
+    places.indices.reduce(0) { count, index in
+        count + places[..<index].filter { !$0.intersection(places[index]).isEmpty }.count
+    }
+}
+
+func testFlip() {
+    // Each screen in AX's coordinates and in AppKit's, around a first screen 900 points high.
+    let screens: [(ax: CGRect, appKit: CGRect)] = [
+        (main, main),
+        (CGRect(x: 200, y: -1080, width: 1920, height: 1080), CGRect(x: 200, y: 900, width: 1920, height: 1080)),
+        (CGRect(x: 0, y: 900, width: 1280, height: 720), CGRect(x: 0, y: -720, width: 1280, height: 720)),
+        (CGRect(x: -1080, y: -300, width: 1080, height: 1920), CGRect(x: -1080, y: -720, width: 1080, height: 1920)),
+        (CGRect(x: 1440, y: 0, width: 2560, height: 1440), CGRect(x: 1440, y: -540, width: 2560, height: 1440)),
+    ]
+    for (ax, appKit) in screens {
+        precondition(LabelLayout.flipped(ax, firstScreenHeight: 900) == appKit)
+        precondition(LabelLayout.flipped(appKit, firstScreenHeight: 900) == ax)
+    }
+    for (index, screen) in screens.enumerated() {
+        let target = CGRect(x: screen.ax.midX, y: screen.ax.midY, width: 40, height: 40)
+        precondition(LabelLayout.screen(showing: target, in: screens.map(\.ax)) == index)
+    }
+}
+
+func testScreenOfTarget() {
+    let screens = [main, CGRect(x: 1440, y: 0, width: 1920, height: 1080)]
+    precondition(LabelLayout.screen(showing: CGRect(x: 1400, y: 10, width: 100, height: 20), in: screens) == 1)
+    precondition(LabelLayout.screen(showing: CGRect(x: 1380, y: 10, width: 100, height: 20), in: screens) == 0)
+    precondition(LabelLayout.screen(showing: CGRect(x: 500, y: 950, width: 100, height: 20), in: screens) == nil, "below the shorter screen")
+    precondition(LabelLayout.screen(showing: .null, in: screens) == nil)
+}
+
+func testPlaceInTarget() {
+    precondition(place(CGRect(x: 100, y: 100, width: 300, height: 200)) == CGRect(x: 100, y: 100, width: 20, height: 16))
+    precondition(place(CGRect(x: 100, y: 100, width: 300, height: 24)) == CGRect(x: 100, y: 104, width: 20, height: 16), "middle of a row")
+    precondition(place(CGRect(x: 100, y: 100, width: 10, height: 10)) == CGRect(x: 95, y: 97, width: 20, height: 16), "centred on a small target")
+    precondition(place(CGRect(x: 100.4, y: 100.6, width: 300, height: 200)).origin == CGPoint(x: 100, y: 101), "whole points stay sharp")
+}
+
+func testClamping() {
+    for screen in [main, CGRect(x: -1080, y: -300, width: 1080, height: 1920)] {
+        let corners = [
+            (CGPoint(x: screen.minX, y: screen.minY), CGPoint(x: screen.minX, y: screen.minY)),
+            (CGPoint(x: screen.maxX, y: screen.minY), CGPoint(x: screen.maxX - 20, y: screen.minY)),
+            (CGPoint(x: screen.minX, y: screen.maxY), CGPoint(x: screen.minX, y: screen.maxY - 16)),
+            (CGPoint(x: screen.maxX, y: screen.maxY), CGPoint(x: screen.maxX - 20, y: screen.maxY - 16)),
+        ]
+        for (corner, origin) in corners {
+            precondition(place(CGRect(x: corner.x - 4, y: corner.y - 4, width: 8, height: 8), on: screen).origin == origin)
+        }
+    }
+    let cut = CGRect(x: 100, y: -20, width: 200, height: 40)
+    precondition(place(cut).origin == CGPoint(x: 100, y: 2), "in the middle of the part the screen shows")
+}
+
+func testOverlap() {
+    let row = CGRect(x: 100, y: 100, width: 300, height: 24), box = CGRect(x: 102, y: 104, width: 16, height: 16)
+    let places = LabelLayout.places(for: [(row, size), (box, size)], on: main)
+    precondition(places[1] == CGRect(x: 100, y: 104, width: 20, height: 16), "the smaller target keeps its best place")
+    precondition(places[0] == CGRect(x: 380, y: 104, width: 20, height: 16), "the row has room elsewhere")
+
+    let grid = (0..<400).map { CGRect(x: 100 + $0 % 20 * 12, y: 100 + $0 / 20 * 12, width: 40, height: 40) }
+    let spread = LabelLayout.places(for: grid.map { ($0, size) }, on: main)
+    precondition(spread.count == 400 && spread.allSatisfy(main.contains))
+
+    let toolbar = (0..<30).map { CGRect(x: 100 + $0 * 22, y: 100, width: 20, height: 20) }
+    precondition(overlaps(LabelLayout.places(for: toolbar.map { ($0, size) }, on: main)) == 0)
+
+    let same = Array(repeating: CGRect(x: 100, y: 100, width: 12, height: 12), count: 5)
+    precondition(overlaps(LabelLayout.places(for: same.map { ($0, size) }, on: main)) == 0, "five on one spot spread around it")
+
+    let full = LabelLayout.places(for: same.prefix(2).map { ($0.offsetBy(dx: -81, dy: -100), size) }, on: CGRect(x: 0, y: 0, width: 50, height: 16))
+    precondition(full.map(\.minX) == [15, 30], "with no place free, the one that hides least")
+}
+
+func testMark() {
+    let mark = CGSize(width: 60, height: 16)
+    let targets = [CGRect(x: 100, y: 100, width: 100, height: 20), CGRect(x: 300, y: 400, width: 100, height: 20)]
+    precondition(LabelLayout.markPlace(mark, targets: targets, on: main, avoiding: []) == CGRect(x: 220, y: 424, width: 60, height: 16))
+    let taken = [CGRect(x: 200, y: 420, width: 50, height: 16)]
+    precondition(LabelLayout.markPlace(mark, targets: targets, on: main, avoiding: taken).maxY == 96, "over the targets when a label is under them")
+    let bottom = LabelLayout.markPlace(mark, targets: [main], on: main, avoiding: [])
+    precondition(bottom == CGRect(x: 690, y: 884, width: 60, height: 16), "kept on the screen")
+
+    let ends = [CGRect(x: 710, y: 0, width: 20, height: 16), CGRect(x: 710, y: 884, width: 20, height: 16)]
+    let rows = (0..<400).map { CGRect(x: 20 + $0 % 25 * 56, y: $0 / 25 * 884 / 15, width: 56, height: 16) }
+    for targets in [ends, rows] {
+        let taken = LabelLayout.places(for: targets.map { ($0, size) }, on: main)
+        let place = LabelLayout.markPlace(mark, targets: targets, on: main, avoiding: taken)
+        precondition(main.contains(place) && taken.allSatisfy { $0.intersection(place).isEmpty }, "clear of every label while the screen has room")
+    }
+    let beside = LabelLayout.markPlace(mark, targets: ends, on: main, avoiding: ends)
+    precondition(beside == CGRect(x: 690, y: 868, width: 60, height: 16), "the free place nearest to the one under the targets")
+    let gap = [CGRect(x: 0, y: 0, width: 1380, height: 900), CGRect(x: 1380, y: 0, width: 60, height: 884)]
+    precondition(LabelLayout.markPlace(mark, targets: [main], on: main, avoiding: gap) == CGRect(x: 1380, y: 884, width: 60, height: 16), "the one free place")
+    precondition(LabelLayout.markPlace(mark, targets: [main], on: main, avoiding: [main]) == bottom, "on the screen with no room left")
+}
+
+testFlip()
+testScreenOfTarget()
+testPlaceInTarget()
+testClamping()
+testOverlap()
+testMark()
+print("Overlay tests passed")
