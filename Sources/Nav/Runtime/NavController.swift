@@ -8,7 +8,7 @@ import os
 @MainActor
 public final class NavController {
     private static let log = Logger(subsystem: Log.subsystem, category: "navigation")
-    /// How long each scan of a window may take, while the last was cut short; labels are up from the first on.
+    /// How long each scan of a window may take, one after another while they are cut short.
     private static let budgets = [Duration.milliseconds(120), .milliseconds(120), .milliseconds(400)]
     /// How long an Electron app takes, once first scanned, to tell what only a script makes clickable.
     private static let electronDelay = Duration.milliseconds(2_100)
@@ -196,7 +196,11 @@ public final class NavController {
         if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast { return post(scroll) }
         pendingScrolls = [scroll]
         Task { [weak self, scanner] in
-            let scan = await scanner.scan(pid: pid)
+            var scan: Scan<ElementHandle>?
+            for budget in Self.budgets {
+                scan = await scanner.scan(pid: pid, budget: budget)
+                if scan?.scrollAreas.isEmpty == false || scan?.isCutShort != true { break }
+            }
             guard let self else { return }
             let scrolls = self.pendingScrolls
             self.pendingScrolls = []
