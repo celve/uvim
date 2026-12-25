@@ -21,7 +21,7 @@ struct LabelArt {
         let height: CGFloat = 16
         var cells: [CGRect] = []
         for line in lines {
-            let width = CTLineGetTypographicBounds(line, nil, nil, nil).rounded(.up) + 8
+            let width = CTLineGetTypographicBounds(line, nil, nil, nil).rounded(.up) + 2 * LabelLayout.margin.width
             let last = cells.last ?? .zero, fits = last.maxX + width <= 1024
             cells.append(CGRect(x: fits ? last.maxX : 0, y: fits ? last.minY : last.maxY, width: width, height: height))
         }
@@ -37,7 +37,7 @@ struct LabelArt {
         context.setStrokeColor(NSColor(white: isDark ? 1 : 0, alpha: 0.45).cgColor)
         context.drawPath(using: .fillStroke)
         for (line, cell) in zip(lines, cells) {
-            context.textPosition = CGPoint(x: cell.minX + 4, y: cell.minY + 4)
+            context.textPosition = CGPoint(x: cell.minX + LabelLayout.margin.width, y: cell.minY + 4)
             CTLineDraw(line, context)
         }
         return (context.makeImage(), cells)
