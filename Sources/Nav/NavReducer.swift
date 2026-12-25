@@ -19,6 +19,9 @@ struct NavReducer {
     private(set) var state = State.idle
     private var invocation = 0
 
+    /// Whether every key is navigation's, from a trigger key until its labels go away.
+    var isActive: Bool { state != .idle && state != .pendingG }
+
     mutating func cancel() -> [Effect] {
         defer { state = .idle }
         switch state {

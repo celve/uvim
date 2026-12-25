@@ -87,6 +87,7 @@ targets:
     dependencies:
       - target: Core
       - target: Clickables
+      - target: Overlay
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.celve.uvim.Nav
@@ -117,7 +118,7 @@ targets:
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path"
         SKIP_INSTALL: YES
 
-  # The menu-bar app: composition root + the menu, its whole UI. Embeds the two frameworks and Sparkle.
+  # The menu-bar app: composition root + the menu, its whole UI. Embeds the five frameworks and Sparkle.
   uvim:
     type: application
     platform: macOS
@@ -128,6 +129,9 @@ targets:
     dependencies:
       - target: Core
       - target: Vim
+      - target: Clickables
+      - target: Overlay
+      - target: Nav
       - package: Sparkle
     postBuildScripts:
       # Code Sign On Copy re-signs Sparkle.framework but not the helpers inside it, which would
@@ -180,9 +184,6 @@ schemes:
     build:
       targets:
         uvim: all
-        Clickables: all
-        Nav: all
-        Overlay: all
     run:
       config: Debug
     archive:

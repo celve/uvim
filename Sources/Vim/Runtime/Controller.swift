@@ -110,6 +110,12 @@ public final class Controller {
         set { tracker.navigates = newValue }
     }
 
+    /// Fired when the front app says its focus or focused window changed.
+    public var onFocusNotice: (() -> Void)? {
+        get { tracker.onFocusNotice }
+        set { tracker.onFocusNotice = newValue }
+    }
+
     /// What has focus for the key in hand; navigation may take a bare one only at `.other`.
     public func focusKindForKeydown() -> FocusKind { tracker.focusKindForKeydown() }
 

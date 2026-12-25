@@ -96,14 +96,14 @@ public enum Prefs {
         set { UserDefaults.standard.set(newValue, forKey: navigationEnabledKey) }
     }
 
-    /// Starts navigation from inside a text field: ⌘⇧Space until the user picks another.
+    /// Starts navigation from inside a text field: ⌘⇧Space until the user picks another, which cannot be a key alone or with Shift.
     public static var navigationChord: KeyChord {
         get {
             guard let stored = UserDefaults.standard.dictionary(forKey: navigationChordKey),
-                  let keyCode = stored["keyCode"] as? Int, let mods = stored["mods"] as? Int else {
+                  let keyCode = stored["keyCode"] as? Int, let mods = (stored["mods"] as? Int).map(Mods.init), !mods.isSubset(of: .shift) else {
                 return KeyChord(keyCode: 49, mods: [.command, .shift])
             }
-            return KeyChord(keyCode: keyCode, mods: Mods(rawValue: mods))
+            return KeyChord(keyCode: keyCode, mods: mods)
         }
         set {
             UserDefaults.standard.set(["keyCode": newValue.keyCode, "mods": newValue.mods.rawValue], forKey: navigationChordKey)

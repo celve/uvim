@@ -6,7 +6,7 @@ public enum Pointer {
     public enum Outcome: Equatable, Sendable {
         /// The mouse events are queued to post at once; what they hit is the app's to say.
         case clicked
-        /// Another app's window covers the point, or no screen shows it, and the element took the accessibility action instead.
+        /// Something covers the element, or no screen shows it, and it took the accessibility action instead.
         case pressed
         /// As `pressed`, but nothing was done, since the element did not confirm in time an action that does what this click would.
         case covered
@@ -17,19 +17,19 @@ public enum Pointer {
     /// The annotated session stage, where `Synth` posts keys, delivers no mouse event, and at the HID stage the pointer moves only later.
     private nonisolated static let tapLocation: CGEventTapLocation = .cgSessionEventTap
 
-    /// Clicks `element` at `point` and puts the pointer back. `pid` is the scanned app, whose window may show another process's controls.
-    public static func click(_ click: PointerClick = .left, at point: CGPoint, on element: AXUIElement, in pid: pid_t) -> Outcome {
-        switch click.route(top: windowOwner(at: point), owners: [pid, AX.ownerPID(of: element) ?? pid]) {
-        case .mouse:
+    /// Clicks `element` at `point`, nil where nothing shows of it, and puts the pointer back. `pid` is the scanned app, whose window may show another process's controls.
+    public static func click(_ click: PointerClick = .left, at point: CGPoint?, on element: AXUIElement, in pid: pid_t) -> Outcome {
+        switch (click.route(top: point.flatMap(windowOwner), owners: [pid, AX.ownerPID(of: element) ?? pid], isShown: point != nil), point) {
+        case (.mouse, let point?):
             post(click, at: point)
             return .clicked
-        case .action(let action):
+        case (.action(let action), _):
             // Chrome answers success to an action it does not list, as a page's press is until its full tree is on, and does nothing.
             let reader = AXReader(deadline: .now + .milliseconds(50), messagingTimeout: 0.05)
             guard reader.actions(of: element).contains(action) else { return .covered }
             let error = AX.perform(action, on: element)
             return error == .success ? .pressed : .failed(error)
-        case .none:
+        case (.none, _), (.mouse, nil):
             return .covered
         }
     }
@@ -74,7 +74,7 @@ public enum Pointer {
     }
 
     /// Nil off the screens. Windows that ignore the mouse, as an overlay's do, are looked through.
-    static func windowOwner(at point: CGPoint) -> pid_t? {
+    public static func windowOwner(at point: CGPoint) -> pid_t? {
         let flipped = NSPoint(x: point.x, y: CGDisplayBounds(CGMainDisplayID()).height - point.y)
         let number = NSWindow.windowNumber(at: flipped, belowWindowWithWindowNumber: 0)
         guard number > 0 else { return nil }

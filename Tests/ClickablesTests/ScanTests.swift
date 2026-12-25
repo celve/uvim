@@ -148,6 +148,8 @@ func testClipping() {
     precondition(!clips.calls.read.contains("in off-window group"), "a subtree outside the window is not read")
     precondition(Set(clips.scrollAreas.keys) == ["scroll", "inner scroll"])
     clips.hit("inner scroll", 240, 270, "a scroll area is hit in its visible part")
+    precondition(clips.scrollAreas["inner scroll"]!.visible == [CGRect(x: 140, y: 220, width: 200, height: 100)], "the outer one clips it")
+    precondition(clips.scrollAreas["scroll"]!.visible == [clips.scrollAreas["scroll"]!.frame], "an area shows where those inside it do")
 
     let displays = FixtureScan("displays")
     displays.hit("across both", 1000, 215, "an element across two displays is whole")
@@ -165,6 +167,17 @@ func testWindowsAbove() {
     precondition(covered.scrollAreas["scroll"] != nil)
     covered.hit("scroll", 195, 450, "a window below covers nothing")
     FixtureScan("covered", occluders: []).expect(["covered", "mostly covered"], "only the windows above cover them")
+}
+
+/// A window covers all of the larger pane but an L of 90,000 square points; the smaller one shows its 160,000.
+func testScrollSpots() {
+    let areas = FixtureScan("panes").scan.scrollAreas
+    precondition(areas.count == 2)
+    for pointer in [nil, CGPoint(x: 300, y: 300)] {
+        precondition(ScrollSpot(among: areas, pointer: pointer)?.point == CGPoint(x: 850, y: 310), "the pane that shows most scrolls, also when the pointer is on the cover")
+    }
+    let beside = CGPoint(x: 560, y: 300)
+    precondition(ScrollSpot(among: areas, pointer: beside).map { $0.point == beside && $0.height == 500 } == true, "beside the cover its own pane does")
 }
 
 func testOverlays() {

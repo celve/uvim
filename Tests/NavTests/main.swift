@@ -168,4 +168,50 @@ let page = Hint.assign(targets(16))
 let loaded = Hint.assign(targets(67), keeping: page)
 precondition(page.filter(loaded.contains).count == 9)
 precondition(Hint.assign(targets(67).reversed(), keeping: loaded) == loaded)
+precondition(!NavReducer().isActive)
+var busy = NavReducer()
+precondition(busy.key("g") == [] && !busy.isActive)
+precondition(busy.key("f") == enter && busy.isActive)
+precondition(busy.scanned(1, targets: one) == [.show(Hint.assign(one))] && busy.isActive)
+
+// Scroll areas: a sidebar, a page, and a box in the page.
+func area(_ visible: CGRect, of frame: CGRect? = nil) -> ScrollArea {
+    ScrollArea(id: ClickableID(epoch: 1, index: 0), frame: frame ?? visible, visible: [visible], hitPoint: CGPoint(x: visible.midX, y: visible.minY + 100))
+}
+let sidebar = area(CGRect(x: 0, y: 0, width: 200, height: 800))
+let document = area(CGRect(x: 200, y: 50, width: 800, height: 750), of: CGRect(x: 200, y: 50, width: 800, height: 9000))
+let box = area(CGRect(x: 300, y: 100, width: 300, height: 200))
+let inBox = CGPoint(x: 310, y: 110), inPage = CGPoint(x: 900, y: 700), beyond = CGPoint(x: 900, y: 900)
+for areas in [[sidebar, document, box], [box, document, sidebar]] {
+    precondition(ScrollSpot(among: areas, pointer: inBox).map { $0.point == inBox && $0.height == 200 } == true)
+    precondition(ScrollSpot(among: areas, pointer: inPage).map { $0.point == inPage && $0.height == 750 } == true)
+    for pointer in [nil, beyond] {
+        precondition(ScrollSpot(among: areas, pointer: pointer).map { $0.point == document.hitPoint && $0.height == 750 } == true)
+    }
+}
+precondition(ScrollSpot(among: [], pointer: inBox) == nil)
+// As in the scanner's fixture clips.json: the outer area hides the lower half of the inner one.
+let outer = area(CGRect(x: 120, y: 120, width: 300, height: 200))
+let inner = area(CGRect(x: 140, y: 220, width: 200, height: 100), of: CGRect(x: 140, y: 220, width: 200, height: 200))
+let hidden = area(CGRect(x: 0, y: 0, width: 100, height: 100), of: CGRect(x: 0, y: 0, width: 5000, height: 5000))
+precondition(ScrollSpot(among: [outer, inner, hidden], pointer: CGPoint(x: 200, y: 350))?.point == outer.hitPoint)
+
+// Where a click goes: a native target's point while it stays in place; on a page, only what the app confirms.
+func link(_ frame: CGRect, _ kind: Clickable.Kind = .link, isWeb: Bool = true) -> Clickable {
+    Clickable(id: ClickableID(epoch: 1, index: 0), frame: frame, hitPoint: CGPoint(x: frame.midX, y: frame.midY),
+              kind: kind, role: "AXLink", subrole: nil, title: nil, inWebContent: isWeb)
+}
+let line = CGRect(x: 100, y: 100, width: 80, height: 18), lines = CGRect(x: 100, y: 100, width: 300, height: 40)
+for target in [link(line, .button), link(lines, .button), link(lines, isWeb: false)] {
+    let aim = ClickPoints(on: target, now: target.frame), gone = ClickPoints(on: target, now: nil)
+    precondition(aim.isCertain == !target.inWebContent && aim.points == [target.hitPoint])
+    precondition(!gone.isCertain && gone.points == aim.points)
+}
+for frame in [line, lines] {
+    let aim = ClickPoints(on: link(frame), now: frame)
+    precondition(!aim.isCertain && aim.points.count == 3 && aim.points.allSatisfy(frame.contains))
+    precondition(aim.points[1].y > frame.midY && aim.points[2].y < frame.midY)
+}
+let moved = ClickPoints(on: link(line, isWeb: false), now: line.offsetBy(dx: 0, dy: 60))
+precondition(!moved.isCertain && moved.points == [CGPoint(x: line.midX, y: line.midY + 60)])
 print("Navigation tests passed")

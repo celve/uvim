@@ -24,5 +24,7 @@ for top in [other, nil] {
         precondition(click.route(top: top, owners: [app, helper]) == .none, "no action does what this click would")
     }
 }
+precondition(PointerClick.left.route(top: nil, owners: [app], isShown: false) == .action("AXPress"), "a press reaches what a page's own card covers")
+precondition(PointerClick.right.route(top: nil, owners: [app], isShown: false) == .none, "a menu would be the card's")
 
 print("Pointer tests passed")
