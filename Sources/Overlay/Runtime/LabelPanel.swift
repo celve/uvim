@@ -35,7 +35,12 @@ final class LabelPanel: NSPanel {
             layer.show(cell, of: sheet.image, scale: scale)
             layer.frame = LabelLayout.flipped(places[index].offsetBy(dx: -screen.minX, dy: -screen.minY), firstScreenHeight: screen.height)
             contentView?.layer?.addSublayer(layer)
-            if index < labels.count { shown.append((labels[index].text, layer)) }
+            if index < labels.count {
+                shown.append((labels[index].text, layer))
+            } else {
+                // The mark is under the labels, so that on a screen with no room left it still hides no key.
+                layer.zPosition = -1
+            }
         }
         orderFrontRegardless()
     }

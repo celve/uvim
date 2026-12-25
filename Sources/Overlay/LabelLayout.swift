@@ -38,12 +38,31 @@ enum LabelLayout {
         return places
     }
 
-    /// A place for a mark about all the labels: under their targets, else over them.
+    /// A place for a mark about all the labels: under their targets, else over them, else the nearest that hides no label.
     static func markPlace(_ size: CGSize, targets: [CGRect], on screen: CGRect, avoiding taken: [CGRect]) -> CGRect {
         let all = targets.reduce(CGRect.null) { $0.union($1) }.intersection(screen)
         let x = all.midX - size.width / 2
-        let spots = [all.maxY + 4, all.minY - 4 - size.height, all.maxY - size.height].map { CGPoint(x: x, y: $0) }
-        return place(size, at: spots, on: screen, avoiding: taken)
+        let best = place(size, at: [CGPoint(x: x, y: all.maxY + 4), CGPoint(x: x, y: all.minY - 4 - size.height)], on: screen, avoiding: taken)
+        return hidden(by: best, of: taken) == 0 ? best : nearestFree(size, to: best.origin, on: screen, avoiding: taken) ?? best
+    }
+
+    /// Where something `size` large fits closest to `spot`, trying each row and column that starts or ends at a place taken.
+    private static func nearestFree(_ size: CGSize, to spot: CGPoint, on screen: CGRect, avoiding taken: [CGRect]) -> CGRect? {
+        var nearest: (place: CGRect, distance: CGFloat)?
+        for y in [spot.y, screen.minY] + taken.flatMap({ [$0.maxY, $0.minY - size.height] }) {
+            let row = CGRect(x: screen.minX, y: y, width: screen.width, height: size.height)
+            guard screen.contains(row) else { continue }
+            let beside = taken.filter { $0.intersection(row).area > 0 }
+            for x in [spot.x, screen.minX] + beside.flatMap({ [$0.maxX, $0.minX - size.width] }) {
+                let place = CGRect(origin: CGPoint(x: x, y: y), size: size), distance = hypot(x - spot.x, y - spot.y)
+                if distance < nearest?.distance ?? .infinity, row.contains(place), hidden(by: place, of: beside) == 0 { nearest = (place, distance) }
+            }
+        }
+        return nearest?.place
+    }
+
+    private static func hidden(by place: CGRect, of taken: [CGRect]) -> CGFloat {
+        taken.reduce(0) { $0 + place.intersection($1).area }
     }
 
     /// The first spot free of the places taken once it is moved onto the screen, else the one that hides least of them.
@@ -55,7 +74,7 @@ enum LabelLayout {
                 y: max(screen.minY, min(spot.y.rounded(), screen.maxY - size.height)),
                 width: size.width, height: size.height
             )
-            let hidden = taken.reduce(0) { $0 + place.intersection($1).area }
+            let hidden = hidden(by: place, of: taken)
             if hidden < best.hidden { best = (place, hidden) }
             if hidden == 0 { break }
         }

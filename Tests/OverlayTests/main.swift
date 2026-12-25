@@ -91,6 +91,19 @@ func testMark() {
     precondition(LabelLayout.markPlace(mark, targets: targets, on: main, avoiding: taken).maxY == 96, "over the targets when a label is under them")
     let bottom = LabelLayout.markPlace(mark, targets: [main], on: main, avoiding: [])
     precondition(bottom == CGRect(x: 690, y: 884, width: 60, height: 16), "kept on the screen")
+
+    let ends = [CGRect(x: 710, y: 0, width: 20, height: 16), CGRect(x: 710, y: 884, width: 20, height: 16)]
+    let rows = (0..<400).map { CGRect(x: 20 + $0 % 25 * 56, y: $0 / 25 * 884 / 15, width: 56, height: 16) }
+    for targets in [ends, rows] {
+        let taken = LabelLayout.places(for: targets.map { ($0, size) }, on: main)
+        let place = LabelLayout.markPlace(mark, targets: targets, on: main, avoiding: taken)
+        precondition(main.contains(place) && taken.allSatisfy { $0.intersection(place).isEmpty }, "clear of every label while the screen has room")
+    }
+    let beside = LabelLayout.markPlace(mark, targets: ends, on: main, avoiding: ends)
+    precondition(beside == CGRect(x: 690, y: 868, width: 60, height: 16), "the free place nearest to the one under the targets")
+    let gap = [CGRect(x: 0, y: 0, width: 1380, height: 900), CGRect(x: 1380, y: 0, width: 60, height: 884)]
+    precondition(LabelLayout.markPlace(mark, targets: [main], on: main, avoiding: gap) == CGRect(x: 1380, y: 884, width: 60, height: 16), "the one free place")
+    precondition(LabelLayout.markPlace(mark, targets: [main], on: main, avoiding: [main]) == bottom, "on the screen with no room left")
 }
 
 testFlip()
