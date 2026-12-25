@@ -1,0 +1,123 @@
+#if canImport(Core)
+import Core
+#endif
+#if canImport(Clickables)
+import Clickables
+#endif
+
+struct NavReducer {
+    enum Click: Equatable { case left, command, right, double }
+    enum Scroll: Equatable { case down, up, left, right, halfDown, halfUp, top, bottom }
+    enum State: Equatable {
+        case idle, pendingG, waiting(Click), showing(Click, [Hint], String)
+    }
+    enum Effect: Equatable {
+        case takeKeys, releaseKeys, scan(Int), show([Hint]), narrow(String), hide
+        case click(Clickable, Click), scroll(Scroll)
+    }
+
+    private(set) var state = State.idle
+    private var invocation = 0
+
+    /// Whether every key is navigation's, from a trigger key until its labels go away.
+    var isActive: Bool { state != .idle && state != .pendingG }
+
+    mutating func cancel() -> [Effect] {
+        defer { state = .idle }
+        switch state {
+        case .idle, .pendingG: return []
+        case .waiting: return [.releaseKeys]
+        case .showing: return [.hide, .releaseKeys]
+        }
+    }
+
+    mutating func scanned(_ token: Int, targets: [Clickable]) -> [Effect] {
+        guard token == invocation else { return [] }
+        switch state {
+        case .idle, .pendingG: return []
+        case let .waiting(click):
+            guard !targets.isEmpty else { return cancel() }
+            let hints = Hint.assign(targets)
+            state = .showing(click, hints, "")
+            return [.show(hints)]
+        case let .showing(click, old, prefix):
+            guard !targets.isEmpty else { return cancel() }
+            let hints = Hint.assign(targets, keeping: old)
+            if !prefix.isEmpty {
+                let before = Dictionary(uniqueKeysWithValues: old.map { ($0.text, $0) })
+                let after = hints.filter { $0.text.hasPrefix(prefix) }
+                guard !after.isEmpty else { return cancel() }
+                for hint in after {
+                    if hint.text == prefix { return cancel() }
+                    if let prior = before[hint.text] {
+                        if !prior.matches(hint) { return cancel() }
+                    } else if hints.count < old.count && old.contains(where: { $0.text.hasPrefix(hint.text) }) {
+                        return cancel()
+                    }
+                }
+            }
+            state = .showing(click, hints, prefix)
+            return prefix.isEmpty ? [.show(hints)] : [.show(hints), .narrow(prefix)]
+        }
+    }
+
+    // nil passes the key down the chain. An empty list consumes it without effects.
+    mutating func key(_ characters: String, mods: Mods = [], editable: Bool = false,
+                      isRepeat: Bool = false, matchesChord: Bool? = nil) -> [Effect]? {
+        let chord = matchesChord ?? (characters == " " && mods == [.command, .shift])
+        let text = mods == .shift ? characters.uppercased() : characters.lowercased()
+        let pending = state == .pendingG
+        if pending { state = .idle }
+        guard mods.isEmpty || chord || mods == .shift else { return nil }
+
+        switch state {
+        case .waiting, .showing:
+            if mods.isEmpty && text == "\u{1b}" { return cancel() }
+            if isRepeat || chord { return [] }
+            guard case let .showing(click, hints, prefix) = state else { return [] }
+            if mods == .shift { return cancel() }
+            if text == "\u{7f}" {
+                let shorter = String(prefix.dropLast())
+                state = .showing(click, hints, shorter)
+                return [.narrow(shorter)]
+            }
+            let next = prefix + text
+            guard text.count == 1, let first = hints.first(where: { $0.text.hasPrefix(next) }) else {
+                return cancel()
+            }
+            if first.text == next { return cancel() + [.click(first.target, click)] }
+            state = .showing(click, hints, next)
+            return [.narrow(next)]
+
+        case .idle, .pendingG:
+            if chord { return start(.left, isRepeat) }
+            guard !editable, mods.isEmpty || ["F", "D", "G"].contains(text) else { return nil }
+            switch text {
+            case "f": return start(.left, isRepeat)
+            case "F": return start(.command, isRepeat)
+            case "r": return start(.right, isRepeat)
+            case "D": return start(.double, isRepeat)
+            case "j": return [.scroll(.down)]
+            case "k": return [.scroll(.up)]
+            case "h": return [.scroll(.left)]
+            case "l": return [.scroll(.right)]
+            case "d": return [.scroll(.halfDown)]
+            case "u": return [.scroll(.halfUp)]
+            case "G": return [.scroll(.bottom)]
+            case "g":
+                if pending && !isRepeat { return [.scroll(.top)] }
+                if pending || !isRepeat { state = .pendingG }
+                return []
+            case "\u{1b}" where pending: return []
+            default: return nil
+            }
+        }
+    }
+
+    private mutating func start(_ click: Click, _ isRepeat: Bool) -> [Effect] {
+        guard !isRepeat else { return [] }
+        invocation += 1
+        state = .waiting(click)
+        return [.takeKeys, .scan(invocation)]
+    }
+}

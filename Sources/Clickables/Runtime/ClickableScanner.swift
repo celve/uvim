@@ -29,10 +29,11 @@ public actor ClickableScanner {
 
     /// Scans the front app, or `pid`, until `budget` runs out. A call the app is sitting on by then ends within 250 ms of the start,
     /// or within twice the budget for one over 120 ms, which is for tools.
-    /// Nil when the app has no focused window; an app that never answered gets an empty scan that stopped on its budget.
+    /// Nil when the app has no focused window, or when the task was cancelled before its turn; an app that never answered gets an empty scan that stopped on its budget.
     /// Its first scan makes a Chromium or Electron app build its pages' trees. A scan waits within its budget for a page that is not there yet,
     /// and `lacksPage` says it ended without one. An Electron app takes 2 s more to tell what only a script makes clickable.
     public func scan(pid: pid_t? = nil, budget: Duration = .milliseconds(120), limits: ScanLimits = ScanLimits()) -> Scan<ElementHandle>? {
+        guard !Task.isCancelled else { return nil }
         let start = ContinuousClock.now
         let epoch = epoch.withLock { $0 += 1; return $0 }
         guard let pid = pid ?? NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
@@ -52,8 +53,17 @@ public actor ClickableScanner {
             guard let window else { return nil }
             let listing = ContinuousClock.now
             let screens = AX.displayBounds()
-            occluders = window.frame.flatMap { ScreenWindows.occluders(above: $0, of: pid, screens: screens, hits: hits) }
+            let stack = ScreenWindows.stack()
+            occluders = window.frame.flatMap { ScreenWindows.occluders(above: $0, of: pid, in: stack, screens: screens, hits: hits) }
             stages.covers = listing.duration(to: .now)
+            var own = window.frame.flatMap { stack.number(of: pid, frame: $0) }
+            // Several alike: asked before the walk, which may take all of the scan's time.
+            if own == nil, let occluders, let frame = window.frame {
+                var shown = Region(frame, within: screens)
+                occluders.flatMap(\.drawn).forEach { shown.subtract($0) }
+                own = source.number(of: window.element, at: shown.hitPoint, in: pid)
+                if !stack.windows.contains(where: { $0.number == own && $0.isLike(frame, of: pid) }) { own = nil }
+            }
             scan = TreeWalk.untilPage {
                 TreeWalk.scan(
                     from: ElementHandle(element: window.element), source: source.nodes, screens: screens,
@@ -69,6 +79,13 @@ public actor ClickableScanner {
             let checking = ContinuousClock.now
             scan.settle(under: occluders ?? [], hits: hits)
             stages.covers += checking.duration(to: .now)
+            scan.root = ElementHandle(element: window.element)
+            let numbers = (occluders ?? []).map { stack.number(of: pid, frame: $0.window) } + [own]
+            let isTold = stack.windows.isEmpty || scan.identify(numbers) { source.number(of: source.window(of: $0.element), at: $1, in: pid) }
+            if !isTold, scan.stats.stop == .complete, reader.pastDeadline { scan.stats.stop = .budget }
+            scan.isUndisturbed = { [frame = window.frame, near = stack.near(window.frame, except: getpid())] in
+                ScreenWindows.stack().near(frame, except: getpid()) == near
+            }
         }
 
         stages.reads = source.readTime

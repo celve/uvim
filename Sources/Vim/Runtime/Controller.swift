@@ -104,6 +104,21 @@ public final class Controller {
         tracker.refreshPolicy()
     }
 
+    /// Whether navigation is on in an app, nil while it is off everywhere: focus is then followed where Vim is Off too.
+    public var navigates: ((_ bundleID: String?) -> Bool)? {
+        get { tracker.navigates }
+        set { tracker.navigates = newValue }
+    }
+
+    /// Fired when the front app says its focus or focused window changed.
+    public var onFocusNotice: (() -> Void)? {
+        get { tracker.onFocusNotice }
+        set { tracker.onFocusNotice = newValue }
+    }
+
+    /// What has focus for the key in hand; navigation may take a bare one only at `.other`.
+    public func focusKindForKeydown() -> FocusKind { tracker.focusKindForKeydown() }
+
     /// The bound field's capability resolution, for the menu's rows; nil when unbound or forced.
     public var capabilityReport: CapabilityReport? { binding?.capabilityReport }
 

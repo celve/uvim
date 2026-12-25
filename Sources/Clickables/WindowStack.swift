@@ -26,18 +26,31 @@ final class HitTests {
 }
 
 /// The windows on screen, front to back.
-struct WindowStack {
+struct WindowStack: Equatable {
     struct Window: Equatable {
         let number: Int
         let pid: Int32
         let frame: CGRect
+
+        func isLike(_ frame: CGRect, of pid: Int32) -> Bool {
+            pid == self.pid && self.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.insetBy(dx: -1, dy: -1).contains(self.frame)
+        }
     }
 
     let windows: [Window]
 
     /// AX does not name its window's number, so the frontmost one of that process and frame is taken.
-    func position(of pid: Int32, frame: CGRect) -> Int? {
-        windows.firstIndex { $0.pid == pid && $0.frame.insetBy(dx: -1, dy: -1).contains(frame) && frame.insetBy(dx: -1, dy: -1).contains($0.frame) }
+    func position(of pid: Int32, frame: CGRect) -> Int? { windows.firstIndex { $0.isLike(frame, of: pid) } }
+
+    /// The number of the only window of that process and frame.
+    func number(of pid: Int32, frame: CGRect) -> Int? {
+        let alike = windows.filter { $0.isLike(frame, of: pid) }
+        return alike.count == 1 ? alike[0].number : nil
+    }
+
+    /// The windows that reach into `frame`, or all when it is nil, but those of `own`.
+    func near(_ frame: CGRect?, except own: Int32) -> WindowStack {
+        WindowStack(windows: windows.filter { $0.pid != own && frame.map($0.frame.intersects) != false })
     }
 
     /// The windows that may hide part of the one at `position` or of its app's windows over it, front to back.
@@ -99,9 +112,21 @@ private extension CGRect {
 }
 
 extension Scan {
+    /// Keeps the number of each window above, front to back, and of the scanned one. Where that is nil, `confirm` tells it from an element there and its point.
+    /// False when that left something found in a window without a number.
+    mutating func identify(_ numbers: [Int?], confirm: (Node, CGPoint) -> Int?) -> Bool {
+        let points = clickables.map { ($0.id.index, $0.hitPoint) } + scrollAreas.map { ($0.id.index, $0.hitPoint) }
+        let told = numbers.enumerated().map { front, number in
+            number ?? points.first { fronts[$0.0] == front }.flatMap { confirm(nodes[$0.0], $0.1) }
+        }
+        windows = told.map { $0.map { [$0] } ?? [] }
+        return points.allSatisfy { told[fronts[$0.0]] != nil }
+    }
+
     /// Drops what sits under something drawn by a window with a clear middle, unless what gave way to it does not, and says when tests ran out before or here.
     mutating func settle(under occluders: [Occluder], hits: HitTests) {
         var unchecked = 0
+        let fronts = fronts
         func isCovered(_ id: ClickableID, _ point: CGPoint) -> Bool {
             let above = occluders[..<fronts[id.index]].filter { $0.unknown.contains { $0.contains(point) } }
             if above.isEmpty { return false }

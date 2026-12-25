@@ -32,7 +32,7 @@ ifneq ($(and $(SIGN),$(filter dist publish,$(MAKECMDGOALS))),)
 $(error SIGN is for local builds: installs keep their grants only under project.yml's identity)
 endif
 
-.PHONY: all gen build run release dist publish clean distclean test test-clickables test-pasteboard test-beliefs test-prefs test-tap test-keys test-appcast test-help
+.PHONY: all gen build run release dist publish clean distclean test test-clickables test-overlay test-pasteboard test-beliefs test-prefs test-hub test-tap test-keys test-appcast test-help
 
 all: build
 
@@ -56,12 +56,32 @@ test:
 	@swiftc -j$(JOBS) -o $(DERIVED)/vim-engine-test $(VIM_PURE) $(CORE_PURE) Tests/VimEngineTests/*.swift
 	@$(DERIVED)/vim-engine-test
 
+.PHONY: test-nav
+NAV_PURE := $(shell find Sources/Nav -name '*.swift' -not -path '*/Runtime/*')
+test-nav:
+	@mkdir -p $(DERIVED)
+	@swiftc -j$(JOBS) -o $(DERIVED)/nav-test $(NAV_PURE) Sources/Core/Mods.swift Sources/Clickables/Scan.swift Tests/NavTests/*.swift
+	@$(DERIVED)/nav-test
+
+.PHONY: test-pointer
+# Which mouse events each click is, and when an accessibility action stands in for it: posts nothing, no grant.
+test-pointer:
+	@mkdir -p $(DERIVED)
+	@swiftc -o $(DERIVED)/pointer-test Sources/Core/PointerClick.swift Tests/PointerTests/main.swift
+	@$(DERIVED)/pointer-test
+
 test-clickables:
 	@mkdir -p $(DERIVED)
-	@swiftc -j$(JOBS) -o $(DERIVED)/clickables-test $(CLICKABLES_PURE) Sources/Core/AXReader.swift Tests/ClickablesTests/*.swift
+	@swiftc -j$(JOBS) -o $(DERIVED)/clickables-test $(CLICKABLES_PURE) Sources/Core/AXReader.swift Sources/Nav/ScrollSpot.swift Tests/ClickablesTests/*.swift
 	@$(DERIVED)/clickables-test
 	@$(DERIVED)/clickables-test --corpus > $(DERIVED)/hits.txt
 	@python3 scripts/hints-lab/score.py --test $(DERIVED)/hits.txt
+
+# Where labels go on screens of any arrangement: no window, no grant.
+test-overlay:
+	@mkdir -p $(DERIVED)
+	@swiftc -o $(DERIVED)/overlay-test Sources/Overlay/LabelLayout.swift Tests/OverlayTests/main.swift
+	@$(DERIVED)/overlay-test
 
 # The register paste's pasteboard loan, on a private named pasteboard: needs a login session, no grant.
 test-pasteboard:
@@ -75,11 +95,17 @@ test-beliefs:
 	@swiftc -o $(DERIVED)/beliefs-test $(VIM_PURE) $(CORE_PURE) Sources/Vim/Runtime/Beliefs.swift Tests/BeliefsTests/main.swift
 	@$(DERIVED)/beliefs-test
 
-# The Normal Mode Key's and update channels' default and stored choices, with the argument domain as the store: nothing is written, no grant.
+# The preferences' defaults, seeds and stored choices, in the argument domain and the test's own defaults, removed after: no grant.
 test-prefs:
 	@mkdir -p $(DERIVED)
-	@swiftc -o $(DERIVED)/prefs-test Sources/Core/Prefs.swift Tests/PrefsTests/main.swift
+	@swiftc -o $(DERIVED)/prefs-test Sources/Core/Prefs.swift Sources/Core/Mods.swift Tests/PrefsTests/main.swift
 	@$(DERIVED)/prefs-test
+
+# Which handlers see a key, and what ends an exclusive grab: no tap is created, no grant.
+test-hub:
+	@mkdir -p $(DERIVED)
+	@swiftc -o $(DERIVED)/hub-test Sources/Core/KeyHandlers.swift Sources/Core/KeyEvent.swift Sources/Core/Mods.swift Sources/Core/InputSource.swift Tests/KeyHandlersTests/main.swift
+	@$(DERIVED)/hub-test
 
 # When the keyboard tap may be attempted, as a rule apart from the calls: no tap is created, no grant.
 test-tap:

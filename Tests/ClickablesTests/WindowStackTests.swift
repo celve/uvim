@@ -68,6 +68,9 @@ func testWindowStack() {
     let stack = WindowStack(windows: desk.windows.map(\.window))
     precondition(stack.position(of: 7, frame: target.insetBy(dx: 0.5, dy: 0.5)) == 6, "the front window of a process and frame is taken")
     precondition(stack.position(of: 1, frame: target) == nil, "another process's window is not the target")
+    precondition(stack.number(of: 1, frame: panel) == 3 && stack.number(of: 7, frame: target) == nil, "one of two windows alike is not told by its frame")
+    precondition(stack.near(panel, except: 1).windows.map(\.number) == [7, 8], "windows elsewhere, and those left out, are not near")
+    precondition(stack.near(nil, except: 1).windows.map(\.number) == [5, 7, 8], "every window counts where the scanned one's place is unknown")
 
     let above = desk.occluders(above: 7)
     precondition(above.map(\.number) == [1, 2, 3], "hidden windows, our own, those beside the target and those below it do not count")
