@@ -28,12 +28,14 @@ public final class NavController {
     private var shown: (scan: Scan<ElementHandle>, pid: pid_t)?
     private var scanning: Task<Void, Never>?
     private var mouseMonitor: Any?
+    /// Hears the labelled window close, since an app's last one closes with no change of focus.
+    private var closing: AXObserver?
     private var clicking: Task<Void, Never>?
     /// When each Electron app first scanned has its whole tree.
     private var electronTrees: [pid_t: ContinuousClock.Instant] = [:]
 
-    /// The latest scan's scroll areas, and when a key last used them.
-    private var areas: (pid: pid_t, all: [ScrollArea], usedAt: ContinuousClock.Instant)?
+    /// The scan whose scroll areas are in use, and when a key last used them.
+    private var areas: (pid: pid_t, scan: Scan<ElementHandle>, usedAt: ContinuousClock.Instant)?
     /// Scroll keys waiting for a scan of their app to find its areas.
     private var pending: (pid: pid_t, scrolls: [NavReducer.Scroll], scan: Task<Void, Never>)?
 
@@ -143,6 +145,17 @@ public final class NavController {
         scanning = nil
         mouseMonitor.map(NSEvent.removeMonitor)
         mouseMonitor = nil
+        closing.map { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource($0), .commonModes) }
+        closing = nil
+    }
+
+    private func hearClosing(of window: AXUIElement, in pid: pid_t) {
+        guard closing == nil, AXObserverCreate(pid, { _, _, _, controller in
+            guard let controller else { return }
+            MainActor.assumeIsolated { Unmanaged<NavController>.fromOpaque(controller).takeUnretainedValue().interrupt("window") }
+        }, &closing) == .success, let closing else { return }
+        AXObserverAddNotification(closing, window, kAXUIElementDestroyedNotification as CFString, Unmanaged.passUnretained(self).toOpaque())
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(closing), .commonModes)
     }
 
     // MARK: - Labels
@@ -176,6 +189,7 @@ public final class NavController {
         keepAreas(of: scan, of: pid)
         _ = perform(reducer.scanned(invocation, targets: targets), isPartial: isPartial)
         if targets.isEmpty { NSSound.beep() }
+        if reducer.isActive, let window = scan?.root?.element { hearClosing(of: window, in: pid) }
         Self.log.debug("""
             labels=\(targets.count) partial=\(isPartial) ms after the key: scanned=\(self.keyAt.duration(to: scanned) / .milliseconds(1)) \
             shown=\(self.keyAt.duration(to: .now) / .milliseconds(1))
@@ -189,7 +203,7 @@ public final class NavController {
         clicking = Task {
             let point = await ClickAim.point(on: target, element, in: shown.pid)
             guard !Task.isCancelled else { return }
-            let outcome = Pointer.click(click.pointerClick, at: point, on: element, in: shown.pid)
+            let outcome = Pointer.click(click.pointerClick, at: point, on: element, in: shown.pid, windows: shown.scan.windows(of: target.id))
             Self.log.debug("click on \(target.role, privacy: .public): \("\(outcome)", privacy: .public)")
             switch outcome {
             case .clicked, .pressed: break
@@ -206,14 +220,14 @@ public final class NavController {
             pending?.scrolls.append(scroll)
             return
         }
-        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast { return post(scroll) }
+        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, areas.scan.isUndisturbed() { return post(scroll) }
         pending?.scan.cancel()
         pending = (pid, [scroll], Task { [weak self, scanner] in
             var scan: Scan<ElementHandle>?
             for budget in Self.budgets {
                 scan = await scanner.scan(pid: pid, budget: budget)
                 guard !Task.isCancelled else { return }
-                if scan?.scrollAreas.isEmpty == false || scan?.isCutShort != true { break }
+                if scan?.lacksAreas != true { break }
             }
             guard let self else { return }
             let scrolls = self.pending?.scrolls ?? []
@@ -224,14 +238,15 @@ public final class NavController {
     }
 
     private func keepAreas(of scan: Scan<ElementHandle>?, of pid: pid_t) {
-        areas = scan.map { (pid, $0.scrollAreas, .now) }
+        areas = scan.flatMap { $0.lacksAreas && !$0.scrollAreas.isEmpty ? nil : (pid, $0, .now) }
     }
 
     private func post(_ scroll: NavReducer.Scroll) {
         guard let areas else { return NSSound.beep() }
         self.areas?.usedAt = .now
-        let pointer = CGEvent(source: nil).map(\.location).flatMap { Pointer.windowOwner(at: $0) == areas.pid ? $0 : nil }
-        guard let spot = ScrollSpot(among: areas.all, pointer: pointer) else { return NSSound.beep() }
+        guard let spot = ScrollSpot(among: areas.scan.scrollAreas, pointer: CGEvent(source: nil)?.location, reaches: { area, point in
+            Pointer.windowOwner(at: point, among: areas.scan.windows(of: area.id)) == areas.pid
+        }) else { return NSSound.beep() }
         let half = Int(spot.height / 2)
         switch scroll {
         case .down: Pointer.scroll(at: spot.point, down: Self.step, by: .pixel)
@@ -249,6 +264,8 @@ public final class NavController {
 private extension Scan {
     /// Worth scanning again: time ran out, or Chromium had yet to list its page.
     var isCutShort: Bool { stats.stop == .budget || stats.lacksPage }
+    /// Cut short before it had a scroll area whose window it could tell, as a scroll needs.
+    var lacksAreas: Bool { isCutShort && scrollAreas.allSatisfy { windows(of: $0.id) == [] } }
 }
 
 private extension NavReducer.Click {

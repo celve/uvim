@@ -202,6 +202,19 @@ func testOverlays() {
     behind.expect(["popover button", "menu item", "far button"], "a window behind a popover does not cover it")
     precondition(behind.scrollAreas["popover scroll"] != nil, "nor its scroll areas")
     behind.reject(["beside the popover"], "a window behind a popover still covers the window under both")
+    func windows(_ numbers: [Int?], confirmed: Int?) -> (isTold: Bool, numbers: [[Int]?]) {
+        var scan = behind.scan
+        let isTold = scan.identify(numbers) { node, point in
+            precondition(node == "far button" && point == behind.targets[node]!.hitPoint, "only a window without a number is asked about, at a target of its own")
+            return confirmed
+        }
+        return (isTold, ["menu item", "popover button", "far button"].map { scan.windows(of: behind.targets[$0]!.id) })
+    }
+    precondition(windows([11, 12, 13, 14], confirmed: nil) == (true, [[11], [12], [14]]), "each target is in the window that drew it")
+    precondition(windows([11, 12, nil, 14], confirmed: nil) == (true, [[11], [12], [14]]), "a window that drew no target needs no number")
+    precondition(windows([11, 12, 13, nil], confirmed: 15) == (true, [[11], [12], [15]]), "a window without one has the one that is confirmed")
+    precondition(windows([11, 12, 13, nil], confirmed: nil) == (false, [[11], [12], []]), "and none when none is")
+    precondition(behind.scan.windows(of: behind.targets["far button"]!.id) == nil, "a scan without a list of windows says so")
     let inFront = FixtureScan("popover", occluders: [panel, menu, popover])
     inFront.reject(["popover button", "beside the popover"], "a window in front of a popover covers it")
     precondition(inFront.scrollAreas["popover scroll"] == nil, "and its scroll areas")

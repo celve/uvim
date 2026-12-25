@@ -269,7 +269,7 @@ puts the pointer back where it was. uvim beeps when it finds nothing to click or
 - **partial** under the labels means that the app answered too slowly for uvim to find everything.
 - A clickable part of a page that does not tell Accessibility so gets no label, and while Chrome's find bar is
   open only the browser's own buttons do.
-- Where uvim finds that another app's window, or a card or menu of the page itself, covers a target, it does not
+- Where uvim finds that another window, or a card or menu of the page itself, covers a target, it does not
   click the cover: `f` works there in Safari and most native apps, and does nothing in Chromium pages. It can miss a
   cover drawn inside a native window, or one that a slow page has only just drawn.
 - `d` and `u` move a small scrolling box inside a page by half the page where the browser does not list it.

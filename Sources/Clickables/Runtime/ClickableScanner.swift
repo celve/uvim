@@ -53,8 +53,17 @@ public actor ClickableScanner {
             guard let window else { return nil }
             let listing = ContinuousClock.now
             let screens = AX.displayBounds()
-            occluders = window.frame.flatMap { ScreenWindows.occluders(above: $0, of: pid, screens: screens, hits: hits) }
+            let stack = ScreenWindows.stack()
+            occluders = window.frame.flatMap { ScreenWindows.occluders(above: $0, of: pid, in: stack, screens: screens, hits: hits) }
             stages.covers = listing.duration(to: .now)
+            var own = window.frame.flatMap { stack.number(of: pid, frame: $0) }
+            // Several alike: asked before the walk, which may take all of the scan's time.
+            if own == nil, let occluders, let frame = window.frame {
+                var shown = Region(frame, within: screens)
+                occluders.flatMap(\.drawn).forEach { shown.subtract($0) }
+                own = source.number(of: window.element, at: shown.hitPoint, in: pid)
+                if !stack.windows.contains(where: { $0.number == own && $0.isLike(frame, of: pid) }) { own = nil }
+            }
             scan = TreeWalk.untilPage {
                 TreeWalk.scan(
                     from: ElementHandle(element: window.element), source: source.nodes, screens: screens,
@@ -70,6 +79,13 @@ public actor ClickableScanner {
             let checking = ContinuousClock.now
             scan.settle(under: occluders ?? [], hits: hits)
             stages.covers += checking.duration(to: .now)
+            scan.root = ElementHandle(element: window.element)
+            let numbers = (occluders ?? []).map { stack.number(of: pid, frame: $0.window) } + [own]
+            let isTold = stack.windows.isEmpty || scan.identify(numbers) { source.number(of: source.window(of: $0.element), at: $1, in: pid) }
+            if !isTold, scan.stats.stop == .complete, reader.pastDeadline { scan.stats.stop = .budget }
+            scan.isUndisturbed = { [frame = window.frame, near = stack.near(window.frame, except: getpid())] in
+                ScreenWindows.stack().near(frame, except: getpid()) == near
+            }
         }
 
         stages.reads = source.readTime

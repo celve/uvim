@@ -81,10 +81,22 @@ public struct Scan<Node> {
     let nodes: [Node]
     /// For each node, how many of the windows above the scanned one are in front of it.
     let fronts: [Int]
+    /// The scanned window.
+    public internal(set) var root: Node?
+    /// The number of each window above, front to back, and then of the scanned one, none where it could not be told; empty when macOS listed no windows.
+    var windows: [[Int]] = []
+    /// Whether the windows that reach into the scanned one, uvim's aside, are still those that the scan saw, in the same places and order.
+    public internal(set) var isUndisturbed: @Sendable () -> Bool = { true }
 
     /// The element behind an ID, whose process may not be the window's: another one can host a sheet's controls.
     public func node(_ id: ClickableID) -> Node? {
         id.epoch == epoch && nodes.indices.contains(id.index) ? nodes[id.index] : nil
+    }
+
+    /// The number of the window that drew an element, none where that could not be told, and nil when macOS listed no windows.
+    public func windows(of id: ClickableID) -> [Int]? {
+        guard node(id) != nil else { return [] }
+        return windows.isEmpty ? nil : windows[fronts[id.index]]
     }
 
     /// One log line of counts and milliseconds, with nothing the app wrote.
