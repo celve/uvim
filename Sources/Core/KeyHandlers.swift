@@ -23,6 +23,8 @@ public final class KeyHandlers {
     private var entries: [Entry] = []           // kept sorted by priority, descending
     private var nextID: UInt64 = 0
     private var grab: Grab?
+    /// The key a holder last took, whose repeats stay taken when it is still down as the grab ends.
+    private var takenKey: Int?
 
     var isEmpty: Bool { entries.isEmpty }
     var isGrabbed: Bool { grab != nil }
@@ -66,10 +68,12 @@ public final class KeyHandlers {
     func dispatch(_ event: KeyEvent, in now: () -> Surroundings) -> Bool {
         if grab != nil { recheck(now()) }
         let holder = grab?.token
+        if holder == nil, event.isRepeat, event.keyCode == takenKey { return true }
         var consume = false
         for entry in entries where holder == nil || entry.token == holder {
             if entry.handler(event) { consume = true }   // do NOT short-circuit
         }
+        takenKey = holder != nil && consume ? event.keyCode : nil
         return consume
     }
 }

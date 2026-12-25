@@ -85,6 +85,7 @@ public final class FocusTracker {
     /// What had focus at the last resolve and in which app, where navigation is on and nothing is bound.
     private var unbound: (kind: FocusKind, pid: pid_t)?
     private var activatedAt: CFAbsoluteTime = 0
+    private var clickedAt: CFAbsoluteTime = 0
 
     private var appObserver: AXObserver?
     private var observedPid: pid_t = 0
@@ -140,6 +141,7 @@ public final class FocusTracker {
             matching: [.leftMouseUp, .rightMouseUp, .otherMouseUp]
         ) { _ in
             MainActor.assumeIsolated { [weak self] in
+                self?.clickedAt = CFAbsoluteTimeGetCurrent()
                 self?.onPointerAction?()
                 self?.scheduleReverify()
             }
@@ -176,13 +178,15 @@ public final class FocusTracker {
     public func focusKindForKeydown() -> FocusKind {
         guard navigates != nil, !menuOpen else { return .unboundEditable }
         if bindingForKeydown() != nil { return .boundField }
-        let clicked = [CGEventType.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp]
-            .map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? 0
-        let movedAt = max(InputHub.shared.lastPassedAt, activatedAt, CFAbsoluteTimeGetCurrent() - clicked)
-        return FocusKind.current(
+        let movedAt = max(InputHub.shared.lastPassedAt, activatedAt, clickedAt)
+        let kind = FocusKind.current(
             unbound?.kind, inFront: unbound?.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier,
             settled: lastResolveAt - movedAt
         )
+        guard kind == .other else { return kind }
+        // The monitor hears of a button only on its release, and later than the window server does.
+        let sincePress = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown)
+        return FocusKind.current(kind, inFront: true, settled: lastResolveAt - (CFAbsoluteTimeGetCurrent() - sincePress))
     }
 
     /// One synchronous re-resolution with a full gate re-check (secure /
@@ -330,8 +334,9 @@ public final class FocusTracker {
             publish(nil)
             return
         }
-        guard let reported = AX.focusedElement(), let pid = AX.ownerPID(of: reported) else {
-            wakeFrontApp()
+        let focused = AX.focusedElement()
+        wakeFrontApp(unlessNamed: focused)
+        guard let reported = focused, let pid = AX.ownerPID(of: reported) else {
             publishForcedOrNil()   // nothing resolves — the forced fallback's home turf
             return
         }
@@ -402,9 +407,10 @@ public final class FocusTracker {
         unbound = (FocusKindReads.kind(of: element, gate: gate), pid)
     }
 
-    /// Chromium and Electron name no focus until something reads their application's role.
-    private func wakeFrontApp() {
-        guard let navigates, let app = NSWorkspace.shared.frontmostApplication, navigates(app.bundleIdentifier) else { return }
+    /// Chromium and Electron name no focus until something reads their application's role; an overlay's may be read instead.
+    private func wakeFrontApp(unlessNamed focused: AXUIElement?) {
+        guard let navigates, let app = NSWorkspace.shared.frontmostApplication, navigates(app.bundleIdentifier),
+              focused.flatMap(AX.ownerPID) != app.processIdentifier else { return }
         _ = AX.role(of: AXUIElementCreateApplication(app.processIdentifier))
     }
 
