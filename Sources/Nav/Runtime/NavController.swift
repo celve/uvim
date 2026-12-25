@@ -1,0 +1,252 @@
+import AppKit
+import Clickables
+import Core
+import Overlay
+import os
+
+/// Click labels and scroll keys for the front app, from its creation to `stop()`: `NavReducer` says what a key does, and this does it.
+@MainActor
+public final class NavController {
+    private static let log = Logger(subsystem: Log.subsystem, category: "navigation")
+    /// How long each scan of a window may take, while the last was cut short; labels are up from the first on.
+    private static let budgets = [Duration.milliseconds(120), .milliseconds(120), .milliseconds(400)]
+    /// How long an Electron app takes, once first scanned, to tell what only a script makes clickable.
+    private static let electronDelay = Duration.milliseconds(2_100)
+    /// How long scroll keys go on using what the last scan or key found.
+    private static let areasLast = Duration.seconds(2)
+    private static let step = 60
+
+    private let scanner = ClickableScanner()
+    private let overlay = LabelOverlay()
+    private let chord = Prefs.navigationChord
+    private let takesBareKeys: () -> Bool
+    private var reducer = NavReducer()
+    private var token: InputHub.Token?
+    private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
+
+    private var keyAt = ContinuousClock.now
+    private var shown: (scan: Scan<ElementHandle>, pid: pid_t)?
+    private var scanning: Task<Void, Never>?
+    private var mouseMonitor: Any?
+    private var scannedElectron: Set<pid_t> = []
+
+    /// The latest scan's scroll areas, and when a key last used them.
+    private var areas: (pid: pid_t, all: [ScrollArea], window: CGRect, usedAt: ContinuousClock.Instant)?
+    /// Scroll keys waiting for a scan to find the areas.
+    private var pendingScrolls: [NavReducer.Scroll] = []
+
+    /// `takesBareKeys` says whether the key in hand would reach nothing editable, in an app where navigation is on.
+    public init(takesBareKeys: @escaping () -> Bool) {
+        self.takesBareKeys = takesBareKeys
+        token = InputHub.shared.register(.trigger) { [weak self] event in
+            MainActor.assumeIsolated { self?.handle(event) ?? false }
+        }
+        observe(NSMenu.didBeginTrackingNotification, in: .default, reason: "menu")
+        observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter, reason: "space")
+    }
+
+    public func stop() {
+        end("stopped")
+        token.map(InputHub.shared.unregister)
+        token = nil
+        observers.forEach { $0.center.removeObserver($0.token) }
+        observers = []
+    }
+
+    /// The front app moved its focus or its focused window.
+    public func focusChanged() {
+        areas = nil
+        end("focus")
+    }
+
+    private func observe(_ name: Notification.Name, in center: NotificationCenter, reason: String) {
+        observers.append((center, center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.end(reason) }
+        }))
+    }
+
+    // MARK: - Keys
+
+    private func handle(_ event: KeyEvent) -> Bool {
+        let now = ContinuousClock.now
+        let isChord = event.chord == chord
+        var next = reducer
+        guard let effects = next.key(event.characters, mods: event.mods, isRepeat: event.isRepeat, matchesChord: isChord),
+              reducer.isActive || (isChord ? isOnInFrontApp : takesBareKeys()) else {
+            // The app gets this key, which may change what the labels are on.
+            end("key")
+            return false
+        }
+        keyAt = now
+        reducer = next
+        return perform(effects)
+    }
+
+    private var isOnInFrontApp: Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else { return false }
+        // While uvim's own menu is open, its keys are the menu's.
+        return RunLoop.main.currentMode != .eventTracking && Prefs.navigates(in: app.bundleIdentifier)
+    }
+
+    private func end(_ reason: String) {
+        if reducer.isActive { Self.log.debug("ended: \(reason, privacy: .public)") }
+        _ = perform(reducer.cancel())
+    }
+
+    /// False when the grab was refused, and the key is the app's.
+    private func perform(_ effects: [NavReducer.Effect], isPartial: Bool = false) -> Bool {
+        for (index, effect) in effects.enumerated() {
+            switch effect {
+            case .takeKeys:
+                guard takeKeys() else {
+                    _ = reducer.cancel()
+                    return false
+                }
+            case .releaseKeys: releaseKeys()
+            case .scan(let invocation): scanWindow(for: invocation)
+            case .show(let hints):
+                var typed = ""
+                if case .narrow(let prefix)? = effects.dropFirst(index + 1).first { typed = prefix }
+                overlay.show(hints.map { OverlayLabel(text: $0.text, target: $0.target.frame) }, typed: typed, isPartial: isPartial)
+                return true
+            case .narrow(let typed): overlay.narrow(to: typed)
+            case .hide: overlay.hide()
+            case .click(let target, let click): self.click(target, click)
+            case .scroll(let scroll): self.scroll(scroll)
+            }
+        }
+        return true
+    }
+
+    private func takeKeys() -> Bool {
+        guard let token, InputHub.shared.grab(token, onLoss: { [weak self] in self?.end("\($0)") }) else { return false }
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+        ) { [weak self] event in
+            // Fingers at rest on a trackpad send scrolls that go nowhere.
+            if event.type == .scrollWheel, event.scrollingDeltaX == 0, event.scrollingDeltaY == 0 { return }
+            if event.cgEvent.map(SynthTag.isSelf) == true { return }
+            MainActor.assumeIsolated { self?.end("mouse") }
+        }
+        return true
+    }
+
+    private func releaseKeys() {
+        token.map(InputHub.shared.release)
+        scanning?.cancel()
+        scanning = nil
+        mouseMonitor.map(NSEvent.removeMonitor)
+        mouseMonitor = nil
+    }
+
+    // MARK: - Labels
+
+    private func scanWindow(for invocation: Int) {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return end("no app") }
+        let pid = app.processIdentifier
+        scanning = Task { [weak self, scanner] in
+            for (index, budget) in Self.budgets.enumerated() {
+                let scan = await scanner.scan(pid: pid, budget: budget)
+                guard !Task.isCancelled, let self else { return }
+                let scansAgain = scan?.isCutShort == true && index + 1 < Self.budgets.count
+                if scansAgain, scan?.clickables.isEmpty == true { continue }
+                self.show(scan, of: pid, for: invocation)
+                if !scansAgain { break }
+            }
+            guard let self, app.isElectron, self.scannedElectron.insert(pid).inserted else { return }
+            try? await Task.sleep(for: Self.electronDelay)
+            guard !Task.isCancelled, let scan = await scanner.scan(pid: pid), !scan.isCutShort, !Task.isCancelled else { return }
+            self.show(scan, of: pid, for: invocation)
+        }
+    }
+
+    private func show(_ scan: Scan<ElementHandle>?, of pid: pid_t, for invocation: Int) {
+        let scanned = ContinuousClock.now, targets = scan?.clickables ?? []
+        let isPartial = scan.map { $0.stats.stop != .complete || $0.stats.lacksPage } ?? false
+        shown = scan.map { ($0, pid) }
+        keepAreas(of: scan, of: pid)
+        _ = perform(reducer.scanned(invocation, targets: targets), isPartial: isPartial)
+        if targets.isEmpty { NSSound.beep() }
+        Self.log.debug("""
+            labels=\(targets.count) partial=\(isPartial) ms after the key: scanned=\(self.keyAt.duration(to: scanned) / .milliseconds(1)) \
+            shown=\(self.keyAt.duration(to: .now) / .milliseconds(1))
+            """)
+    }
+
+    private func click(_ target: Clickable, _ click: NavReducer.Click) {
+        guard let shown, let element = shown.scan.node(target.id)?.element else { return }
+        areas = nil
+        Task {
+            let point = await ClickAim.point(on: target, element, in: shown.pid)
+            let outcome = point.map { Pointer.click(click.pointerClick, at: $0, on: element, in: shown.pid) }
+            Self.log.debug("click on \(target.role, privacy: .public): \(outcome.map { "\($0)" } ?? "out of reach", privacy: .public)")
+            switch outcome {
+            case .clicked, .pressed: break
+            case .covered, .failed, nil: NSSound.beep()
+            }
+        }
+    }
+
+    // MARK: - Scrolling
+
+    private func scroll(_ scroll: NavReducer.Scroll) {
+        guard pendingScrolls.isEmpty else { return pendingScrolls.append(scroll) }
+        guard let app = NSWorkspace.shared.frontmostApplication else { return }
+        let pid = app.processIdentifier
+        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast { return post(scroll) }
+        pendingScrolls = [scroll]
+        Task { [weak self, scanner] in
+            let scan = await scanner.scan(pid: pid)
+            guard let self else { return }
+            let scrolls = self.pendingScrolls
+            self.pendingScrolls = []
+            guard self.token != nil, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+            self.keepAreas(of: scan, of: pid)
+            scrolls.forEach(self.post)
+        }
+    }
+
+    private func keepAreas(of scan: Scan<ElementHandle>?, of pid: pid_t) {
+        areas = scan.map { (pid, $0.scrollAreas, $0.window, .now) }
+    }
+
+    private func post(_ scroll: NavReducer.Scroll) {
+        guard let areas else { return NSSound.beep() }
+        self.areas?.usedAt = .now
+        let pointer = CGEvent(source: nil).map(\.location).flatMap { Pointer.windowOwner(at: $0) == areas.pid ? $0 : nil }
+        guard let spot = ScrollSpot(among: areas.all, in: areas.window, pointer: pointer) else { return NSSound.beep() }
+        let half = Int(spot.height / 2)
+        switch scroll {
+        case .down: Pointer.scroll(at: spot.point, down: Self.step, by: .pixel)
+        case .up: Pointer.scroll(at: spot.point, down: -Self.step, by: .pixel)
+        case .right: Pointer.scroll(at: spot.point, right: Self.step, by: .pixel)
+        case .left: Pointer.scroll(at: spot.point, right: -Self.step, by: .pixel)
+        case .halfDown: Pointer.scroll(at: spot.point, down: half, by: .pixel)
+        case .halfUp: Pointer.scroll(at: spot.point, down: -half, by: .pixel)
+        case .top: Pointer.scroll(at: spot.point, to: .top)
+        case .bottom: Pointer.scroll(at: spot.point, to: .bottom)
+        }
+    }
+}
+
+private extension Scan {
+    /// Worth scanning again: time ran out, or Chromium had yet to list its page.
+    var isCutShort: Bool { stats.stop == .budget || stats.lacksPage }
+}
+
+private extension NavReducer.Click {
+    var pointerClick: PointerClick {
+        switch self {
+        case .left: .left
+        case .command: .command
+        case .right: .right
+        case .double: .double
+        }
+    }
+}
+
+private extension NSRunningApplication {
+    var isElectron: Bool {
+        bundleURL.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path) } ?? false
+    }
+}

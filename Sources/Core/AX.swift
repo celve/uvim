@@ -752,6 +752,13 @@ extension AXReader {
         return answer
     }
 
+    /// What the app says is at a point of the screen; nil when it does not answer.
+    public func element(at point: CGPoint, of app: AXUIElement) -> AXUIElement? {
+        var found: AXUIElement?
+        _ = bounded(app) { AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &found) }
+        return found
+    }
+
     public func turnOn(_ name: String, of element: AXUIElement) -> AXError {
         var error = AXError.cannotComplete
         let made = bounded(element) { error = AXUIElementSetAttributeValue(element, name as CFString, kCFBooleanTrue) }

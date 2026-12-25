@@ -216,6 +216,8 @@ The menu is uvim's whole interface:
     JetBrains IDEs.
   - **Force**: for apps that expose no text field to Accessibility. uvim drives the front window without
     reading it, with arrow keys and ⌘Z, ⌘X, ⌘C and ⌘V, and a click returns to Insert mode.
+- **Keyboard Navigation (beta)** turns on [click labels and scroll keys](#keyboard-navigation-beta), and
+  **Navigation in _App_** then says whether the front app has them, whatever Vim does there.
 - **Capabilities in _App_** shows what uvim can do in the current field, starting with what it learned to
   switch off in fields like it, and lets you override it; a badge on it counts what is off here.
 - The status rows report the input tap and Accessibility. Until Accessibility is granted its row opens the Help
@@ -233,6 +235,42 @@ The menu is uvim's whole interface:
   while it runs, from Finder, Spotlight or Launchpad, shows it too, in case the menu bar hides uvim's icon.
 
 uvim also stands aside while macOS has Secure Event Input on, as it does in a password field.
+
+</details>
+
+## Keyboard navigation (beta)
+
+Click and scroll with the keyboard outside text fields. It is off until you choose **Keyboard Navigation (beta)**
+in the menu, and **Navigation in _App_** below it turns it off or on for one app.
+
+| Key | What it does |
+|---|---|
+| `f` | Puts a short label on everything you can click in the front window; type a label to click there |
+| `F` | The same with a ⌘-click, which opens a link in a new tab |
+| `r` `D` | The same with a right click, or a double click |
+| ⌘⇧Space | Does what `f` does, inside a text field too |
+| `j` `k` `h` `l` | Scroll down, up, left and right |
+| `d` `u` | Scroll half a page down and up |
+| `gg` `G` | Scroll to the top and to the bottom |
+| Esc, ⌫ | While labels are up: put them away, take back a letter |
+
+The letters are uvim's only while nothing you could type into has the focus; in a text field they type, or are
+Vim's. Scroll keys act on what is under the pointer, or else on the window's largest scrolling area. A click
+puts the pointer back where it was. uvim beeps when it finds nothing to click or scroll, or cannot reach a target.
+
+<details>
+<summary><b>Where letters do not work, and other limits</b></summary>
+
+- When uvim cannot tell what has the focus it leaves letters to the app, and only ⌘⇧Space shows labels: in a
+  native window with nothing selected, such as Calculator's; on a button in a Chromium or Electron page whose
+  caret is still in a text field; and for a quarter of a second after a click, an app switch or a key the app got.
+- Terminals and code editors start with navigation off, as do canvas apps such as Figma, whose letters pick tools.
+- Labels go away when you click or scroll, press a key they do not use, or when the window or the focus changes.
+- **partial** under the labels means that the app answered too slowly for uvim to find everything.
+- A clickable part of a page that does not tell Accessibility so gets no label, and while Chrome's find bar is
+  open only the browser's own buttons do.
+- A click on something that another app's window covers does nothing in Chromium pages.
+- The first labels in a Chromium browser or an Electron app switch on its accessibility tree, until it quits.
 
 </details>
 
@@ -369,7 +407,7 @@ app's own keys: see [Native word, paragraph and page keys](#native-word-paragrap
 
 uvim needs one permission, **Accessibility**, under which it reads and edits the focused field, posts keys and
 runs its keyboard tap. The tap sees every key you press, but uvim acts only on keys typed into a field it is
-working in. It never asks for **Input Monitoring**, but where that is switched off for uvim, macOS refuses the
+working in, and on [keyboard navigation](#keyboard-navigation-beta)'s while that is on. It never asks for **Input Monitoring**, but where that is switched off for uvim, macOS refuses the
 tap: switch it on in the list the menu's **Input Monitoring** row opens, then quit and reopen uvim
 ([why](#accessibility-and-the-keyboard-tap)).
 
@@ -418,6 +456,8 @@ The Xcode project is generated from [`project.yml`](project.yml) by XcodeGen and
 | `make run`       | Build, then launch the Debug `uvim.app`                              |
 | `make test`      | Run the pure engine's tests: no Xcode project, no permissions        |
 | `make test-clickables` | Run the pure Clickables tests with no Xcode project or permissions |
+| `make test-nav` | Run the tests of navigation's keys, labels, scroll areas and click points, with no window: no permissions |
+| `make test-hub` | Run the tests of which handler sees a key and what ends an exclusive grab, with no tap: no permissions |
 | `make test-pointer` | Run the tests of a synthesized click's events and its fallback, which post none: no permissions |
 | `make test-overlay` | Run the tests of where labels go on screens of any arrangement, with no window: no permissions |
 | `make test-pasteboard` | Run the pasteboard loan's tests on a private pasteboard: no permissions |
@@ -479,11 +519,14 @@ uvim/
 │   │                           #   CapabilitySeeds), SecureInput, LoginItem, Log.
 │   │                           #   NO Keychain in uvim's copy.
 │   ├── Clickables/             # Clickables framework (→ Core) — a window's visible click
-│   │                           #   targets and scroll areas, from a tree of AX nodes (pure; not in the app yet)
+│   │                           #   targets and scroll areas, from a tree of AX nodes (pure)
 │   │   └── Runtime/            #   ClickableScanner: scans an app's focused window off the main thread
 │   ├── Overlay/                # Overlay framework (AppKit only) — short labels over every app's
-│   │                           #   windows; LabelLayout says where they go (pure; not in the app yet)
+│   │                           #   windows; LabelLayout says where they go (pure)
 │   │   └── Runtime/            #   LabelOverlay: a click-through panel for each screen
+│   ├── Nav/                    # Nav framework (→ Core, Clickables, Overlay) — keyboard navigation: what a key
+│   │                           #   does, the labels' letters, where to scroll and click (pure)
+│   │   └── Runtime/            #   NavController: joins the tap, the scans, the labels and the pointer
 │   ├── Vim/                    # Vim framework (→ Core) — modal editing:
 │   │   ├── Key,Model,Raw,      #   pure engine (no AppKit/AX; `make test` compiles this):
 │   │   │   Logical,Physical,   #   the keystroke gate, vocabulary, parsing + key
@@ -501,6 +544,8 @@ uvim/
 ├── Tests/
 │   ├── VimEngineTests/         # `make test`: the engine driven through Sim, as preconditions
 │   ├── ClickablesTests/        # `make test-clickables`: the walk and its rules on made-up windows (Fixtures/)
+│   ├── NavTests/               # `make test-nav`: navigation's keys, labels, scroll areas and click points
+│   ├── KeyHandlersTests/       # `make test-hub`: which handler sees a key, and what ends a grab
 │   ├── PointerTests/           # `make test-pointer`: a click's events, and when an accessibility action stands in
 │   ├── OverlayTests/           # `make test-overlay`: where labels go, across screens and over each other
 │   ├── PasteboardTests/        # `make test-pasteboard`: the paste's loan on a private pasteboard
@@ -520,12 +565,12 @@ uvim/
 <details>
 <summary><h3>Modules</h3></summary>
 
-`uvim (app) → Vim → Core`, one-way and compiler-enforced; the app also imports Core directly. Vim's
+`uvim (app) → Vim → Core` and `uvim (app) → Nav → Clickables → Core`, one-way and compiler-enforced; the app also
+imports Core directly, and Nav and Vim know nothing of each other. Vim's
 pure engine (everything under `Sources/Vim` except `Runtime/`) has no AppKit/AX dependency and is
 unit-tested standalone via `make test`, with the pure Core files the Makefile lists. Only the app
 links [Sparkle](https://sparkle-project.org), pinned to an exact version in `project.yml`.
 
-The app scheme also builds `Clickables → Core`. The app does not yet embed the framework.
 `make test-clickables` compiles the pure files under `Sources/Clickables` (excluding `Runtime/`)
 along with Core's scan deadline checks, and scans the windows in `Tests/ClickablesTests/Fixtures`,
 one JSON file each, in the format `Fixture.swift` describes. `ClickableScanner`, in `Runtime/`, runs the
@@ -533,9 +578,14 @@ same walk on live AX reads and logs one line of counts and timings per scan unde
 Its first scan of a Chromium browser or an Electron app switches the app's accessibility tree on, which stays
 on until the app quits. It asks their pages for what a click could reach rather than reading every element.
 
-It builds `Overlay` too, which depends on none of the others and is not embedded yet either. `LabelOverlay`
+`Overlay` depends on none of the others. `LabelOverlay`
 draws a short text on each rectangle it is given, in Accessibility's screen coordinates, on one transparent
 panel per screen that takes no click, key or focus. `make test-overlay` compiles its one pure file, `LabelLayout.swift`.
+
+`Nav` joins them. `NavReducer` says what a key does, and `NavController`, in `Runtime/`, does it: it exists only
+while Keyboard Navigation is on, holds `InputHub`'s exclusive grab from the trigger key until the labels go away,
+and logs counts and timings under the `navigation` category. The app tells it what has the focus, which Vim's
+`FocusTracker` follows.
 
 </details>
 

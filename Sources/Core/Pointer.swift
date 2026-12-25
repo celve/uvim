@@ -74,7 +74,7 @@ public enum Pointer {
     }
 
     /// Nil off the screens. Windows that ignore the mouse, as an overlay's do, are looked through.
-    static func windowOwner(at point: CGPoint) -> pid_t? {
+    public static func windowOwner(at point: CGPoint) -> pid_t? {
         let flipped = NSPoint(x: point.x, y: CGDisplayBounds(CGMainDisplayID()).height - point.y)
         let number = NSWindow.windowNumber(at: flipped, belowWindowWithWindowNumber: 0)
         guard number > 0 else { return nil }

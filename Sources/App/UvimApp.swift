@@ -1,5 +1,6 @@
 import AppKit
 import Core
+import Nav
 import SwiftUI
 import Vim
 
@@ -32,6 +33,14 @@ struct UvimApp: App {
                     title: "Capabilities in \(model.surfaceLabel)", menu: model.capabilities,
                     choose: model.setCapabilityOverride, forget: model.forget, clear: model.clearOverrides
                 )
+            }
+            Divider()
+            Toggle("Keyboard Navigation (beta)", isOn: $model.navigationEnabled)
+            if model.navigationEnabled, let front = model.frontApp {
+                Toggle("Navigation in \(front.name)", isOn: Binding(
+                    get: { model.navigatesFrontApp },
+                    set: { model.setNavigatesFrontApp($0) }
+                ))
             }
             Divider()
             Text(model.tap == .installed ? "Input tap: running"
@@ -301,6 +310,13 @@ final class AppModel: ObservableObject {
             syncHelp()
         }
     }
+    @Published var navigationEnabled = Prefs.navigationEnabled {
+        didSet {
+            Prefs.navigationEnabled = navigationEnabled
+            startNavigation()
+        }
+    }
+    @Published private(set) var navigatesFrontApp = false
 
     var icon: Icon {
         Icon(
@@ -311,6 +327,8 @@ final class AppModel: ObservableObject {
 
     private let controller: Controller
     private var token: InputHub.Token?
+    /// Nil while Keyboard Navigation is off, so that nothing of it runs.
+    private var navigation: NavController?
     private var workspaceToken: NSObjectProtocol?
     /// False where macOS may have turned this process down at launch; a handover's own uvim reads true, so none repeats.
     private let startedTrusted: Bool
@@ -355,6 +373,7 @@ final class AppModel: ObservableObject {
         token = InputHub.shared.register(.editor) { event in
             MainActor.assumeIsolated { controller.handle(event) }
         }
+        if navigationEnabled { startNavigation() }
         // The menu's "Vim in <app>" row must be current BEFORE the menu is
         // built — MenuBarExtra builds content eagerly, so .onAppear cannot
         // be trusted to re-fire per open. Track activation continuously.
@@ -373,6 +392,22 @@ final class AppModel: ObservableObject {
         if HelpGuide.opensAtLaunch(trusted: trustedAtLaunch, handedOver: handedOver) {
             DispatchQueue.main.async { HelpWindow.shared.show() }
         }
+    }
+
+    /// Starts navigation, or stops it, as the switch now says.
+    private func startNavigation() {
+        navigation?.stop()
+        navigation = navigationEnabled ? NavController { [controller] in controller.focusKindForKeydown() == .other } : nil
+        controller.onFocusNotice = navigationEnabled ? { [weak self] in self?.navigation?.focusChanged() } : nil
+        controller.navigates = navigationEnabled ? { Prefs.navigates(in: $0) } : nil
+        navigatesFrontApp = Prefs.navigates(in: frontApp?.bundleID)
+    }
+
+    func setNavigatesFrontApp(_ navigates: Bool) {
+        guard let frontApp else { return }
+        Prefs.setNavigates(navigates, in: frontApp.bundleID)
+        navigatesFrontApp = navigates
+        controller.refreshPolicy()
     }
 
     /// Assigns only a change: every `@Published` set, equal or not, re-evaluates the whole menu.
@@ -432,6 +467,7 @@ final class AppModel: ObservableObject {
               let bundleID = app.bundleIdentifier else { return }
         frontApp = FrontApp(name: app.localizedName ?? bundleID, bundleID: bundleID)
         frontAppPolicy = Prefs.policy(for: bundleID)
+        navigatesFrontApp = Prefs.navigates(in: bundleID)
         refreshCapabilityRows()
     }
 
@@ -447,6 +483,7 @@ final class AppModel: ObservableObject {
             frontApp = FrontApp(name: app.localizedName ?? bundleID, bundleID: bundleID)
         }
         frontAppPolicy = frontApp.map { Prefs.policy(for: $0.bundleID) } ?? .auto
+        navigatesFrontApp = Prefs.navigates(in: frontApp?.bundleID)
         refreshCapabilityRows()
     }
 

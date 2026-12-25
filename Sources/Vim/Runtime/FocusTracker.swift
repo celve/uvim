@@ -72,6 +72,8 @@ public final class FocusTracker {
     /// Fired on every global mouse-up — forced bindings reset to Insert on
     /// clicks (the caret moved invisibly).
     public var onPointerAction: (() -> Void)?
+    /// Fired when the followed app says its focus or focused window changed.
+    public var onFocusNotice: (() -> Void)?
     public private(set) var binding: Binding?
 
     /// Here, not on the controller: the gate events below fire where nothing is published.
@@ -649,6 +651,7 @@ public final class FocusTracker {
     }
 
     fileprivate func handleAXNotification(_ notification: String, element: AXUIElement) {
+        onFocusNotice?()
         guard !menuOpen else {
             heldWhileMenuOpen = true
             return

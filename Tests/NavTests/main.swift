@@ -168,4 +168,47 @@ let page = Hint.assign(targets(16))
 let loaded = Hint.assign(targets(67), keeping: page)
 precondition(page.filter(loaded.contains).count == 9)
 precondition(Hint.assign(targets(67).reversed(), keeping: loaded) == loaded)
+precondition(!NavReducer().isActive)
+var busy = NavReducer()
+precondition(busy.key("g") == [] && !busy.isActive)
+precondition(busy.key("f") == enter && busy.isActive)
+precondition(busy.scanned(1, targets: one) == [.show(Hint.assign(one))] && busy.isActive)
+
+// Scroll areas: a sidebar, a page as tall as its document, and a box in the page.
+func area(_ frame: CGRect) -> ScrollArea {
+    ScrollArea(id: ClickableID(epoch: 1, index: 0), frame: frame, hitPoint: CGPoint(x: frame.midX, y: frame.minY + 100))
+}
+let window = CGRect(x: 0, y: 0, width: 1000, height: 800)
+let sidebar = area(CGRect(x: 0, y: 0, width: 200, height: 800))
+let document = area(CGRect(x: 200, y: 50, width: 800, height: 9000))
+let box = area(CGRect(x: 300, y: 100, width: 300, height: 200))
+func spot(_ areas: [ScrollArea], _ pointer: CGPoint?) -> ScrollSpot? { ScrollSpot(among: areas, in: window, pointer: pointer) }
+let inBox = CGPoint(x: 310, y: 110), inPage = CGPoint(x: 900, y: 700), beyond = CGPoint(x: 900, y: 900)
+for areas in [[sidebar, document, box], [box, document, sidebar]] {
+    precondition(spot(areas, inBox).map { $0.point == inBox && $0.height == 200 } == true)
+    precondition(spot(areas, inPage).map { $0.point == inPage && $0.height == 750 } == true)
+    for pointer in [nil, beyond] {
+        precondition(spot(areas, pointer).map { $0.point == document.hitPoint && $0.height == 750 } == true)
+    }
+}
+precondition(spot([], inBox) == nil)
+precondition(ScrollSpot(among: [box], in: .null, pointer: nil)?.height == 200)
+
+// Where a click goes: the scan's point, unless the target moved or is a link that may be over two lines.
+func link(_ frame: CGRect, _ kind: Clickable.Kind = .link, isWeb: Bool = true) -> Clickable {
+    Clickable(id: ClickableID(epoch: 1, index: 0), frame: frame, hitPoint: CGPoint(x: frame.midX, y: frame.midY),
+              kind: kind, role: "AXLink", subrole: nil, title: nil, inWebContent: isWeb)
+}
+let line = CGRect(x: 100, y: 100, width: 80, height: 18), lines = CGRect(x: 100, y: 100, width: 300, height: 40)
+for target in [link(line), link(lines, .button), link(lines, isWeb: false)] {
+    for frame in [target.frame, nil] {
+        let aim = ClickPoints(on: target, now: frame)
+        precondition(aim.isCertain && aim.points == [target.hitPoint])
+    }
+}
+let wrapped = ClickPoints(on: link(lines), now: lines)
+precondition(!wrapped.isCertain && wrapped.isInPlace && wrapped.points.count == 3 && wrapped.points.allSatisfy(lines.contains))
+precondition(wrapped.points[1].y > lines.midY && wrapped.points[2].y < lines.midY)
+let moved = ClickPoints(on: link(line), now: line.offsetBy(dx: 0, dy: 60))
+precondition(!moved.isCertain && !moved.isInPlace && moved.points == [CGPoint(x: line.midX, y: line.midY + 60)])
 print("Navigation tests passed")
