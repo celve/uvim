@@ -180,13 +180,13 @@ public final class FocusTracker {
         if bindingForKeydown() != nil { return .boundField }
         let movedAt = max(InputHub.shared.lastPassedAt, activatedAt, clickedAt)
         let kind = FocusKind.current(
-            unbound?.kind, inFront: unbound?.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier,
-            settled: lastResolveAt - movedAt
+            unbound?.kind, settled: lastResolveAt - movedAt,
+            inFront: unbound?.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier
         )
         guard kind == .other else { return kind }
         // The monitor hears of a button only on its release, and later than the window server does.
         let sincePress = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown)
-        return FocusKind.current(kind, inFront: true, settled: lastResolveAt - (CFAbsoluteTimeGetCurrent() - sincePress))
+        return FocusKind.current(kind, settled: lastResolveAt - (CFAbsoluteTimeGetCurrent() - sincePress), inFront: true)
     }
 
     /// One synchronous re-resolution with a full gate re-check (secure /

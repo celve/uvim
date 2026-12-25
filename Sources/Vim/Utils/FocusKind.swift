@@ -37,8 +37,8 @@ public enum FocusKind: Equatable, Sendable {
     }
 
     /// `read` as it stands for the key in hand: `.other` holds only in the front app, read `settled` seconds after focus last could move.
-    static func current(_ read: FocusKind?, inFront: Bool, settled: Double) -> FocusKind {
-        guard let read, read == .secure || inFront && settled >= settling else { return .unboundEditable }
-        return read
+    static func current(_ read: FocusKind?, settled: Double, inFront: @autoclosure () -> Bool) -> FocusKind {
+        guard let read else { return .unboundEditable }
+        return read != .other || settled >= settling && inFront() ? read : .unboundEditable
     }
 }

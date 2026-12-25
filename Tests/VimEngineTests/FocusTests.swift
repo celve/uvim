@@ -323,11 +323,11 @@ func testFocusKind() {
     precondition(kind("AXCheckBox", valueSettable: true) == .other, "a control's settable value is its state")
     precondition(kind("AXTextField", secure: true) == .secure && kind(nil, secure: true) == .secure)
 
-    precondition(FocusKind.current(.other, inFront: true, settled: 0.1) == .other)
-    precondition(FocusKind.current(.other, inFront: true, settled: 0.05) == .unboundEditable, "focus may still be moving")
-    precondition(FocusKind.current(.other, inFront: true, settled: -3) == .unboundEditable, "read before the key or click that may have moved it")
-    precondition(FocusKind.current(.other, inFront: false, settled: 9) == .unboundEditable, "another app is in front")
-    precondition(FocusKind.current(nil, inFront: true, settled: 9) == .unboundEditable, "nothing read")
-    precondition(FocusKind.current(.secure, inFront: false, settled: 0) == .secure)
-    precondition(FocusKind.current(.unboundEditable, inFront: true, settled: 9) == .unboundEditable)
+    precondition(FocusKind.current(.other, settled: 0.1, inFront: true) == .other)
+    precondition(FocusKind.current(.other, settled: 0.05, inFront: true) == .unboundEditable, "focus may still be moving")
+    precondition(FocusKind.current(.other, settled: -3, inFront: true) == .unboundEditable, "read before the key or click that may have moved it")
+    precondition(FocusKind.current(.other, settled: 9, inFront: false) == .unboundEditable, "another app is in front")
+    precondition(FocusKind.current(nil, settled: 9, inFront: true) == .unboundEditable, "nothing read")
+    precondition(FocusKind.current(.secure, settled: 0, inFront: false) == .secure)
+    precondition(FocusKind.current(.unboundEditable, settled: 9, inFront: true) == .unboundEditable)
 }
