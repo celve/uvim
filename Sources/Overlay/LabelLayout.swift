@@ -51,7 +51,7 @@ enum LabelLayout {
         var nearest: (place: CGRect, distance: CGFloat)?
         for y in [spot.y, screen.minY] + taken.flatMap({ [$0.maxY, $0.minY - size.height] }) {
             let row = CGRect(x: screen.minX, y: y, width: screen.width, height: size.height)
-            guard screen.contains(row) else { continue }
+            guard screen.contains(row), abs(y - spot.y) < nearest?.distance ?? .infinity else { continue }
             let beside = taken.filter { $0.intersection(row).area > 0 }
             for x in [spot.x, screen.minX] + beside.flatMap({ [$0.maxX, $0.minX - size.width] }) {
                 let place = CGRect(origin: CGPoint(x: x, y: y), size: size), distance = hypot(x - spot.x, y - spot.y)
