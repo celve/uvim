@@ -28,12 +28,14 @@ public final class NavController {
     private var shown: (scan: Scan<ElementHandle>, pid: pid_t)?
     private var scanning: Task<Void, Never>?
     private var mouseMonitor: Any?
-    private var scannedElectron: Set<pid_t> = []
+    private var clicking: Task<Void, Never>?
+    /// When each Electron app first scanned has its whole tree.
+    private var electronTrees: [pid_t: ContinuousClock.Instant] = [:]
 
     /// The latest scan's scroll areas, and when a key last used them.
-    private var areas: (pid: pid_t, all: [ScrollArea], window: CGRect, usedAt: ContinuousClock.Instant)?
-    /// Scroll keys waiting for a scan to find the areas.
-    private var pendingScrolls: [NavReducer.Scroll] = []
+    private var areas: (pid: pid_t, all: [ScrollArea], usedAt: ContinuousClock.Instant)?
+    /// Scroll keys waiting for a scan of their app to find its areas.
+    private var pending: (pid: pid_t, scrolls: [NavReducer.Scroll], scan: Task<Void, Never>)?
 
     /// `takesBareKeys` says whether the key in hand would reach nothing editable, in an app where navigation is on.
     public init(takesBareKeys: @escaping () -> Bool) {
@@ -43,25 +45,29 @@ public final class NavController {
         }
         observe(NSMenu.didBeginTrackingNotification, in: .default, reason: "menu")
         observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter, reason: "space")
+        observe(NSWorkspace.didActivateApplicationNotification, in: NSWorkspace.shared.notificationCenter, reason: "app")
     }
 
     public func stop() {
-        end("stopped")
+        interrupt("stopped")
         token.map(InputHub.shared.unregister)
         token = nil
         observers.forEach { $0.center.removeObserver($0.token) }
         observers = []
     }
 
-    /// The front app moved its focus or its focused window.
-    public func focusChanged() {
+    /// Drops the labels and all work under way: the app, window or focus it was for has changed, or navigation is now off there.
+    public func interrupt(_ reason: String) {
         areas = nil
-        end("focus")
+        pending?.scan.cancel()
+        pending = nil
+        clicking?.cancel()
+        end(reason)
     }
 
     private func observe(_ name: Notification.Name, in center: NotificationCenter, reason: String) {
         observers.append((center, center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { self?.end(reason) }
+            MainActor.assumeIsolated { self?.interrupt(reason) }
         }))
     }
 
@@ -153,8 +159,11 @@ public final class NavController {
                 self.show(scan, of: pid, for: invocation)
                 if !scansAgain { break }
             }
-            guard let self, app.isElectron, self.scannedElectron.insert(pid).inserted else { return }
-            try? await Task.sleep(for: Self.electronDelay)
+            guard let self, app.isElectron else { return }
+            let treeAt = self.electronTrees[pid] ?? .now + Self.electronDelay
+            self.electronTrees[pid] = treeAt
+            guard .now < treeAt else { return }
+            try? await Task.sleep(until: treeAt)
             guard !Task.isCancelled, let scan = await scanner.scan(pid: pid), !scan.isCutShort, !Task.isCancelled else { return }
             self.show(scan, of: pid, for: invocation)
         }
@@ -176,8 +185,9 @@ public final class NavController {
     private func click(_ target: Clickable, _ click: NavReducer.Click) {
         guard let shown, let element = shown.scan.node(target.id)?.element else { return }
         areas = nil
-        Task {
+        clicking = Task {
             let point = await ClickAim.point(on: target, element, in: shown.pid)
+            guard !Task.isCancelled else { return }
             let outcome = point.map { Pointer.click(click.pointerClick, at: $0, on: element, in: shown.pid) }
             Self.log.debug("click on \(target.role, privacy: .public): \(outcome.map { "\($0)" } ?? "out of reach", privacy: .public)")
             switch outcome {
@@ -190,35 +200,37 @@ public final class NavController {
     // MARK: - Scrolling
 
     private func scroll(_ scroll: NavReducer.Scroll) {
-        guard pendingScrolls.isEmpty else { return pendingScrolls.append(scroll) }
-        guard let app = NSWorkspace.shared.frontmostApplication else { return }
-        let pid = app.processIdentifier
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        if pending?.pid == pid {
+            pending?.scrolls.append(scroll)
+            return
+        }
         if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast { return post(scroll) }
-        pendingScrolls = [scroll]
-        Task { [weak self, scanner] in
+        pending?.scan.cancel()
+        pending = (pid, [scroll], Task { [weak self, scanner] in
             var scan: Scan<ElementHandle>?
             for budget in Self.budgets {
                 scan = await scanner.scan(pid: pid, budget: budget)
+                guard !Task.isCancelled else { return }
                 if scan?.scrollAreas.isEmpty == false || scan?.isCutShort != true { break }
             }
             guard let self else { return }
-            let scrolls = self.pendingScrolls
-            self.pendingScrolls = []
-            guard self.token != nil, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+            let scrolls = self.pending?.scrolls ?? []
+            self.pending = nil
             self.keepAreas(of: scan, of: pid)
             scrolls.forEach(self.post)
-        }
+        })
     }
 
     private func keepAreas(of scan: Scan<ElementHandle>?, of pid: pid_t) {
-        areas = scan.map { (pid, $0.scrollAreas, $0.window, .now) }
+        areas = scan.map { (pid, $0.scrollAreas, .now) }
     }
 
     private func post(_ scroll: NavReducer.Scroll) {
         guard let areas else { return NSSound.beep() }
         self.areas?.usedAt = .now
         let pointer = CGEvent(source: nil).map(\.location).flatMap { Pointer.windowOwner(at: $0) == areas.pid ? $0 : nil }
-        guard let spot = ScrollSpot(among: areas.all, in: areas.window, pointer: pointer) else { return NSSound.beep() }
+        guard let spot = ScrollSpot(among: areas.all, pointer: pointer) else { return NSSound.beep() }
         let half = Int(spot.height / 2)
         switch scroll {
         case .down: Pointer.scroll(at: spot.point, down: Self.step, by: .pixel)

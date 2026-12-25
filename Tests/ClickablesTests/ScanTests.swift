@@ -148,6 +148,8 @@ func testClipping() {
     precondition(!clips.calls.read.contains("in off-window group"), "a subtree outside the window is not read")
     precondition(Set(clips.scrollAreas.keys) == ["scroll", "inner scroll"])
     clips.hit("inner scroll", 240, 270, "a scroll area is hit in its visible part")
+    precondition(clips.scrollAreas["inner scroll"]!.visible == CGRect(x: 140, y: 220, width: 200, height: 100), "the outer one clips it")
+    precondition(clips.scrollAreas["scroll"]!.visible == clips.scrollAreas["scroll"]!.frame, "an area shows where those inside it do")
 
     let displays = FixtureScan("displays")
     displays.hit("across both", 1000, 215, "an element across two displays is whole")

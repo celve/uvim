@@ -29,10 +29,11 @@ public actor ClickableScanner {
 
     /// Scans the front app, or `pid`, until `budget` runs out. A call the app is sitting on by then ends within 250 ms of the start,
     /// or within twice the budget for one over 120 ms, which is for tools.
-    /// Nil when the app has no focused window; an app that never answered gets an empty scan that stopped on its budget.
+    /// Nil when the app has no focused window, or when the task was cancelled before its turn; an app that never answered gets an empty scan that stopped on its budget.
     /// Its first scan makes a Chromium or Electron app build its pages' trees. A scan waits within its budget for a page that is not there yet,
     /// and `lacksPage` says it ended without one. An Electron app takes 2 s more to tell what only a script makes clickable.
     public func scan(pid: pid_t? = nil, budget: Duration = .milliseconds(120), limits: ScanLimits = ScanLimits()) -> Scan<ElementHandle>? {
+        guard !Task.isCancelled else { return nil }
         let start = ContinuousClock.now
         let epoch = epoch.withLock { $0 += 1; return $0 }
         guard let pid = pid ?? NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }

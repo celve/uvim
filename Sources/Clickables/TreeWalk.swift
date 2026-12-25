@@ -140,7 +140,10 @@ public enum TreeWalk {
             found[index].cover(with: overlays)
             if let row = found[index].visit.row, headings.contains(row), found[index].kind != .button { found[index].hide() }
         }
-        for index in areas.indices { areas[index].cover(with: overlays) }
+        for index in areas.indices {
+            areas[index].cover(with: overlays)
+            areas[index].visible = areas[index].region.bounds
+        }
         let targets = Deduplication.targets(among: found)
         let scrollers = Deduplication.scrollers(among: areas)
         stats.elapsed = start.duration(to: now())
@@ -243,6 +246,8 @@ struct Candidate<Node> {
     let reading: Reading<Node>
     let frame: CGRect
     var region: Region
+    /// The region's bounds before anything inside this is taken out of it; set for a scroll area.
+    var visible = CGRect.null
     var kind = Clickable.Kind.generic
     /// Whether this is a search field's magnifier that opens no menu, so a click on it goes to the field.
     var isMagnifier = false
@@ -285,7 +290,9 @@ extension Scan {
             window: window, epoch: epoch,
             clickables: places.filter { targets[$0].winner == nil }.map { clickable(targets[$0], at: $0) },
             scrollAreas: areas.enumerated().map { index, area in
-                ScrollArea(id: ClickableID(epoch: epoch, index: targets.count + index), frame: area.frame, hitPoint: area.region.hitPoint)
+                ScrollArea(
+                    id: ClickableID(epoch: epoch, index: targets.count + index), frame: area.frame, visible: area.visible, hitPoint: area.region.hitPoint
+                )
             },
             standIns: Dictionary(uniqueKeysWithValues: places.compactMap { place in
                 targets[place].winner.map { ($0, clickable(targets[place], at: place)) }

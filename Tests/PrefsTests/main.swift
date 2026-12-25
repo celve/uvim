@@ -67,6 +67,10 @@ func testFirstLaunch() {
     precondition(Prefs.navigationChord == space, "⌘⇧Space until the user picks another")
     Prefs.navigationChord = KeyChord(keyCode: 3, mods: [.control, .option])
     precondition(Prefs.navigationChord == KeyChord(keyCode: 3, mods: [.control, .option]))
+    for typed in [Mods(), .shift] {
+        Prefs.navigationChord = KeyChord(keyCode: 3, mods: typed)
+        precondition(Prefs.navigationChord == space, "a key that types in a field cannot be the chord")
+    }
     UserDefaults.standard.set("⌘⇧Space", forKey: Prefs.navigationChordKey)
     precondition(Prefs.navigationChord == space, "a value no build wrote reads as the default")
 }
