@@ -78,6 +78,18 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.celve.uvim.Clickables
         GENERATE_INFOPLIST_FILE: YES
 
+  # Labels over every app. Depends on nothing of uvim's and knows nothing about AX.
+  Overlay:
+    type: framework
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Sources/Overlay
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.celve.uvim.Overlay
+        GENERATE_INFOPLIST_FILE: YES
+
   uvim-scan:
     type: tool
     platform: macOS
@@ -155,6 +167,7 @@ schemes:
       targets:
         uvim: all
         Clickables: all
+        Overlay: all
     run:
       config: Debug
     archive:
