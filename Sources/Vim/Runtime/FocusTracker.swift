@@ -588,9 +588,9 @@ public final class FocusTracker {
         guard tracking else { return }
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        activatedAt = CFAbsoluteTimeGetCurrent()
         // Only `.off` stops here — `.forced` must retarget and resolve so
         // forced apps bind at activation, before their first keydown.
-        activatedAt = CFAbsoluteTimeGetCurrent()
         if policy(for: app.bundleIdentifier) == .off, navigates?(app.bundleIdentifier) != true {
             publish(nil)
             teardownObserver()
