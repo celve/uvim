@@ -8,7 +8,7 @@ public enum Pointer {
         case clicked
         /// Another app's window covers the point, or no screen shows it, and the element took the accessibility action instead.
         case pressed
-        /// As `pressed`, but nothing was done, since no action does what this click would.
+        /// As `pressed`, but nothing was done, since the element offers no action that does what this click would.
         case covered
         /// As `pressed`, but the action failed; after `.cannotComplete` it may still have landed.
         case failed(AXError)
@@ -24,6 +24,9 @@ public enum Pointer {
             post(click, at: point)
             return .clicked
         case .action(let action):
+            // Chrome answers success to an action it does not list, as a page's press is until its full tree is on, and does nothing.
+            let reader = AXReader(deadline: .now + .milliseconds(50), messagingTimeout: 0.05)
+            guard reader.actions(of: element).contains(action) else { return .covered }
             let error = AX.perform(action, on: element)
             return error == .success ? .pressed : .failed(error)
         case .none:
