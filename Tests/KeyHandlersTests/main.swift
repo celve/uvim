@@ -89,6 +89,7 @@ let everyone = ["editor", "navigation"]
     expect(first.handlers.grab(ending, in: app) { _ in } && first.press().isEmpty, "nor do later handlers see it")
 
     let held = Bench()
+    expect(held.press() == everyone && held.press(app, press(3, repeats: true)) == everyone, "with no grab a consumed key repeats as ever")
     held.duringKey = { held.handlers.release(held.navigation) }
     expect(held.grab() && held.press() == ["navigation"])
     held.consumes = false
