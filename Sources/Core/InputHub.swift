@@ -10,8 +10,8 @@ public final class InputHub {
     public typealias Token = KeyHandlers.Token
     public typealias GrabLoss = KeyHandlers.GrabLoss
 
-    /// When a key last went on to an app, which may have moved the focus.
-    public private(set) var lastPassedAt: CFAbsoluteTime = 0
+    /// Called in the tap's callback for each key an app gets, which may move the focus, and after keys the tap missed.
+    public var onPass: (() -> Void)?
 
     private let handlers = KeyHandlers()
     private var grabWatch: Timer?
@@ -105,7 +105,7 @@ public final class InputHub {
 
     /// Keys went by unseen while the tap was off, so what a grab's holder has read of them is incomplete.
     fileprivate func reenable() {
-        lastPassedAt = CFAbsoluteTimeGetCurrent()
+        onPass?()
         handlers.lose(.tapReset)
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
     }
@@ -114,7 +114,7 @@ public final class InputHub {
     fileprivate func dispatch(_ type: CGEventType, _ event: CGEvent) -> Bool {
         guard let keyEvent = KeyEvent(cgType: type, cgEvent: event) else { return false }
         let consume = handlers.dispatch(keyEvent, in: Self.surroundings)
-        if !consume { lastPassedAt = CFAbsoluteTimeGetCurrent() }
+        if !consume { onPass?() }
         return consume
     }
 }

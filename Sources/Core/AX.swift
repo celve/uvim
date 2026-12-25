@@ -429,8 +429,12 @@ public enum AX {
 
     /// The node holding the selection's start in `element`'s page, which Chromium answers from any element of the page.
     public static func caretNode(of element: AXUIElement) -> AXUIElement? {
-        guard let selection = textMarkerRange(copyAttribute(element, kAXSelectedTextMarkerRangeAttribute)) else { return nil }
-        return node(at: AXTextMarkerRangeCopyStartMarker(selection), in: element)
+        copyAttribute(element, kAXSelectedTextMarkerRangeAttribute).flatMap { caretNode(selection: $0, in: element) }
+    }
+
+    /// `caretNode(of:)` for a selection already read.
+    public static func caretNode(selection: AnyObject, in element: AXUIElement) -> AXUIElement? {
+        textMarkerRange(selection).flatMap { node(at: AXTextMarkerRangeCopyStartMarker($0), in: element) }
     }
 
     /// The field's start marker, from which `markerLength(from:to:end:in:)` measures.

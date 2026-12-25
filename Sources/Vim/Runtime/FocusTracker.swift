@@ -79,13 +79,19 @@ public final class FocusTracker {
 
     /// Whether navigation is on in an app; nil while it is off everywhere, which keeps Vim-Off apps free of observers and reads.
     public var navigates: ((_ bundleID: String?) -> Bool)? {
-        didSet { trackingChanged() }
+        didSet {
+            InputHub.shared.onPass = navigates == nil ? nil : { [weak self] in self?.focusMayMove() }
+            trackingChanged()
+            focusMayMove()
+        }
     }
 
-    /// What had focus at the last resolve and in which app, where navigation is on and nothing is bound.
+    /// What had focus at `kindReadAt` and in which app, where navigation is on and nothing is bound.
     private var unbound: (kind: FocusKind, pid: pid_t)?
-    private var activatedAt: CFAbsoluteTime = 0
-    private var clickedAt: CFAbsoluteTime = 0
+    private var kindReadAt: CFAbsoluteTime = 0
+    /// The last key an app got, click, app switch or menu.
+    private var movedAt: CFAbsoluteTime = 0
+    private var kindReadScheduled = false
 
     private var appObserver: AXObserver?
     private var observedPid: pid_t = 0
@@ -141,7 +147,7 @@ public final class FocusTracker {
             matching: [.leftMouseUp, .rightMouseUp, .otherMouseUp]
         ) { _ in
             MainActor.assumeIsolated { [weak self] in
-                self?.clickedAt = CFAbsoluteTimeGetCurrent()
+                self?.focusMayMove()
                 self?.onPointerAction?()
                 self?.scheduleReverify()
             }
@@ -169,36 +175,69 @@ public final class FocusTracker {
     /// focus without telling anyone.
     public func bindingForKeydown() -> Binding? {
         if let binding { return binding }
-        guard tracking, CFAbsoluteTimeGetCurrent() - lastResolveAt >= 0.15 else { return nil }
-        resolveAndPublish(revalidateGate: false)
+        guard enabled, CFAbsoluteTimeGetCurrent() - lastResolveAt >= 0.15 else { return nil }
+        resolveAndPublish(revalidateGate: false, inKeyPath: true)
         return binding
     }
 
-    /// What has focus for the key in hand, at no more than `bindingForKeydown`'s cost; unknown or stale reads as editable.
+    /// What has focus for the key in hand; unknown or stale reads as editable.
+    ///
+    /// No accessibility call unless navigation may take the key, and then one lookup at most every 150 ms: focus can move unannounced.
     public func focusKindForKeydown() -> FocusKind {
         guard navigates != nil, !menuOpen else { return .unboundEditable }
-        if bindingForKeydown() != nil { return .boundField }
-        let movedAt = max(InputHub.shared.lastPassedAt, activatedAt, clickedAt)
+        if binding == nil, settledKind == .other, CFAbsoluteTimeGetCurrent() - kindReadAt >= 0.15 {
+            resolveAndPublish(revalidateGate: false)
+        }
+        return binding == nil ? settledKind : .boundField
+    }
+
+    private var settledKind: FocusKind {
         let kind = FocusKind.current(
-            unbound?.kind, settled: lastResolveAt - movedAt,
+            unbound?.kind, settled: kindReadAt - movedAt,
             inFront: unbound?.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier
         )
         guard kind == .other else { return kind }
         // The monitor hears of a button only on its release, and later than the window server does.
         let sincePress = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown)
-        return FocusKind.current(kind, settled: lastResolveAt - (CFAbsoluteTimeGetCurrent() - sincePress), inFront: true)
+        return FocusKind.current(kind, settled: kindReadAt - (CFAbsoluteTimeGetCurrent() - sincePress), inFront: true)
+    }
+
+    private func focusMayMove() {
+        guard navigates != nil else { return }
+        movedAt = CFAbsoluteTimeGetCurrent()
+        scheduleKindRead(in: Self.kindReadDelay)
+    }
+
+    /// Longer than the gap between typed letters, so steady typing waits it out unread.
+    private static let kindReadDelay = 0.25
+
+    /// Reads what has focus once `kindReadDelay` has passed since it last could move, outside the tap's callback.
+    private func scheduleKindRead(in delay: Double) {
+        guard !kindReadScheduled else { return }
+        kindReadScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            MainActor.assumeIsolated { [weak self] in
+                guard let self else { return }
+                self.kindReadScheduled = false
+                let left = self.movedAt + Self.kindReadDelay - CFAbsoluteTimeGetCurrent()
+                guard left <= 0 else { return self.scheduleKindRead(in: left) }
+                guard self.binding == nil, let front = NSWorkspace.shared.frontmostApplication,
+                      self.navigates?(front.bundleIdentifier) == true else { return }
+                self.reverify(force: true, inKeyPath: false)
+            }
+        }
     }
 
     /// One synchronous re-resolution with a full gate re-check (secure /
     /// enabled flips included). The rate limit absorbs Esc autorepeat.
-    public func reverify(force: Bool = false) {
+    public func reverify(force: Bool = false, inKeyPath: Bool = true) {
         guard tracking else { return }
         guard !menuOpen else {
             heldWhileMenuOpen = true
             return
         }
         guard force || CFAbsoluteTimeGetCurrent() - lastResolveAt >= 0.1 else { return }
-        resolveAndPublish(revalidateGate: true)
+        resolveAndPublish(revalidateGate: true, inKeyPath: inKeyPath)
     }
 
     /// Debounced reverify — the mouse monitor's entry: lets focus land after
@@ -210,7 +249,7 @@ public final class FocusTracker {
             MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 self.reverifyScheduled = false
-                self.reverify(force: true)
+                self.reverify(force: true, inKeyPath: false)
             }
         }
     }
@@ -316,10 +355,15 @@ public final class FocusTracker {
 
     // MARK: - The resolve (the moved rebind body)
 
-    private func resolveAndPublish(revalidateGate: Bool) {
+    /// `inKeyPath` leaves out what only navigation reads, so a key costs Vim's lookup what it did.
+    private func resolveAndPublish(revalidateGate: Bool, inKeyPath: Bool = false) {
         // A menu choice can ask before `start`, which waits for Accessibility.
         guard started else { return }
-        unbound = nil
+        let readsKind = navigates != nil && !inKeyPath
+        if readsKind {
+            unbound = nil
+            kindReadAt = CFAbsoluteTimeGetCurrent()
+        }
         guard tracking else {
             publish(nil)
             return
@@ -330,12 +374,12 @@ public final class FocusTracker {
         // covering fields AX cannot see). ⌃[ reverifies through here, so
         // engage-time coverage is free.
         guard !SecureInput.isActive else {
-            unbound = (.secure, 0)
+            if readsKind { unbound = (.secure, 0) }
             publish(nil)
             return
         }
         let focused = AX.focusedElement()
-        wakeFrontApp(unlessNamed: focused)
+        if readsKind { wakeFrontApp(unlessNamed: focused) }
         guard let reported = focused, let pid = AX.ownerPID(of: reported) else {
             publishForcedOrNil()   // nothing resolves — the forced fallback's home turf
             return
@@ -350,6 +394,7 @@ public final class FocusTracker {
                 teardownObserver()
                 return
             }
+            guard readsKind else { return }
             retargetObserver(to: pid)
             let element = typingTarget(of: reported)
             readKind(of: element, gate: FieldProber.gate(element), pid: pid, bundleID: bundleID)
@@ -364,7 +409,7 @@ public final class FocusTracker {
             let gate = FieldProber.gate(element)
             if gate.engageable { return }
             reportDenial(gate, fresh: false, pid: pid)
-            readKind(of: element, gate: gate, pid: pid, bundleID: bundleID)
+            if readsKind { readKind(of: element, gate: gate, pid: pid, bundleID: bundleID) }
             publishForcedOrNil()   // the bound element lost the gate
             return
         }
@@ -374,7 +419,7 @@ public final class FocusTracker {
         let gate = FieldProber.gate(element)
         guard gate.engageable else {
             reportDenial(gate, fresh: true, pid: pid)
-            readKind(of: element, gate: gate, pid: pid, bundleID: bundleID)
+            if readsKind { readKind(of: element, gate: gate, pid: pid, bundleID: bundleID) }
             publishForcedOrNil()   // the fresh element fails the gate
             return
         }
@@ -577,6 +622,7 @@ public final class FocusTracker {
     private func menuTracking(began: Bool) {
         menuDepth = max(0, menuDepth + (began ? 1 : -1))
         guard !menuOpen else { return }
+        focusMayMove()
         Diag.menuClosed(epoch, held: heldWhileMenuOpen)
         guard heldWhileMenuOpen else { return }
         heldWhileMenuOpen = false
@@ -588,7 +634,7 @@ public final class FocusTracker {
         guard tracking else { return }
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
-        activatedAt = CFAbsoluteTimeGetCurrent()
+        focusMayMove()
         // Only `.off` stops here — `.forced` must retarget and resolve so
         // forced apps bind at activation, before their first keydown.
         if policy(for: app.bundleIdentifier) == .off, navigates?(app.bundleIdentifier) != true {

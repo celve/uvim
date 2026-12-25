@@ -13,26 +13,32 @@ public enum FocusKind: Equatable, Sendable {
     struct Reading {
         var role: String?
         var isSecure = false
+        var isWeb = false
         /// It lies in an editable element, or is one.
         var inEditable: Bool? = false
-        /// Read for `containers` alone, as a check box or a slider has a settable value too.
+        /// Read for `pageParts` alone, as a check box or a slider has a settable value too.
         var valueSettable: Bool? = false
+        /// The page's caret lies in an editable: Chromium reports an editor's highlighted suggestion as focused, whatever its role.
+        var caretInEditable: Bool? = false
     }
 
-    /// Roles that take no text whatever is in them.
+    /// Roles that take focus themselves and no text.
     private static let controls: Set<String> = [
         "AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle", "AXSlider",
-        "AXTabGroup", "AXList", "AXTable", "AXOutline", "AXBrowser", "AXRow", "AXImage", "AXHeading", "AXStaticText", "AXToolbar",
-        "AXSplitGroup", "AXScrollArea", "AXScrollBar",
+        "AXList", "AXTable", "AXOutline", "AXBrowser",
     ]
 
-    /// Roles a page or an app also gives to what it edits, told by a settable value: Safari's editable page is an `AXWebArea`.
-    static let containers: Set<String> = ["AXWebArea", "AXGroup", "AXCell", "AXWindow", "AXSheet"]
+    /// Proven only in a page: a native view that takes text and tells Accessibility nothing reads as the window or container around it.
+    static let pageParts: Set<String> = [
+        "AXWebArea", "AXGroup", "AXCell", "AXRow", "AXStaticText", "AXImage", "AXHeading", "AXTabGroup", "AXToolbar",
+    ]
 
     static func of(_ reading: Reading) -> FocusKind {
         if reading.isSecure { return .secure }
-        guard let role = reading.role, reading.inEditable == false,
-              controls.contains(role) || containers.contains(role) && reading.valueSettable == false else { return .unboundEditable }
+        guard let role = reading.role, reading.inEditable == false, reading.caretInEditable == false,
+              controls.contains(role) || reading.isWeb && pageParts.contains(role) && reading.valueSettable == false else {
+            return .unboundEditable
+        }
         return .other
     }
 
