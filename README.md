@@ -270,6 +270,8 @@ puts the pointer back where it was. uvim beeps when it finds nothing to click or
 - A clickable part of a page that does not tell Accessibility so gets no label, and while Chrome's find bar is
   open only the browser's own buttons do.
 - A click on something that another app's window covers does nothing in Chromium pages.
+- The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
+- While navigation is on, uvim takes ⌘⇧Space before an app that has it as a shortcut of its own, such as Warp.
 - The first labels in a Chromium browser or an Electron app switch on its accessibility tree, until it quits.
 
 </details>
