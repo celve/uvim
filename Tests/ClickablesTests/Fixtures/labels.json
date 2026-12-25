@@ -1,0 +1,33 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [{"frame": [[0, 0], [800, 600]], "isTarget": true}],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[0, 0], [800, 600]], "children": ["outline", "table", "page", "plain search", "menu search"]},
+    "outline": {"role": "AXOutline", "frame": [[0, 100], [240, 400]], "children": ["labelled row", "named row", "row of buttons"]},
+    "labelled row": {"role": "AXRow", "subrole": "AXOutlineRow", "frame": [[0, 100], [240, 32]], "children": ["labelled cell"]},
+    "labelled cell": {"role": "AXCell", "frame": [[10, 100], [210, 32]], "children": ["label"]},
+    "label": {"role": "AXButton", "frame": [[16, 104], [64, 24]]},
+    "named row": {"role": "AXRow", "subrole": "AXOutlineRow", "frame": [[0, 132], [240, 32]], "children": ["named cell"]},
+    "named cell": {"role": "AXCell", "frame": [[10, 132], [210, 32]], "children": ["name", "eject"]},
+    "name": {"role": "AXStaticText", "frame": [[46, 139], [96, 18]]},
+    "eject": {"role": "AXButton", "frame": [[196, 138], [20, 20]]},
+    "row of buttons": {"role": "AXRow", "subrole": "AXOutlineRow", "frame": [[0, 164], [240, 32]], "children": ["cell of buttons"]},
+    "cell of buttons": {"role": "AXCell", "frame": [[10, 164], [210, 32]], "children": ["first", "second"]},
+    "first": {"role": "AXButton", "frame": [[16, 168], [32, 24]]},
+    "second": {"role": "AXButton", "frame": [[56, 168], [32, 24]]},
+    "table": {"role": "AXTable", "frame": [[300, 100], [400, 64]], "children": ["wide row"]},
+    "wide row": {"role": "AXRow", "frame": [[300, 100], [400, 32]], "children": ["text cell", "button cell"]},
+    "text cell": {"role": "AXCell", "frame": [[300, 100], [200, 32]]},
+    "button cell": {"role": "AXCell", "frame": [[510, 100], [190, 32]], "children": ["install"]},
+    "install": {"role": "AXButton", "frame": [[640, 104], [48, 24]]},
+    "page": {"role": "AXWebArea", "frame": [[300, 200], [400, 100]], "children": ["tree row"]},
+    "tree row": {"role": "AXRow", "subrole": "AXOutlineRow", "frame": [[300, 200], [400, 32]], "children": ["web button"]},
+    "web button": {"role": "AXButton", "frame": [[310, 204], [48, 24]]},
+    "plain search": {"role": "AXTextField", "subrole": "AXSearchField", "frame": [[300, 400], [224, 28]], "children": ["magnifier", "clear"]},
+    "magnifier": {"role": "AXButton", "frame": [[304, 402], [24, 24]], "actions": ["AXPress"]},
+    "clear": {"role": "AXButton", "frame": [[498, 402], [24, 24]], "actions": ["AXPress"]},
+    "menu search": {"role": "AXTextField", "subrole": "AXSearchField", "frame": [[300, 450], [224, 28]], "children": ["recent searches"]},
+    "recent searches": {"role": "AXButton", "frame": [[304, 452], [28, 24]], "actions": ["AXShowMenu", "AXPress"]}
+  }
+}

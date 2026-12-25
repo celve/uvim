@@ -22,6 +22,14 @@ enum Deduplication {
             }
         }
 
+        // A button that is all a native row holds is its label; it stays unless a click on the row lands on it.
+        for index in found.indices where kept[index] && found[index].kind == .button && found[index].visit.isAlone {
+            for outer in found.ancestors(of: index, by: \.target)
+                where found[outer].kind == .row && found[outer].front == found[index].front && !bounds[index].contains(hitPoints[outer]) {
+                kept[outer] = false
+            }
+        }
+
         for index in found.indices where kept[index] {
             kept[index] = !found.ancestors(of: index, by: \.target).contains { outer in
                 kept[outer] && found[index].front == found[outer].front && bounds[outer].insetBy(dx: -1, dy: -1).contains(bounds[index])
