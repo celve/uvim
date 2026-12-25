@@ -227,7 +227,7 @@ public final class NavController {
             for budget in Self.budgets {
                 scan = await scanner.scan(pid: pid, budget: budget)
                 guard !Task.isCancelled else { return }
-                if scan?.scrollAreas.isEmpty == false || scan?.isCutShort != true { break }
+                if scan?.lacksAreas != true { break }
             }
             guard let self else { return }
             let scrolls = self.pending?.scrolls ?? []
@@ -238,7 +238,7 @@ public final class NavController {
     }
 
     private func keepAreas(of scan: Scan<ElementHandle>?, of pid: pid_t) {
-        areas = scan.map { (pid, $0, .now) }
+        areas = scan.flatMap { $0.lacksAreas && !$0.scrollAreas.isEmpty ? nil : (pid, $0, .now) }
     }
 
     private func post(_ scroll: NavReducer.Scroll) {
@@ -264,6 +264,8 @@ public final class NavController {
 private extension Scan {
     /// Worth scanning again: time ran out, or Chromium had yet to list its page.
     var isCutShort: Bool { stats.stop == .budget || stats.lacksPage }
+    /// Cut short before it had a scroll area whose window it could tell, as a scroll needs.
+    var lacksAreas: Bool { isCutShort && scrollAreas.allSatisfy { windows(of: $0.id) == [] } }
 }
 
 private extension NavReducer.Click {

@@ -56,6 +56,14 @@ public actor ClickableScanner {
             let stack = ScreenWindows.stack()
             occluders = window.frame.flatMap { ScreenWindows.occluders(above: $0, of: pid, in: stack, screens: screens, hits: hits) }
             stages.covers = listing.duration(to: .now)
+            var own = window.frame.flatMap { stack.number(of: pid, frame: $0) }
+            // Several alike: asked before the walk, which may take all of the scan's time.
+            if own == nil, let occluders, let frame = window.frame {
+                var shown = Region(frame, within: screens)
+                occluders.flatMap(\.drawn).forEach { shown.subtract($0) }
+                own = source.number(of: window.element, at: shown.hitPoint, in: pid)
+                if !stack.windows.contains(where: { $0.number == own && $0.isLike(frame, of: pid) }) { own = nil }
+            }
             scan = TreeWalk.untilPage {
                 TreeWalk.scan(
                     from: ElementHandle(element: window.element), source: source.nodes, screens: screens,
@@ -72,14 +80,9 @@ public actor ClickableScanner {
             scan.settle(under: occluders ?? [], hits: hits)
             stages.covers += checking.duration(to: .now)
             scan.root = ElementHandle(element: window.element)
-            if !stack.windows.isEmpty {
-                scan.identify(window.frame, of: pid, under: occluders ?? [], in: stack) {
-                    source.isWindow(of: $0, at: $1, in: pid) ? ScreenWindows.number(at: $1, behind: 0) : nil
-                }
-            }
-            if scan.stats.stop == .complete, reader.pastDeadline, scan.clickables.contains(where: { scan.windows(of: $0.id) == [] }) {
-                scan.stats.stop = .budget
-            }
+            let numbers = (occluders ?? []).map { stack.number(of: pid, frame: $0.window) } + [own]
+            let isTold = stack.windows.isEmpty || scan.identify(numbers) { source.number(of: source.window(of: $0.element), at: $1, in: pid) }
+            if !isTold, scan.stats.stop == .complete, reader.pastDeadline { scan.stats.stop = .budget }
             scan.isUndisturbed = { [frame = window.frame, near = stack.near(window.frame, except: getpid())] in
                 ScreenWindows.stack().near(frame, except: getpid()) == near
             }

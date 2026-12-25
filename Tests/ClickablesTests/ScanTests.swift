@@ -202,22 +202,18 @@ func testOverlays() {
     behind.expect(["popover button", "menu item", "far button"], "a window behind a popover does not cover it")
     precondition(behind.scrollAreas["popover scroll"] != nil, "nor its scroll areas")
     behind.reject(["beside the popover"], "a window behind a popover still covers the window under both")
-    let scanned = CGRect(x: 0, y: 0, width: 1000, height: 800)
-    func windows(alike: [CGRect], frame: CGRect? = scanned, confirmed: Int?) -> [[Int]?] {
-        let above = [(menu, 7), (popover, 7), (panel, 1)].enumerated().map { WindowStack.Window(number: 11 + $0, pid: $1.1, frame: $1.0.window) }
-        let stack = WindowStack(windows: above + alike.enumerated().map { WindowStack.Window(number: 14 + $0, pid: 7, frame: $1) })
+    func windows(_ numbers: [Int?], confirmed: Int?) -> (isTold: Bool, numbers: [[Int]?]) {
         var scan = behind.scan
-        scan.identify(frame, of: 7, under: [menu, popover, panel], in: stack) { node, point in
-            precondition(node == "far button" && point == behind.targets[node]!.hitPoint, "only a window that is not told by its frame is asked about")
+        let isTold = scan.identify(numbers) { node, point in
+            precondition(node == "far button" && point == behind.targets[node]!.hitPoint, "only a window without a number is asked about, at a target of its own")
             return confirmed
         }
-        return ["menu item", "popover button", "far button"].map { scan.windows(of: behind.targets[$0]!.id) }
+        return (isTold, ["menu item", "popover button", "far button"].map { scan.windows(of: behind.targets[$0]!.id) })
     }
-    precondition(windows(alike: [scanned], confirmed: nil) == [[11], [12], [14]], "each target is in the window that drew it")
-    precondition(windows(alike: [scanned, scanned], confirmed: 15) == [[11], [12], [15]], "of two windows alike, it is the one the app confirms")
-    for (alike, frame) in [([scanned, scanned], scanned), ([], scanned), ([scanned], nil)] {
-        precondition(windows(alike: alike, frame: frame, confirmed: nil) == [[11], [12], []], "and none when it confirms none")
-    }
+    precondition(windows([11, 12, 13, 14], confirmed: nil) == (true, [[11], [12], [14]]), "each target is in the window that drew it")
+    precondition(windows([11, 12, nil, 14], confirmed: nil) == (true, [[11], [12], [14]]), "a window that drew no target needs no number")
+    precondition(windows([11, 12, 13, nil], confirmed: 15) == (true, [[11], [12], [15]]), "a window without one has the one that is confirmed")
+    precondition(windows([11, 12, 13, nil], confirmed: nil) == (false, [[11], [12], []]), "and none when none is")
     precondition(behind.scan.windows(of: behind.targets["far button"]!.id) == nil, "a scan without a list of windows says so")
     let inFront = FixtureScan("popover", occluders: [panel, menu, popover])
     inFront.reject(["popover button", "beside the popover"], "a window in front of a popover covers it")

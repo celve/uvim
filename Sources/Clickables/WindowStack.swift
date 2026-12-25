@@ -42,6 +42,12 @@ struct WindowStack: Equatable {
     /// AX does not name its window's number, so the frontmost one of that process and frame is taken.
     func position(of pid: Int32, frame: CGRect) -> Int? { windows.firstIndex { $0.isLike(frame, of: pid) } }
 
+    /// The number of the only window of that process and frame.
+    func number(of pid: Int32, frame: CGRect) -> Int? {
+        let alike = windows.filter { $0.isLike(frame, of: pid) }
+        return alike.count == 1 ? alike[0].number : nil
+    }
+
     /// The windows that reach into `frame`, or all when it is nil, but those of `own`.
     func near(_ frame: CGRect?, except own: Int32) -> WindowStack {
         WindowStack(windows: windows.filter { $0.pid != own && frame.map($0.frame.intersects) != false })
@@ -106,14 +112,15 @@ private extension CGRect {
 }
 
 extension Scan {
-    /// Finds which window drew what, by its frame. Where the app has several of that frame, or none, `confirm` tells the number from an element and its point.
-    mutating func identify(_ frame: CGRect?, of pid: Int32, under occluders: [Occluder], in stack: WindowStack, confirm: (Node, CGPoint) -> Int?) {
+    /// Keeps the number of each window above, front to back, and of the scanned one. Where that is nil, `confirm` tells it from an element there and its point.
+    /// False when that left something found in a window without a number.
+    mutating func identify(_ numbers: [Int?], confirm: (Node, CGPoint) -> Int?) -> Bool {
         let points = clickables.map { ($0.id.index, $0.hitPoint) } + scrollAreas.map { ($0.id.index, $0.hitPoint) }
-        windows = (occluders.map(\.window) + [frame]).enumerated().map { front, frame in
-            let alike = stack.windows.filter { window in frame.map { window.isLike($0, of: pid) } == true }.map(\.number)
-            if alike.count == 1 { return alike }
-            return points.first { fronts[$0.0] == front }.flatMap { confirm(nodes[$0.0], $0.1) }.map { [$0] } ?? []
+        let told = numbers.enumerated().map { front, number in
+            number ?? points.first { fronts[$0.0] == front }.flatMap { confirm(nodes[$0.0], $0.1) }
         }
+        windows = told.map { $0.map { [$0] } ?? [] }
+        return points.allSatisfy { told[fronts[$0.0]] != nil }
     }
 
     /// Drops what sits under something drawn by a window with a clear middle, unless what gave way to it does not, and says when tests ran out before or here.

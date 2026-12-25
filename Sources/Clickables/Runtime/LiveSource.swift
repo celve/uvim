@@ -89,13 +89,14 @@ final class LiveSource {
         return nil
     }
 
-    /// Whether the app says that its window at `point` is the one `node` is in; false once the scan is out of time.
-    func isWindow(of node: ElementHandle, at point: CGPoint, in pid: pid_t) -> Bool {
-        func window(_ element: AXUIElement) -> AXUIElement? { batch([kAXWindowAttribute], of: element).element(0) }
-        guard let own = window(node.element),
-              let hit = call(\.readTime, { reader.element(at: point, of: AXUIElementCreateApplication(pid)) }) else { return false }
-        return CFEqual(window(hit) ?? hit, own)
+    /// The window at `point`, if the app says that it is `window`; nil too once the scan is out of time.
+    func number(of window: AXUIElement?, at point: CGPoint, in pid: pid_t) -> Int? {
+        guard let window, let hit = call(\.readTime, { reader.element(at: point, of: AXUIElementCreateApplication(pid)) }),
+              CFEqual(self.window(of: hit) ?? hit, window) else { return nil }
+        return ScreenWindows.number(at: point, behind: 0)
     }
+
+    func window(of element: AXUIElement) -> AXUIElement? { timed(\.readTime) { batch([kAXWindowAttribute], of: element).element(0) } }
 
     /// A long table's or list's children without those scrolled away, which would each cost a read to find out.
     private func visible(_ children: [AXUIElement], of element: AXUIElement) -> [AXUIElement] {
