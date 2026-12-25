@@ -1,0 +1,112 @@
+import CoreGraphics
+
+typealias Effect = NavReducer.Effect
+
+func targets(_ count: Int, epoch: UInt64 = 1) -> [Clickable] {
+    (0..<count).map {
+        Clickable(id: ClickableID(epoch: epoch, index: $0),
+                  frame: CGRect(x: $0 * 10, y: 0, width: 9, height: 9), hitPoint: .zero,
+                  kind: .button, role: "AXButton", subrole: nil, title: nil, inWebContent: false)
+    }
+}
+
+for (count, length, shortCount) in [(0, 1, 0), (1, 1, 1), (9, 1, 9), (10, 1, 8),
+                                     (81, 2, 81), (82, 2, 80), (2000, 3, 570)] {
+    let names = Hint.labels(count: count).sorted()
+    precondition(names.count == count)
+    precondition(names.filter { $0.count == length }.count == shortCount)
+    for name in names {
+        precondition((length...length + 1).contains(name.count))
+        precondition(name.allSatisfy { "asdfghjkl".contains($0) })
+    }
+    for (a, b) in zip(names, names.dropFirst()) { precondition(!b.hasPrefix(a)) }
+}
+
+let batch = targets(500)
+let refreshed = targets(500, epoch: 2).reversed()
+let clock = ContinuousClock()
+var first = [Hint]()
+var second = [Hint]()
+let initial = clock.measure { first = Hint.assign(batch) }
+let refresh = clock.measure { second = Hint.assign(Array(refreshed), keeping: first) }
+precondition(first.count == 500 && second.count == 500)
+for (a, b) in zip(first, second) {
+    precondition(a.text == b.text && a.target.frame == b.target.frame && b.target.id.epoch == 2)
+}
+print("500 targets, initial \(initial), rescan \(refresh)")
+precondition(initial < .milliseconds(5) && refresh < .milliseconds(5))
+
+let one = targets(1)
+let enter: [Effect] = [.takeKeys, .scan(1)]
+let leave: [Effect] = [.hide, .releaseKeys]
+let escape = "\u{1b}"
+let backspace = "\u{7f}"
+let clicks: [(String, Mods, NavReducer.Click)] = [
+    ("f", [], .left), ("F", .shift, .command), ("D", .shift, .double),
+    ("r", [], .right), (" ", [.command, .shift], .left)
+]
+for (text, mods, action) in clicks {
+    var nav = NavReducer()
+    let field = text == " "
+    if !field { precondition(nav.key(text, mods: mods, editable: true) == nil) }
+    precondition(nav.key(text, mods: mods, editable: field) == enter)
+    precondition(nav.key(text, mods: mods, editable: field, isRepeat: true) == [])
+    precondition(nav.key("a", mods: .command) == nil)
+    precondition(nav.scanned(1, targets: one) == [.show(Hint.assign(one))])
+    precondition(nav.key("a", editable: field) == leave + [.click(one[0], action)])
+    precondition(nav.state == .idle)
+}
+
+var nav = NavReducer()
+let scrolls: [(String, NavReducer.Scroll)] = [
+    ("j", .down), ("k", .up), ("h", .left), ("l", .right),
+    ("d", .halfDown), ("u", .halfUp), ("G", .bottom)
+]
+for (key, direction) in scrolls {
+    let mods: Mods = key == "G" ? .shift : []
+    precondition(nav.key(key, mods: mods, editable: true) == nil)
+    precondition(nav.key(key, mods: mods) == [.scroll(direction)])
+}
+for mods: Mods in [.command, .control, .option, .fn, .shift, [.command, .shift, .option]] {
+    precondition(nav.key("f", mods: mods) == nil)
+    precondition(nav.key(" ", mods: mods) == nil)
+}
+precondition(nav.key("g", editable: true) == nil)
+precondition(nav.key("g") == [] && nav.state == .pendingG)
+precondition(nav.key("g", isRepeat: true) == [])
+precondition(nav.key("g") == [.scroll(.top)])
+precondition(nav.key("g") == [] && nav.key("j") == [.scroll(.down)])
+precondition(nav.key("g") == [] && nav.key("x") == nil && nav.state == .idle)
+precondition(nav.key("g") == [] && nav.key(escape) == [] && nav.state == .idle)
+
+precondition(nav.key("f") == enter)
+precondition(nav.key(escape) == [.releaseKeys])
+precondition(nav.scanned(1, targets: one) == [])
+precondition(nav.key("f") == [.takeKeys, .scan(2)])
+precondition(nav.scanned(1, targets: one) == [])
+precondition(nav.scanned(2, targets: []) == [.releaseKeys])
+precondition(nav.key("f") == [.takeKeys, .scan(3)])
+let ten = targets(10)
+let old = Hint.assign(ten)
+precondition(nav.scanned(3, targets: ten) == [.show(old)])
+precondition(nav.key("l") == [.narrow("l")])
+precondition(nav.key(backspace) == [.narrow("")])
+precondition(nav.key("l") == [.narrow("l")])
+let more = targets(11, epoch: 2)
+let expanded = Hint.assign(more.reversed(), keeping: old)
+precondition(expanded.dropLast().map(\.target.frame) == ten.map(\.frame))
+precondition(nav.scanned(3, targets: more.reversed()) == leave)
+
+for key in [escape, "x", "a"] {
+    var run = NavReducer()
+    precondition(run.key("f") == enter)
+    precondition(run.scanned(1, targets: ten) == [.show(old)])
+    precondition(run.key("l") == [.narrow("l")])
+    let updated = targets(10, epoch: 3)
+    let hints = Hint.assign(updated)
+    precondition(run.scanned(1, targets: updated.reversed()) == [.show(hints), .narrow("l")])
+    let click: [Effect] = key == "a" ? [.click(updated[8], .left)] : []
+    precondition(run.key(key) == leave + click)
+    precondition(run.state == .idle)
+}
+print("Navigation tests passed")
