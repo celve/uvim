@@ -20,7 +20,7 @@ public final class NavController {
     private let overlay = LabelOverlay()
     private let chord = Prefs.navigationChord
     private let takesBareKeys: () -> Bool
-    /// Told the window that labels go up in, and nil when they go.
+    /// Told each window that labels go up in, and nil on `stop()`: forgetting one asks its app, which a key must not wait for.
     public var onLabelled: ((AXUIElement?) -> Void)?
     private var reducer = NavReducer()
     private var token: InputHub.Token?
@@ -52,6 +52,7 @@ public final class NavController {
 
     public func stop() {
         interrupt("stopped")
+        onLabelled?(nil)
         token.map(InputHub.shared.unregister)
         token = nil
         observers.forEach { $0.center.removeObserver($0.token) }
@@ -141,7 +142,6 @@ public final class NavController {
 
     private func releaseKeys() {
         token.map(InputHub.shared.release)
-        onLabelled?(nil)
         scanning?.cancel()
         scanning = nil
         mouseMonitor.map(NSEvent.removeMonitor)

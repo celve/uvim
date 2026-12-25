@@ -74,7 +74,7 @@ public final class FocusTracker {
     public var onPointerAction: (() -> Void)?
     /// Fired when the followed app says its focus or focused window changed.
     public var onFocusNotice: (() -> Void)?
-    /// The window under the labels, whose closing is a focus notice too: an app's last one closes without any other.
+    /// The window labelled last, whose closing is a focus notice too: an app's last one closes without any other.
     public var labelled: AXUIElement? {
         didSet {
             oldValue.map { unobserve(kAXUIElementDestroyedNotification, on: $0) }

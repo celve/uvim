@@ -116,7 +116,7 @@ public final class Controller {
         set { tracker.onFocusNotice = newValue }
     }
 
-    /// Hears the window under navigation's labels close, as a focus notice; nil once they are gone.
+    /// Hears the window of navigation's latest labels close, as a focus notice.
     public func follow(labelled window: AXUIElement?) { tracker.labelled = window }
 
     /// What has focus for the key in hand; navigation may take a bare one only at `.other`.
