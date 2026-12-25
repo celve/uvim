@@ -32,7 +32,7 @@ ifneq ($(and $(SIGN),$(filter dist publish,$(MAKECMDGOALS))),)
 $(error SIGN is for local builds: installs keep their grants only under project.yml's identity)
 endif
 
-.PHONY: all gen build run release dist publish clean distclean test test-clickables test-pasteboard test-beliefs test-prefs test-tap test-keys test-appcast test-help
+.PHONY: all gen build run release dist publish clean distclean test test-clickables test-overlay test-pasteboard test-beliefs test-prefs test-tap test-keys test-appcast test-help
 
 all: build
 
@@ -76,6 +76,12 @@ test-clickables:
 	@$(DERIVED)/clickables-test
 	@$(DERIVED)/clickables-test --corpus > $(DERIVED)/hits.txt
 	@python3 scripts/hints-lab/score.py --test $(DERIVED)/hits.txt
+
+# Where labels go on screens of any arrangement: no window, no grant.
+test-overlay:
+	@mkdir -p $(DERIVED)
+	@swiftc -o $(DERIVED)/overlay-test Sources/Overlay/LabelLayout.swift Tests/OverlayTests/main.swift
+	@$(DERIVED)/overlay-test
 
 # The register paste's pasteboard loan, on a private named pasteboard: needs a login session, no grant.
 test-pasteboard:
