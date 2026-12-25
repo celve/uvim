@@ -417,6 +417,7 @@ The Xcode project is generated from [`project.yml`](project.yml) by XcodeGen and
 | `make build`     | Generate, then build Debug to `build/Build/Products/Debug/uvim.app`  |
 | `make run`       | Build, then launch the Debug `uvim.app`                              |
 | `make test`      | Run the pure engine's tests: no Xcode project, no permissions        |
+| `make test-clickables` | Run the pure Clickables tests with no Xcode project or permissions |
 | `make test-pasteboard` | Run the pasteboard loan's tests on a private pasteboard: no permissions |
 | `make test-beliefs` | Run the beliefs file's tests in a temporary directory: no permissions |
 | `make test-prefs` | Run the Normal Mode Key's, update channels' and first command's tests, which store nothing: no permissions |
@@ -451,7 +452,7 @@ xcodebuild -project uvim.xcodeproj -scheme uvim -configuration Debug \
 
 ```
 uvim/
-├── project.yml                 # XcodeGen spec — 2 framework targets + the app
+├── project.yml                 # XcodeGen spec — 3 framework targets + the app
 ├── Makefile                    # gen / build / run / test / release / dist / publish / clean / …
 ├── Info.plist                  # Sparkle's feed and key, merged into the generated plist
 ├── uvim.entitlements           # intentionally empty — uvim runs non-sandboxed
@@ -475,6 +476,9 @@ uvim/
 │   │                           #   capability config (Surface, CapabilityConfig,
 │   │                           #   CapabilitySeeds), SecureInput, LoginItem, Log.
 │   │                           #   NO Keychain in uvim's copy.
+│   ├── Clickables/             # Clickables framework (→ Core) — a window's visible click
+│   │                           #   targets and scroll areas, from a tree of AX nodes (pure; not in the app yet)
+│   │   └── Runtime/            #   ClickableScanner: scans an app's focused window off the main thread
 │   ├── Vim/                    # Vim framework (→ Core) — modal editing:
 │   │   ├── Key,Model,Raw,      #   pure engine (no AppKit/AX; `make test` compiles this):
 │   │   │   Logical,Physical,   #   the keystroke gate, vocabulary, parsing + key
@@ -491,6 +495,7 @@ uvim/
 │                               #   AppModel, and Updater (Sparkle)
 ├── Tests/
 │   ├── VimEngineTests/         # `make test`: the engine driven through Sim, as preconditions
+│   ├── ClickablesTests/        # `make test-clickables`: the walk and its rules on made-up windows (Fixtures/)
 │   ├── PasteboardTests/        # `make test-pasteboard`: the paste's loan on a private pasteboard
 │   ├── BeliefsTests/           # `make test-beliefs`: the beliefs file in a temporary directory
 │   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key, update channels and first command
@@ -513,6 +518,14 @@ pure engine (everything under `Sources/Vim` except `Runtime/`) has no AppKit/AX 
 unit-tested standalone via `make test`, with the pure Core files the Makefile lists. Only the app
 links [Sparkle](https://sparkle-project.org), pinned to an exact version in `project.yml`.
 
+The app scheme also builds `Clickables → Core`. The app does not yet embed the framework.
+`make test-clickables` compiles the pure files under `Sources/Clickables` (excluding `Runtime/`)
+along with Core's scan deadline checks, and scans the windows in `Tests/ClickablesTests/Fixtures`,
+one JSON file each, in the format `Fixture.swift` describes. `ClickableScanner`, in `Runtime/`, runs the
+same walk on live AX reads and logs one line of counts and timings per scan under the `clickables` category.
+Its first scan of a Chromium browser or an Electron app switches the app's accessibility tree on, which stays
+on until the app quits. It asks their pages for what a click could reach rather than reading every element.
+
 </details>
 
 <details>
@@ -526,7 +539,7 @@ links [Sparkle](https://sparkle-project.org), pinned to an exact version in `pro
 - **Release** (`make release`, `make dist`, `make publish`) signs with the team's **Developer ID
   Application** certificate, which is what Apple's notary service takes: under the hardened runtime,
   with a secure timestamp, and without `get-task-allow`, the entitlement that lets other processes
-  attach a debugger. That holds for the app, both frameworks and Sparkle's helpers. The style is
+  attach a debugger. That holds for the app, its embedded frameworks and Sparkle's helpers. The style is
   `Manual` because Xcode's automatic signing cannot use Developer ID.
 
 [`uvim.entitlements`](uvim.entitlements) stays empty under the hardened runtime too: Accessibility is a

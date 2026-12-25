@@ -32,12 +32,14 @@ ifneq ($(and $(SIGN),$(filter dist publish,$(MAKECMDGOALS))),)
 $(error SIGN is for local builds: installs keep their grants only under project.yml's identity)
 endif
 
-.PHONY: all gen build run release dist publish clean distclean test test-pasteboard test-beliefs test-prefs test-tap test-keys test-appcast test-help
+.PHONY: all gen build run release dist publish clean distclean test test-clickables test-pasteboard test-beliefs test-prefs test-tap test-keys test-appcast test-help
 
 all: build
 
 # The pure engine: everything under Sources/Vim but Runtime/, the only home for AppKit/AX code.
 VIM_PURE := $(shell find Sources/Vim -name '*.swift' -not -path '*/Runtime/*')
+
+CLICKABLES_PURE := $(shell find Sources/Clickables -name '*.swift' -not -path '*/Runtime/*')
 
 # Sources/Core is NOT swept: most of it is UserDefaults- or AX-bound. Files are
 # listed here one at a time, and only when they are pure enough to link against
@@ -53,6 +55,13 @@ test:
 	@mkdir -p $(DERIVED)
 	@swiftc -j$(JOBS) -o $(DERIVED)/vim-engine-test $(VIM_PURE) $(CORE_PURE) Tests/VimEngineTests/*.swift
 	@$(DERIVED)/vim-engine-test
+
+test-clickables:
+	@mkdir -p $(DERIVED)
+	@swiftc -j$(JOBS) -o $(DERIVED)/clickables-test $(CLICKABLES_PURE) Sources/Core/AXReader.swift Tests/ClickablesTests/*.swift
+	@$(DERIVED)/clickables-test
+	@$(DERIVED)/clickables-test --corpus > $(DERIVED)/hits.txt
+	@python3 scripts/hints-lab/score.py --test $(DERIVED)/hits.txt
 
 # The register paste's pasteboard loan, on a private named pasteboard: needs a login session, no grant.
 test-pasteboard:
