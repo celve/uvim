@@ -96,7 +96,7 @@ public enum Prefs {
         set { UserDefaults.standard.set(newValue, forKey: navigationEnabledKey) }
     }
 
-    /// Starts navigation from inside a text field: ⌘⇧Space until the user picks another, which cannot be a key that types.
+    /// Starts navigation from inside a text field: ⌘⇧Space until the user picks another, which cannot be a key alone or with Shift.
     public static var navigationChord: KeyChord {
         get {
             guard let stored = UserDefaults.standard.dictionary(forKey: navigationChordKey),

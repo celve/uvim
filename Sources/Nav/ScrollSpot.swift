@@ -10,13 +10,12 @@ struct ScrollSpot: Equatable {
 
     /// `pointer` is nil when it is over another app's window.
     init?(among areas: [ScrollArea], pointer: CGPoint?) {
-        func size(_ area: ScrollArea) -> CGFloat { area.visible.width * area.visible.height }
-        if let pointer, let under = areas.filter({ $0.visible.contains(pointer) }).min(by: { size($0) < size($1) }) {
-            (point, height) = (pointer, under.visible.height)
-        } else if let largest = areas.max(by: { size($0) < size($1) }) {
-            (point, height) = (largest.hitPoint, largest.visible.height)
-        } else {
-            return nil
+        func size(_ area: ScrollArea) -> CGFloat { area.visible.reduce(0) { $0 + $1.width * $1.height } }
+        let under = pointer.flatMap { pointer in
+            areas.filter { $0.visible.contains { $0.contains(pointer) } }.min { size($0) < size($1) }
         }
+        guard let area = under ?? areas.max(by: { size($0) < size($1) }) else { return nil }
+        point = under == nil ? area.hitPoint : pointer ?? area.hitPoint
+        height = area.visible.reduce(CGRect.null) { $0.union($1) }.height
     }
 }

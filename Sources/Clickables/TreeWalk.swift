@@ -142,7 +142,7 @@ public enum TreeWalk {
         }
         for index in areas.indices {
             areas[index].cover(with: overlays)
-            areas[index].visible = areas[index].region.bounds
+            areas[index].visible = areas[index].region.pieces
         }
         let targets = Deduplication.targets(among: found)
         let scrollers = Deduplication.scrollers(among: areas)
@@ -246,8 +246,8 @@ struct Candidate<Node> {
     let reading: Reading<Node>
     let frame: CGRect
     var region: Region
-    /// The region's bounds before anything inside this is taken out of it; set for a scroll area.
-    var visible = CGRect.null
+    /// The region's pieces before anything inside this is taken out of it; set for a scroll area.
+    var visible: [CGRect] = []
     var kind = Clickable.Kind.generic
     /// Whether this is a search field's magnifier that opens no menu, so a click on it goes to the field.
     var isMagnifier = false

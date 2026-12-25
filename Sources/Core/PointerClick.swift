@@ -37,9 +37,10 @@ public struct PointerClick: Equatable, Sendable {
     }
 
     /// `top` is the process whose window is frontmost at the point, nil when none is there; `owners` are those the target may belong to.
-    func route(top: pid_t?, owners: Set<pid_t>) -> Route {
+    /// `isShown` is false when its own window has something else at its place, whose menu WebKit would show for the target's.
+    func route(top: pid_t?, owners: Set<pid_t>, isShown: Bool = true) -> Route {
         if let top, owners.contains(top) { return .mouse }
-        guard count == 1, flags.isEmpty else { return .none }
+        guard count == 1, flags.isEmpty, button == .left || isShown else { return .none }
         return .action(button == .left ? kAXPressAction : kAXShowMenuAction)
     }
 }

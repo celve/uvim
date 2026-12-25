@@ -185,14 +185,15 @@ public final class NavController {
     private func click(_ target: Clickable, _ click: NavReducer.Click) {
         guard let shown, let element = shown.scan.node(target.id)?.element else { return }
         areas = nil
+        clicking?.cancel()
         clicking = Task {
             let point = await ClickAim.point(on: target, element, in: shown.pid)
             guard !Task.isCancelled else { return }
-            let outcome = point.map { Pointer.click(click.pointerClick, at: $0, on: element, in: shown.pid) }
-            Self.log.debug("click on \(target.role, privacy: .public): \(outcome.map { "\($0)" } ?? "out of reach", privacy: .public)")
+            let outcome = Pointer.click(click.pointerClick, at: point, on: element, in: shown.pid)
+            Self.log.debug("click on \(target.role, privacy: .public): \("\(outcome)", privacy: .public)")
             switch outcome {
             case .clicked, .pressed: break
-            case .covered, .failed, nil: NSSound.beep()
+            case .covered, .failed: NSSound.beep()
             }
         }
     }

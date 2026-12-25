@@ -27,8 +27,8 @@ public struct Clickable: Identifiable, Equatable, Sendable {
 public struct ScrollArea: Identifiable, Equatable, Sendable {
     public let id: ClickableID
     public let frame: CGRect
-    /// What shows of it, scroll areas inside it included.
-    public let visible: CGRect
+    /// What shows of it, scroll areas inside it included, as rectangles that do not overlap.
+    public let visible: [CGRect]
     public let hitPoint: CGPoint
 }
 
