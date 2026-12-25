@@ -48,6 +48,7 @@ public enum TreeWalk {
         var found: [Candidate<Node>] = []
         var areas: [Candidate<Node>] = []
         var overlays: [Overlay] = []
+        var rows: [OutlineRow] = []
         var seen: Set<Node> = [window]
         var isStandard = false, isChromium = false, hasPage = false
         let display = screens.reduce(CGRect.null) { $0.union($1) }
@@ -55,7 +56,7 @@ public enum TreeWalk {
         // Read first: an overlay covers the rest, so a budget stop should keep its targets.
         var pendingInOverlays: ArraySlice<Visit<Node>> = []
 
-        while let visit = pendingInOverlays.popFirst() ?? pending.popFirst() {
+        while var visit = pendingInOverlays.popFirst() ?? pending.popFirst() {
             if now() >= deadline { break }
             if stats.nodes >= limits.nodes { stats.stop = .nodeCap; break }
             let reading = source.read(visit.node)
@@ -69,8 +70,21 @@ public enum TreeWalk {
 
             // Hosts report empty frames for containers whose children are visible, so one says nothing about where they are.
             let frame = reading.frame.flatMap { $0.isEmpty ? nil : $0 }
+            let isNativeRow = reading.role == "AXRow" && !visit.inWebContent
+            if isNativeRow, reading.subrole == "AXOutlineRow", let frame, frame.intersects(visit.clip) {
+                rows.append(OutlineRow(outline: visit.parent, height: frame.height))
+                visit.row = rows.count - 1
+            } else if let row = visit.row {
+                rows[row].add(role: reading.role, frame: frame)
+            }
             var below = visit
             below.depth += 1
+            below.parent = stats.nodes
+            if ["AXButton", "AXSheet", "AXPopover", "AXMenu", "AXWebArea"].contains(reading.role) { below.row = nil }
+            let fills = isNativeRow ? visit.depth : ["AXCell", "AXGroup"].contains(reading.role) ? visit.fills : nil
+            below.fills = reading.children.count == 1 ? fills : nil
+            // With its clear button too, nothing says which of the two is the magnifier.
+            below.searchField = reading.subrole == "AXSearchField" && !visit.inWebContent && reading.children.count == 1 ? frame : nil
             below.inWebContent = visit.inWebContent || reading.role == "AXWebArea"
             below.parentRole = reading.role
             if let frame {
@@ -79,7 +93,7 @@ public enum TreeWalk {
                     below.clip = display.intersection(frame)
                     let opener = visit.overlay.flatMap { overlays[$0].front }
                     let own = occluders[..<(opener ?? occluders.endIndex)].nearest(to: frame)
-                    overlays.append(Overlay(frame: frame, parent: visit.overlay, front: own ?? opener, hasWindow: own != nil))
+                    overlays.append(Overlay(frame: frame, parent: visit.overlay, front: own ?? opener, hasWindow: own != nil, isSheet: reading.role == "AXSheet"))
                     below.overlay = overlays.count - 1
                 } else if ["AXWindow", "AXScrollArea", "AXWebArea"].contains(reading.role) || visit.parentRole == "AXSplitGroup" {
                     below.clip = visit.clip.intersection(frame)
@@ -96,7 +110,7 @@ public enum TreeWalk {
                         areas.append(candidate)
                         below.scroller = areas.count - 1
                     }
-                    if reading.enabled != false, let kind = kind(of: candidate, source: source, stats: &stats, expired: { now() >= deadline }) {
+                    if reading.enabled != false, let kind = kind(of: &candidate, source: source, stats: &stats, expired: { now() >= deadline }) {
                         candidate.kind = kind
                         found.append(candidate)
                         below.target = found.count - 1
@@ -120,7 +134,12 @@ public enum TreeWalk {
         // Chromium calls every window that holds a page standard, and none of its dialogs and bubbles.
         stats.lacksPage = isStandard && isChromium && !hasPage
 
-        for index in found.indices { found[index].cover(with: overlays) }
+        // A walk cut short has not read what every row holds.
+        let headings = stats.stop == .complete ? OutlineRow.headings(among: rows) : []
+        for index in found.indices {
+            found[index].cover(with: overlays)
+            if let row = found[index].visit.row, headings.contains(row), found[index].kind != .button { found[index].hide() }
+        }
         for index in areas.indices { areas[index].cover(with: overlays) }
         let targets = Deduplication.targets(among: found)
         let scrollers = Deduplication.scrollers(among: areas)
@@ -142,18 +161,24 @@ public enum TreeWalk {
     }
 
     private static func kind<Node>(
-        of candidate: Candidate<Node>, source: NodeSource<Node>, stats: inout Scan<Node>.Stats, expired: () -> Bool
+        of candidate: inout Candidate<Node>, source: NodeSource<Node>, stats: inout Scan<Node>.Stats, expired: () -> Bool
     ) -> Clickable.Kind? {
+        let node = candidate.visit.node
+        func ask<Answer>(_ call: (Node) -> Answer) -> Answer? {
+            if expired() { return nil }
+            stats.extraReads += 1
+            return call(node)
+        }
         let role = candidate.reading.role
         switch Classifier.verdict(role: role, subrole: candidate.reading.subrole, inWebContent: candidate.visit.inWebContent) {
+        case .target(.button):
+            if let field = candidate.visit.searchField, candidate.frame.midX < field.midX {
+                candidate.isMagnifier = ask(source.actions)?.contains("AXShowMenu") == false
+            }
+            return .button
         case .target(let kind): return kind
         case .never: return nil
         case .ambiguous:
-            func ask<Answer>(_ call: (Node) -> Answer) -> Answer? {
-                if expired() { return nil }
-                stats.extraReads += 1
-                return call(candidate.visit.node)
-            }
             guard let actions = ask(source.actions), Classifier.isClickable(
                 role: role, inWebContent: candidate.visit.inWebContent, actions: actions, isFocusable: { ask(source.isFocusable) ?? false }
             ) else { return nil }
@@ -169,6 +194,14 @@ struct Visit<Node> {
     var clip: CGRect
     var inWebContent = false
     var parentRole: String?
+    /// The parent's place in the order of reading.
+    var parent = 0
+    /// The native outline row this is or is in, unless inside a button, overlay or page there.
+    var row: Int?
+    /// The depth of the native row that this is all of, through cells and groups.
+    var fills: Int?
+    /// The frame of the native search field that holds only this.
+    var searchField: CGRect?
     /// Indexes of the nearest overlay, target and scroll or web area above it.
     var overlay: Int?
     var target: Int?
@@ -183,6 +216,7 @@ struct Overlay {
     let front: Int?
     /// Whether that occluder is its own, and so already hides what is behind it.
     let hasWindow: Bool
+    let isSheet: Bool
 }
 
 private extension ArraySlice<Occluder> {
@@ -210,6 +244,10 @@ struct Candidate<Node> {
     let frame: CGRect
     var region: Region
     var kind = Clickable.Kind.generic
+    /// Whether this is a search field's magnifier that opens no menu, so a click on it goes to the field.
+    var isMagnifier = false
+    /// The place in the list of the target this gives way to, unless a last test finds that one covered.
+    var winner: Int?
     /// How many occluders are in front of the window that draws it.
     var front = 0
 
@@ -219,8 +257,14 @@ struct Candidate<Node> {
         return region.isTargetable && region.area >= room * TreeWalk.minimumShare
     }
 
+    mutating func hide() { region.subtract(frame) }
+
     /// Takes away what an overlay hides, unless this is inside it or both opened side by side.
     mutating func cover(with overlays: [Overlay]) {
+        // A sheet blocks all it opened from but these two buttons, which still take clicks.
+        if !["AXMinimizeButton", "AXZoomButton"].contains(reading.subrole), overlays.contains(where: { $0.isSheet && $0.parent == visit.overlay }) {
+            return hide()
+        }
         for overlay in overlays where !overlay.hasWindow && (visit.overlay == nil || overlays.chain(from: overlay.parent).contains(visit.overlay!)) {
             region.subtract(overlay.frame)
         }
@@ -229,19 +273,24 @@ struct Candidate<Node> {
 
 extension Scan {
     init(window: CGRect, epoch: UInt64, targets: [Candidate<Node>], areas: [Candidate<Node>], stats: Stats) {
+        func clickable(_ target: Candidate<Node>, at index: Int) -> Clickable {
+            Clickable(
+                id: ClickableID(epoch: epoch, index: index), frame: target.frame, hitPoint: target.region.hitPoint, kind: target.kind,
+                role: target.reading.role ?? "", subrole: target.reading.subrole, title: target.reading.title,
+                inWebContent: target.visit.inWebContent
+            )
+        }
+        let places = targets.indices, all = targets + areas
         self.init(
             window: window, epoch: epoch,
-            clickables: targets.enumerated().map { index, target in
-                Clickable(
-                    id: ClickableID(epoch: epoch, index: index), frame: target.frame, hitPoint: target.region.hitPoint, kind: target.kind,
-                    role: target.reading.role ?? "", subrole: target.reading.subrole, title: target.reading.title,
-                    inWebContent: target.visit.inWebContent
-                )
-            },
+            clickables: places.filter { targets[$0].winner == nil }.map { clickable(targets[$0], at: $0) },
             scrollAreas: areas.enumerated().map { index, area in
                 ScrollArea(id: ClickableID(epoch: epoch, index: targets.count + index), frame: area.frame, hitPoint: area.region.hitPoint)
             },
-            stats: stats, nodes: (targets + areas).map(\.visit.node), fronts: (targets + areas).map(\.front)
+            standIns: Dictionary(uniqueKeysWithValues: places.compactMap { place in
+                targets[place].winner.map { ($0, clickable(targets[place], at: place)) }
+            }),
+            stats: stats, nodes: all.map(\.visit.node), fronts: all.map(\.front)
         )
     }
 }
