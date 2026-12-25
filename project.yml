@@ -78,6 +78,20 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.celve.uvim.Clickables
         GENERATE_INFOPLIST_FILE: YES
 
+  Nav:
+    type: framework
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Sources/Nav
+    dependencies:
+      - target: Core
+      - target: Clickables
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.celve.uvim.Nav
+        GENERATE_INFOPLIST_FILE: YES
+
   uvim-scan:
     type: tool
     platform: macOS
@@ -155,6 +169,7 @@ schemes:
       targets:
         uvim: all
         Clickables: all
+        Nav: all
     run:
       config: Debug
     archive:
