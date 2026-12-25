@@ -302,3 +302,32 @@ func testTypingTarget() {
     precondition(target(of: pageButton, bound: menuInput, refocus: pageButton) == pageButton && targetLookups == 1)
     precondition(target(of: deadRow, bound: plainInput, refocus: menuRow) == deadRow && targetLookups == 2, "another field's row")
 }
+
+// MARK: - What has focus, for navigation's bare keys
+
+func testFocusKind() {
+    func kind(_ role: String?, secure: Bool = false, inEditable: Bool? = false, valueSettable: Bool? = false) -> FocusKind {
+        FocusKind.of(FocusKind.Reading(role: role, isSecure: secure, inEditable: inEditable, valueSettable: valueSettable))
+    }
+    for role in ["AXButton", "AXLink", "AXList", "AXTable", "AXOutline", "AXWebArea", "AXGroup", "AXWindow"] {
+        precondition(kind(role) == .other, "\(role) takes no text")
+        precondition(kind(role, inEditable: true) == .unboundEditable, "\(role) inside an editable")
+        precondition(kind(role, inEditable: nil) == .unboundEditable, "\(role) whose ancestor read failed")
+    }
+    for role in TypingTarget.textRoles.union(["AXIncrementor", "AXMenuItem", "AXLayoutArea", "AXUnknown", "AXMadeUp"]) {
+        precondition(kind(role) == .unboundEditable, "\(role) takes text, or may")
+    }
+    precondition(kind(nil) == .unboundEditable, "a failed read")
+    precondition(kind("AXWebArea", valueSettable: true) == .unboundEditable, "Safari's editable page")
+    precondition(kind("AXCell", valueSettable: nil) == .unboundEditable, "a container whose settable read failed")
+    precondition(kind("AXCheckBox", valueSettable: true) == .other, "a control's settable value is its state")
+    precondition(kind("AXTextField", secure: true) == .secure && kind(nil, secure: true) == .secure)
+
+    precondition(FocusKind.current(.other, inFront: true, settled: 0.1) == .other)
+    precondition(FocusKind.current(.other, inFront: true, settled: 0.05) == .unboundEditable, "focus may still be moving")
+    precondition(FocusKind.current(.other, inFront: true, settled: -3) == .unboundEditable, "read before the key or click that may have moved it")
+    precondition(FocusKind.current(.other, inFront: false, settled: 9) == .unboundEditable, "another app is in front")
+    precondition(FocusKind.current(nil, inFront: true, settled: 9) == .unboundEditable, "nothing read")
+    precondition(FocusKind.current(.secure, inFront: false, settled: 0) == .secure)
+    precondition(FocusKind.current(.unboundEditable, inFront: true, settled: 9) == .unboundEditable)
+}

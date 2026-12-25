@@ -16,9 +16,15 @@ public enum NormalModeKey: String, CaseIterable, Sendable {
 /// surface. First resident: the per-app vim policy, consulted by the
 /// runtime at *binding* time (never per keystroke).
 public enum Prefs {
-    static let disabledIDsKey = "disabledBundleIDs"
-    static let disabledPrefixesKey = "disabledBundleIDPrefixes"
-    static let enabledIDsKey = "enabledBundleIDs"
+    static let vimOff = AppList(
+        disabledIDsKey: "disabledBundleIDs", disabledPrefixesKey: "disabledBundleIDPrefixes", enabledIDsKey: "enabledBundleIDs"
+    )
+    static let navigationOff = AppList(
+        disabledIDsKey: "navigationDisabledBundleIDs", disabledPrefixesKey: "navigationDisabledBundleIDPrefixes",
+        enabledIDsKey: "navigationEnabledBundleIDs"
+    )
+    static let navigationEnabledKey = "navigationEnabled"
+    static let navigationChordKey = "navigationChord"
     static let forcedIDsKey = "forcedBundleIDs"
     static let normalModeKeyKey = "normalModeKey"
     static let receivesBetaUpdatesKey = "receivesBetaUpdates"
@@ -44,15 +50,29 @@ public enum Prefs {
     ]
     static let seedDisabledPrefixes = ["com.jetbrains."]
 
+    /// Canvases, which have nothing to label and use bare letters as tools.
+    static let seedCanvasIDs = [
+        "com.figma.Desktop",
+        "com.bohemiancoding.sketch3",
+        "com.adobe.Photoshop",
+        "com.adobe.illustrator",
+        "com.electron.realtimeboard",   // Miro
+        "org.blenderfoundation.blender",
+    ]
+    static let seedCanvasPrefixes = ["com.seriflabs.affinity"]
+
     /// Seeds apply until the user writes a key; a written key then owns its
     /// value, so removals of seeded entries persist. (Trade-off: future seed
     /// additions won't reach users who have written the key.)
     public static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
-            disabledIDsKey: seedDisabledIDs,
-            disabledPrefixesKey: seedDisabledPrefixes,
-            enabledIDsKey: [String](),
+            vimOff.disabledIDsKey: seedDisabledIDs,
+            vimOff.disabledPrefixesKey: seedDisabledPrefixes,
+            vimOff.enabledIDsKey: [String](),
             forcedIDsKey: [String](),   // forced is opt-in: never seeded
+            navigationOff.disabledIDsKey: seedDisabledIDs + seedCanvasIDs,
+            navigationOff.disabledPrefixesKey: seedDisabledPrefixes + seedCanvasPrefixes,
+            navigationOff.enabledIDsKey: [String](),
         ])
     }
 
@@ -68,6 +88,35 @@ public enum Prefs {
     public static var receivesBetaUpdates: Bool {
         get { UserDefaults.standard.bool(forKey: receivesBetaUpdatesKey) }
         set { UserDefaults.standard.set(newValue, forKey: receivesBetaUpdatesKey) }
+    }
+
+    /// Keyboard navigation, off until the user opts in.
+    public static var navigationEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: navigationEnabledKey) }
+        set { UserDefaults.standard.set(newValue, forKey: navigationEnabledKey) }
+    }
+
+    /// Starts navigation from inside a text field: ⌘⇧Space until the user picks another.
+    public static var navigationChord: KeyChord {
+        get {
+            guard let stored = UserDefaults.standard.dictionary(forKey: navigationChordKey),
+                  let keyCode = stored["keyCode"] as? Int, let mods = stored["mods"] as? Int else {
+                return KeyChord(keyCode: 49, mods: [.command, .shift])
+            }
+            return KeyChord(keyCode: keyCode, mods: Mods(rawValue: mods))
+        }
+        set {
+            UserDefaults.standard.set(["keyCode": newValue.keyCode, "mods": newValue.mods.rawValue], forKey: navigationChordKey)
+        }
+    }
+
+    /// Whether navigation may run in an app, whatever Vim does there; an app without a bundle ID follows the switch alone.
+    public static func navigates(in bundleID: String?) -> Bool {
+        navigationEnabled && !(bundleID.map(navigationOff.contains) ?? false)
+    }
+
+    public static func setNavigates(_ navigates: Bool, in bundleID: String) {
+        navigationOff.set(!navigates, for: bundleID)
     }
 
     /// Set the first time uvim enters Normal mode, which ticks the last step of the Help window's Get Started.
@@ -105,30 +154,41 @@ public enum Prefs {
         UserDefaults.standard.set(forced, forKey: forcedIDsKey)
     }
 
-    public static func isDisabled(bundleID: String) -> Bool {
-        matches(bundleID,
-                exact: stringArray(disabledIDsKey),
-                prefixes: stringArray(disabledPrefixesKey),
-                exceptions: stringArray(enabledIDsKey))
-    }
+    public static func isDisabled(bundleID: String) -> Bool { vimOff.contains(bundleID) }
 
-    public static func setDisabled(_ disabled: Bool, for bundleID: String) {
-        var exact = stringArray(disabledIDsKey)
-        var exceptions = stringArray(enabledIDsKey)
-        if disabled {
-            exceptions.removeAll { $0 == bundleID }
-            if !exact.contains(bundleID) { exact.append(bundleID) }
-        } else {
-            exact.removeAll { $0 == bundleID }
-            // A prefix-disabled app (JetBrains family) can only be re-enabled
-            // by exception — the prefix itself stays.
-            if stringArray(disabledPrefixesKey).contains(where: { bundleID.hasPrefix($0) }),
-               !exceptions.contains(bundleID) {
-                exceptions.append(bundleID)
-            }
+    public static func setDisabled(_ disabled: Bool, for bundleID: String) { vimOff.set(disabled, for: bundleID) }
+
+    /// The apps a feature is off in, as three stored lists.
+    struct AppList {
+        let disabledIDsKey: String
+        let disabledPrefixesKey: String
+        let enabledIDsKey: String
+
+        func contains(_ bundleID: String) -> Bool {
+            matches(bundleID,
+                    exact: stringArray(disabledIDsKey),
+                    prefixes: stringArray(disabledPrefixesKey),
+                    exceptions: stringArray(enabledIDsKey))
         }
-        UserDefaults.standard.set(exact, forKey: disabledIDsKey)
-        UserDefaults.standard.set(exceptions, forKey: enabledIDsKey)
+
+        func set(_ disabled: Bool, for bundleID: String) {
+            var exact = stringArray(disabledIDsKey)
+            var exceptions = stringArray(enabledIDsKey)
+            if disabled {
+                exceptions.removeAll { $0 == bundleID }
+                if !exact.contains(bundleID) { exact.append(bundleID) }
+            } else {
+                exact.removeAll { $0 == bundleID }
+                // A prefix-disabled app (JetBrains family) can only be re-enabled
+                // by exception — the prefix itself stays.
+                if stringArray(disabledPrefixesKey).contains(where: { bundleID.hasPrefix($0) }),
+                   !exceptions.contains(bundleID) {
+                    exceptions.append(bundleID)
+                }
+            }
+            UserDefaults.standard.set(exact, forKey: disabledIDsKey)
+            UserDefaults.standard.set(exceptions, forKey: enabledIDsKey)
+        }
     }
 
     /// The pure matching core: exceptions override prefix families, never an

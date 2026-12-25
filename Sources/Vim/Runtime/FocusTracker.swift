@@ -14,7 +14,8 @@ import Core
 /// keystroke where a stale verdict has teeth.
 ///
 /// The per-app disable list gates here, at binding time: a disabled app gets
-/// no observer and no binding, so its every keystroke passes with zero work.
+/// no observer and no binding, so its every keystroke passes with zero work,
+/// unless navigation is on there and needs to know what has focus.
 @MainActor
 public final class FocusTracker {
     public struct Binding {
@@ -76,6 +77,15 @@ public final class FocusTracker {
     /// Here, not on the controller: the gate events below fire where nothing is published.
     public private(set) var epoch: UInt64 = 0
 
+    /// Whether navigation is on in an app; nil while it is off everywhere, which keeps Vim-Off apps free of observers and reads.
+    public var navigates: ((_ bundleID: String?) -> Bool)? {
+        didSet { trackingChanged() }
+    }
+
+    /// What had focus at the last resolve and in which app, where navigation is on and nothing is bound.
+    private var unbound: (kind: FocusKind, pid: pid_t)?
+    private var activatedAt: CFAbsoluteTime = 0
+
     private var appObserver: AXObserver?
     private var observedPid: pid_t = 0
     /// Exact (element, notification) pairs successfully registered — torn
@@ -97,6 +107,7 @@ public final class FocusTracker {
     }
     private var lastDenial: Denial?
     private var enabled = true
+    private var tracking: Bool { enabled || navigates != nil }
     private var started = false
     private var menuTokens: [NSObjectProtocol] = []
     /// Menus tracking in this process; a host may move its focus while uvim's own status menu is open (Slack, LIN-3754).
@@ -139,9 +150,12 @@ public final class FocusTracker {
     public func setEnabled(_ enabled: Bool) {
         guard self.enabled != enabled else { return }
         self.enabled = enabled
-        if enabled {
-            lastResolveAt = 0
-            resolveAndPublish(revalidateGate: true)
+        trackingChanged()
+    }
+
+    private func trackingChanged() {
+        if tracking {
+            refreshPolicy()
         } else {
             publish(nil)
             teardownObserver()
@@ -153,15 +167,28 @@ public final class FocusTracker {
     /// focus without telling anyone.
     public func bindingForKeydown() -> Binding? {
         if let binding { return binding }
-        guard enabled, CFAbsoluteTimeGetCurrent() - lastResolveAt >= 0.15 else { return nil }
+        guard tracking, CFAbsoluteTimeGetCurrent() - lastResolveAt >= 0.15 else { return nil }
         resolveAndPublish(revalidateGate: false)
         return binding
+    }
+
+    /// What has focus for the key in hand, at no more than `bindingForKeydown`'s cost; unknown or stale reads as editable.
+    public func focusKindForKeydown() -> FocusKind {
+        guard navigates != nil, !menuOpen else { return .unboundEditable }
+        if bindingForKeydown() != nil { return .boundField }
+        let clicked = [CGEventType.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp]
+            .map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? 0
+        let movedAt = max(InputHub.shared.lastPassedAt, activatedAt, CFAbsoluteTimeGetCurrent() - clicked)
+        return FocusKind.current(
+            unbound?.kind, inFront: unbound?.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            settled: lastResolveAt - movedAt
+        )
     }
 
     /// One synchronous re-resolution with a full gate re-check (secure /
     /// enabled flips included). The rate limit absorbs Esc autorepeat.
     public func reverify(force: Bool = false) {
-        guard enabled else { return }
+        guard tracking else { return }
         guard !menuOpen else {
             heldWhileMenuOpen = true
             return
@@ -173,7 +200,7 @@ public final class FocusTracker {
     /// Debounced reverify — the mouse monitor's entry: lets focus land after
     /// the click; the app's own AX notification corrects any race.
     public func scheduleReverify() {
-        guard enabled, !reverifyScheduled else { return }
+        guard tracking, !reverifyScheduled else { return }
         reverifyScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             MainActor.assumeIsolated { [weak self] in
@@ -186,7 +213,7 @@ public final class FocusTracker {
 
     /// The disable list changed: re-evaluate the current binding now.
     public func refreshPolicy() {
-        guard enabled else { return }
+        guard tracking else { return }
         lastResolveAt = 0
         resolveAndPublish(revalidateGate: true)
     }
@@ -288,7 +315,8 @@ public final class FocusTracker {
     private func resolveAndPublish(revalidateGate: Bool) {
         // A menu choice can ask before `start`, which waits for Accessibility.
         guard started else { return }
-        guard enabled else {
+        unbound = nil
+        guard tracking else {
             publish(nil)
             return
         }
@@ -298,19 +326,28 @@ public final class FocusTracker {
         // covering fields AX cannot see). ⌃[ reverifies through here, so
         // engage-time coverage is free.
         guard !SecureInput.isActive else {
+            unbound = (.secure, 0)
             publish(nil)
             return
         }
         guard let reported = AX.focusedElement(), let pid = AX.ownerPID(of: reported) else {
+            wakeFrontApp()
             publishForcedOrNil()   // nothing resolves — the forced fallback's home turf
             return
         }
         // Policy first, before any further AX: an off app gets no binding
         // and no observer. Forced never overrides a real element below —
         // it is a fallback.
-        if policy(for: pid) == .off {
+        let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+        if policy(for: bundleID) == .off {
             publish(nil)
-            teardownObserver()
+            guard navigates?(bundleID) == true else {
+                teardownObserver()
+                return
+            }
+            retargetObserver(to: pid)
+            let element = typingTarget(of: reported)
+            readKind(of: element, gate: FieldProber.gate(element), pid: pid, bundleID: bundleID)
             return
         }
         let element = typingTarget(of: reported)
@@ -322,6 +359,7 @@ public final class FocusTracker {
             let gate = FieldProber.gate(element)
             if gate.engageable { return }
             reportDenial(gate, fresh: false, pid: pid)
+            readKind(of: element, gate: gate, pid: pid, bundleID: bundleID)
             publishForcedOrNil()   // the bound element lost the gate
             return
         }
@@ -331,6 +369,7 @@ public final class FocusTracker {
         let gate = FieldProber.gate(element)
         guard gate.engageable else {
             reportDenial(gate, fresh: true, pid: pid)
+            readKind(of: element, gate: gate, pid: pid, bundleID: bundleID)
             publishForcedOrNil()   // the fresh element fails the gate
             return
         }
@@ -356,6 +395,17 @@ public final class FocusTracker {
         ))
         // After the publish, so it carries its own binding's epoch, not the outgoing one.
         if let walk { Diag.origin(epoch, role: gate.role, walk: walk) }
+    }
+
+    private func readKind(of element: AXUIElement, gate: FieldProber.FieldGate, pid: pid_t, bundleID: String?) {
+        guard navigates?(bundleID) == true else { return }
+        unbound = (FocusKindReads.kind(of: element, gate: gate), pid)
+    }
+
+    /// Chromium and Electron name no focus until something reads their application's role.
+    private func wakeFrontApp() {
+        guard let navigates, let app = NSWorkspace.shared.frontmostApplication, navigates(app.bundleIdentifier) else { return }
+        _ = AX.role(of: AXUIElementCreateApplication(app.processIdentifier))
     }
 
     /// The focused element, or the field typing reaches where Chromium reports that field's highlighted popup row instead.
@@ -432,7 +482,7 @@ public final class FocusTracker {
               app.activationPolicy == .regular,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
               let bundleID = app.bundleIdentifier,
-              Prefs.policy(for: bundleID) == .forced else {
+              policy(for: bundleID) == .forced else {
             publish(nil)
             return
         }
@@ -512,11 +562,8 @@ public final class FocusTracker {
         )
     }
 
-    private func policy(for pid: pid_t) -> VimPolicy {
-        guard let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else {
-            return .auto
-        }
-        return Prefs.policy(for: bundleID)
+    private func policy(for bundleID: String?) -> VimPolicy {
+        enabled ? bundleID.map(Prefs.policy) ?? .auto : .off
     }
 
     // MARK: - Event sources
@@ -532,12 +579,13 @@ public final class FocusTracker {
     }
 
     private func appActivated(_ note: Notification) {
-        guard enabled else { return }
+        guard tracking else { return }
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         // Only `.off` stops here — `.forced` must retarget and resolve so
         // forced apps bind at activation, before their first keydown.
-        if let bundleID = app.bundleIdentifier, Prefs.policy(for: bundleID) == .off {
+        activatedAt = CFAbsoluteTimeGetCurrent()
+        if policy(for: app.bundleIdentifier) == .off, navigates?(app.bundleIdentifier) != true {
             publish(nil)
             teardownObserver()
             return

@@ -1,21 +1,20 @@
+import AppKit
 import CoreGraphics
-import Foundation
 
-/// The one keyboard tap: every handler sees every key on the main run loop, must return at once, and any `true` consumes it.
+/// The one keyboard tap: every handler, or the one holding the grab, sees every key on the main run loop, must return at once, and any `true` consumes it.
 @MainActor
 public final class InputHub {
     public static let shared = InputHub()
 
-    /// Higher priority observes (and so its deferred side effects fire) first.
-    public enum Priority: Int { case editor = 100, trigger = 50 }
+    public typealias Priority = KeyHandlers.Priority
+    public typealias Token = KeyHandlers.Token
+    public typealias GrabLoss = KeyHandlers.GrabLoss
 
-    /// Opaque handle returned by `register`, passed back to `unregister`.
-    public struct Token: Hashable { fileprivate let id: UInt64 }
+    /// When a key last went on to an app, which may have moved the focus.
+    public private(set) var lastPassedAt: CFAbsoluteTime = 0
 
-    private struct Entry { let token: Token; let priority: Priority; let handler: (KeyEvent) -> Bool }
-
-    private var entries: [Entry] = []           // kept sorted by priority, descending
-    private var nextID: UInt64 = 0
+    private let handlers = KeyHandlers()
+    private var grabWatch: Timer?
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var refused = false
@@ -27,9 +26,7 @@ public final class InputHub {
     /// Registers a keystroke handler, and creates the shared tap if Accessibility is granted; the type doc has the contract.
     @discardableResult
     public func register(_ priority: Priority, _ handler: @escaping (KeyEvent) -> Bool) -> Token {
-        let token = Token(id: nextID); nextID &+= 1
-        entries.append(Entry(token: token, priority: priority, handler: handler))
-        entries.sort { $0.priority.rawValue > $1.priority.rawValue }
+        let token = handlers.register(priority, handler)
         installTap()
         return token
     }
@@ -37,8 +34,41 @@ public final class InputHub {
     /// Remove a previously registered handler. Tears the tap down when the
     /// last one leaves.
     public func unregister(_ token: Token) {
-        entries.removeAll { $0.token == token }
-        if entries.isEmpty { teardownTap() }
+        handlers.unregister(token)
+        if handlers.isEmpty { teardownTap() }
+    }
+
+    // MARK: - The exclusive grab
+
+    /// From the next key on, only `token`'s handler sees keys, and an app only those it returns `false` for.
+    /// False without a tap, under secure input or while another handler holds it; `onLoss` reports an end the holder did not ask for.
+    public func grab(_ token: Token, onLoss: @escaping (GrabLoss) -> Void) -> Bool {
+        guard tap != nil, handlers.grab(token, in: Self.surroundings(), onLoss: onLoss) else { return false }
+        if grabWatch == nil { watchGrab() }
+        return true
+    }
+
+    public func release(_ token: Token) { handlers.release(token) }
+
+    /// Secure input stops the keys and is announced nowhere, so only a timer sees it come and go.
+    private func watchGrab() {
+        let timer = Timer(timeInterval: 0.1, repeats: true) { _ in
+            MainActor.assumeIsolated { [weak self] in
+                guard let self else { return }
+                self.handlers.recheck(Self.surroundings())
+                guard !self.handlers.isGrabbed else { return }
+                self.grabWatch?.invalidate()
+                self.grabWatch = nil
+            }
+        }
+        grabWatch = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private static func surroundings() -> KeyHandlers.Surroundings {
+        KeyHandlers.Surroundings(
+            app: NSWorkspace.shared.frontmostApplication?.processIdentifier, secureInput: SecureInput.isActive
+        )
     }
 
     // MARK: - tap lifecycle (one tap, one run-loop source, one re-enable, one attempt)
@@ -46,7 +76,7 @@ public final class InputHub {
     /// Creates the tap once a handler wants it and Accessibility is granted, which may be after launch: the app polls this.
     @discardableResult
     public func installTap() -> TapStanding {
-        guard tapStanding.attempts(wanted: !entries.isEmpty, trusted: AX.ensureTrusted(prompt: false)) else {
+        guard tapStanding.attempts(wanted: !handlers.isEmpty, trusted: AX.ensureTrusted(prompt: false)) else {
             return tapStanding
         }
         // keyDown only: vim consumes key-downs. flagsChanged and keyUp are
@@ -73,15 +103,18 @@ public final class InputHub {
         tap = nil; source = nil
     }
 
-    fileprivate func reenable() { if let tap { CGEvent.tapEnable(tap: tap, enable: true) } }
+    /// Keys went by unseen while the tap was off, so what a grab's holder has read of them is incomplete.
+    fileprivate func reenable() {
+        lastPassedAt = CFAbsoluteTimeGetCurrent()
+        handlers.lose(.tapReset)
+        if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+    }
 
-    /// Build the `KeyEvent` once, fan it out to every handler (observe-all),
-    /// consume if any voted. Iterates a snapshot so a registration from a
-    /// handler can't corrupt the walk.
+    /// Builds the `KeyEvent` once for every handler.
     fileprivate func dispatch(_ type: CGEventType, _ event: CGEvent) -> Bool {
         guard let keyEvent = KeyEvent(cgType: type, cgEvent: event) else { return false }
-        var consume = false
-        for entry in entries { if entry.handler(keyEvent) { consume = true } }   // do NOT short-circuit
+        let consume = handlers.dispatch(keyEvent, in: Self.surroundings)
+        if !consume { lastPassedAt = CFAbsoluteTimeGetCurrent() }
         return consume
     }
 }

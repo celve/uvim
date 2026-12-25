@@ -578,9 +578,14 @@ public enum AX {
 
     /// `rangeSettable` with a failed read as nil rather than false.
     public static func rangeSettability(of element: AXUIElement) -> Bool? {
+        settability(kAXSelectedTextRangeAttribute, of: element)
+    }
+
+    /// Whether an attribute can be set; nil when the read fails.
+    public static func settability(_ attribute: String, of element: AXUIElement) -> Bool? {
         var settable: DarwinBoolean = false
         guard !pastDeadline else { return nil }
-        switch AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &settable) {
+        switch AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) {
         case .success: return settable.boolValue
         case .noValue, .attributeUnsupported: return false
         default: return nil

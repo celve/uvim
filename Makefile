@@ -32,7 +32,7 @@ ifneq ($(and $(SIGN),$(filter dist publish,$(MAKECMDGOALS))),)
 $(error SIGN is for local builds: installs keep their grants only under project.yml's identity)
 endif
 
-.PHONY: all gen build run release dist publish clean distclean test test-clickables test-pasteboard test-beliefs test-prefs test-tap test-keys test-appcast test-help
+.PHONY: all gen build run release dist publish clean distclean test test-clickables test-pasteboard test-beliefs test-prefs test-hub test-tap test-keys test-appcast test-help
 
 all: build
 
@@ -75,11 +75,17 @@ test-beliefs:
 	@swiftc -o $(DERIVED)/beliefs-test $(VIM_PURE) $(CORE_PURE) Sources/Vim/Runtime/Beliefs.swift Tests/BeliefsTests/main.swift
 	@$(DERIVED)/beliefs-test
 
-# The Normal Mode Key's and update channels' default and stored choices, with the argument domain as the store: nothing is written, no grant.
+# The preferences' defaults, seeds and stored choices, in the argument domain and the test's own defaults, removed after: no grant.
 test-prefs:
 	@mkdir -p $(DERIVED)
-	@swiftc -o $(DERIVED)/prefs-test Sources/Core/Prefs.swift Tests/PrefsTests/main.swift
+	@swiftc -o $(DERIVED)/prefs-test Sources/Core/Prefs.swift Sources/Core/Mods.swift Tests/PrefsTests/main.swift
 	@$(DERIVED)/prefs-test
+
+# Which handlers see a key, and what ends an exclusive grab: no tap is created, no grant.
+test-hub:
+	@mkdir -p $(DERIVED)
+	@swiftc -o $(DERIVED)/hub-test Sources/Core/KeyHandlers.swift Sources/Core/KeyEvent.swift Sources/Core/Mods.swift Sources/Core/InputSource.swift Tests/KeyHandlersTests/main.swift
+	@$(DERIVED)/hub-test
 
 # When the keyboard tap may be attempted, as a rule apart from the calls: no tap is created, no grant.
 test-tap:
