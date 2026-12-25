@@ -33,7 +33,7 @@ struct OutlineRow {
     }
 
     /// Whether this, among an outline's taller items, holds nothing or only text that starts well before their labels.
-    private func isHeading(under taller: [OutlineRow]) -> Bool {
+    private func isHeading(under taller: ArraySlice<OutlineRow>) -> Bool {
         guard !taller.isEmpty, !hasMore, taller.allSatisfy({ $0.height >= height + Self.heightGap }) else { return false }
         guard let text else { return button == nil }
         return taller.allSatisfy { item in
@@ -46,7 +46,7 @@ struct OutlineRow {
         var items: [Int: [OutlineRow]] = [:]
         var headings: Set<Int> = []
         for (index, row) in rows.enumerated().sorted(by: { $0.element.height > $1.element.height }) {
-            let taller = items[row.outline, default: []].filter { $0.height > row.height }
+            let taller = items[row.outline, default: []].prefix { $0.height > row.height }
             if row.isHeading(under: taller) { headings.insert(index) } else { items[row.outline, default: []].append(row) }
         }
         return headings

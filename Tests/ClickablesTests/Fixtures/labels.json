@@ -3,7 +3,7 @@
   "windows": [{"frame": [[332, 490], [200, 50]]}, {"frame": [[0, 0], [800, 600]], "isTarget": true}],
   "root": "window",
   "elements": {
-    "window": {"role": "AXWindow", "frame": [[0, 0], [800, 600]], "children": ["outline", "table", "page", "page row", "opener row", "named outer row", "empty search", "filled search", "menu search", "covered search", "mirrored search", "toggle row", "half covered row", "popover on the label", "search under a popover", "popover on the field", "popover in the editor", "editor", "row with a full button"]},
+    "window": {"role": "AXWindow", "frame": [[0, 0], [800, 600]], "children": ["outline", "table", "page", "page row", "opener row", "named outer row", "empty search", "filled search", "menu search", "covered search", "mirrored search", "toggle row", "half covered row", "popover on the label", "search under a popover", "popover on the field", "popover in the editor", "editor", "row with a full button", "card"]},
     "outline": {"role": "AXOutline", "frame": [[0, 100], [240, 400]], "children": ["labelled row", "named row", "row of buttons"]},
     "labelled row": {"role": "AXRow", "subrole": "AXOutlineRow", "frame": [[0, 100], [240, 32]], "children": ["labelled cell"]},
     "labelled cell": {"role": "AXCell", "frame": [[10, 100], [210, 32]], "children": ["label"]},
@@ -57,6 +57,9 @@
     "row with a full button": {"role": "AXRow", "frame": [[560, 530], [200, 32]], "children": ["full button"]},
     "full button": {"role": "AXButton", "frame": [[564, 534], [24, 24]], "children": ["checkbox in the button"]},
     "checkbox in the button": {"role": "AXCheckBox", "frame": [[564, 534], [24, 20.5]]},
+    "card": {"role": "AXGroup", "frame": [[0, 420], [240, 60]], "actions": ["AXPress"], "children": ["card row"]},
+    "card row": {"role": "AXRow", "frame": [[0, 420], [240, 32]], "children": ["card label"]},
+    "card label": {"role": "AXButton", "frame": [[8, 424], [40, 24]]},
     "covered search": {"role": "AXTextField", "subrole": "AXSearchField", "frame": [[300, 500], [224, 28]], "children": ["bare magnifier"]},
     "bare magnifier": {"role": "AXButton", "frame": [[304, 502], [24, 24]], "actions": ["AXPress"]},
     "menu search": {"role": "AXTextField", "subrole": "AXSearchField", "frame": [[300, 450], [224, 28]], "children": ["recent searches"]},

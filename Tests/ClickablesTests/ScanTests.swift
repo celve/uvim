@@ -236,6 +236,8 @@ func testLabels() {
     labels.expect(["toggle row", "toggle"], "a row's only checkbox acts apart from it")
     labels.expect(["half covered row"], "a row stays when its label is covered")
     labels.expect(["row with a full button", "checkbox in the button"], "a row does not give way to a button with no room left")
+    labels.reject(["card row"], "a row in a card gives way to its label too")
+    labels.hit("card", 120, 466, "but a click on the card still misses the row")
     labels.expect(["empty search"], "a search field stays")
     labels.reject(["magnifier"], "and its magnifier is the field")
     labels.expect(["bare magnifier", "magnifier in view"], "a magnifier stays when the field is covered")

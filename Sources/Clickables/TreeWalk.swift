@@ -246,8 +246,8 @@ struct Candidate<Node> {
     var kind = Clickable.Kind.generic
     /// Whether this is a search field's magnifier that opens no menu, so a click on it goes to the field.
     var isMagnifier = false
-    /// The target that gave way to this one, for when a last test finds this one covered; one at most.
-    var standIn: [Candidate] = []
+    /// The place in the list of the target this gives way to, unless a last test finds that one covered.
+    var winner: Int?
     /// How many occluders are in front of the window that draws it.
     var front = 0
 
@@ -280,15 +280,16 @@ extension Scan {
                 inWebContent: target.visit.inWebContent
             )
         }
-        let replaced = targets.indices.filter { !targets[$0].standIn.isEmpty }, standIns = replaced.map { targets[$0].standIn[0] }
-        let all = targets + areas + standIns
+        let places = targets.indices, all = targets + areas
         self.init(
             window: window, epoch: epoch,
-            clickables: targets.enumerated().map { clickable($1, at: $0) },
+            clickables: places.filter { targets[$0].winner == nil }.map { clickable(targets[$0], at: $0) },
             scrollAreas: areas.enumerated().map { index, area in
                 ScrollArea(id: ClickableID(epoch: epoch, index: targets.count + index), frame: area.frame, hitPoint: area.region.hitPoint)
             },
-            standIns: Dictionary(uniqueKeysWithValues: zip(replaced, standIns.enumerated().map { clickable($1, at: targets.count + areas.count + $0) })),
+            standIns: Dictionary(uniqueKeysWithValues: places.compactMap { place in
+                targets[place].winner.map { ($0, clickable(targets[place], at: place)) }
+            }),
             stats: stats, nodes: all.map(\.visit.node), fronts: all.map(\.front)
         )
     }

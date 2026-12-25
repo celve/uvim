@@ -111,7 +111,7 @@ extension Scan {
         clickables = clickables.compactMap { target in
             if !isCovered(target.id, target.hitPoint) { return target }
             return standIns[target.id.index].flatMap { isCovered($0.id, $0.hitPoint) ? nil : $0 }
-        }
+        }.sorted { $0.id.index < $1.id.index }
         scrollAreas.removeAll { isCovered($0.id, $0.hitPoint) }
         stats.unchecked = unchecked
         if stats.stop == .complete, let shortage = hits.shortage { stats.stop = shortage == .budget ? .budget : .hitCap }
