@@ -23,9 +23,10 @@ enum Deduplication {
         }
 
         // A button that is all a native row holds is its label; it stays unless a click on the row lands on it.
-        for index in found.indices where kept[index] && found[index].kind == .button && found[index].visit.isAlone {
+        for index in found.indices where kept[index] && found[index].kind == .button {
+            guard let row = found[index].visit.fills else { continue }
             for outer in found.ancestors(of: index, by: \.target)
-                where found[outer].kind == .row && found[outer].front == found[index].front && !bounds[index].contains(hitPoints[outer]) {
+                where found[outer].visit.depth >= row && found[outer].kind == .row && !bounds[index].contains(hitPoints[outer]) {
                 kept[outer] = false
             }
         }
@@ -68,6 +69,7 @@ enum Deduplication {
         case (_, .generic), (.row, .row), (.button, .button), (.button, .link), (.link, .button), (.link, .link): true
         // A click on a native cell's text selects its row.
         case (.row, .field): !inner.visit.inWebContent
+        case (.field, .button): inner.isMagnifier
         default: false
         }
     }

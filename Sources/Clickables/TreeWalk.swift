@@ -80,9 +80,11 @@ public enum TreeWalk {
             var below = visit
             below.depth += 1
             below.parent = stats.nodes
-            if reading.role == "AXButton" { below.row = nil }
-            below.isAlone = reading.children.count == 1 && (isNativeRow || visit.isAlone)
-            below.searchField = reading.subrole == "AXSearchField" && !visit.inWebContent ? frame : nil
+            if ["AXButton", "AXSheet", "AXPopover", "AXMenu", "AXWebArea"].contains(reading.role) { below.row = nil }
+            let fills = isNativeRow ? visit.depth : ["AXCell", "AXGroup"].contains(reading.role) ? visit.fills : nil
+            below.fills = reading.children.count == 1 ? fills : nil
+            // With its clear button too, nothing says which of the two is the magnifier.
+            below.searchField = reading.subrole == "AXSearchField" && !visit.inWebContent && reading.children.count == 1 ? frame : nil
             below.inWebContent = visit.inWebContent || reading.role == "AXWebArea"
             below.parentRole = reading.role
             if let frame {
@@ -108,7 +110,7 @@ public enum TreeWalk {
                         areas.append(candidate)
                         below.scroller = areas.count - 1
                     }
-                    if reading.enabled != false, let kind = kind(of: candidate, source: source, stats: &stats, expired: { now() >= deadline }) {
+                    if reading.enabled != false, let kind = kind(of: &candidate, source: source, stats: &stats, expired: { now() >= deadline }) {
                         candidate.kind = kind
                         found.append(candidate)
                         below.target = found.count - 1
@@ -159,19 +161,21 @@ public enum TreeWalk {
     }
 
     private static func kind<Node>(
-        of candidate: Candidate<Node>, source: NodeSource<Node>, stats: inout Scan<Node>.Stats, expired: () -> Bool
+        of candidate: inout Candidate<Node>, source: NodeSource<Node>, stats: inout Scan<Node>.Stats, expired: () -> Bool
     ) -> Clickable.Kind? {
+        let node = candidate.visit.node
         func ask<Answer>(_ call: (Node) -> Answer) -> Answer? {
             if expired() { return nil }
             stats.extraReads += 1
-            return call(candidate.visit.node)
+            return call(node)
         }
         let role = candidate.reading.role
         switch Classifier.verdict(role: role, subrole: candidate.reading.subrole, inWebContent: candidate.visit.inWebContent) {
         case .target(.button):
-            // The magnifier at the start of a search field is the field, unless it opens a menu.
-            guard let field = candidate.visit.searchField, candidate.frame.midX < field.midX else { return .button }
-            return ask(source.actions)?.contains("AXShowMenu") == false ? nil : .button
+            if let field = candidate.visit.searchField, candidate.frame.midX < field.midX {
+                candidate.isMagnifier = ask(source.actions)?.contains("AXShowMenu") == false
+            }
+            return .button
         case .target(let kind): return kind
         case .never: return nil
         case .ambiguous:
@@ -192,11 +196,11 @@ struct Visit<Node> {
     var parentRole: String?
     /// The parent's place in the order of reading.
     var parent = 0
-    /// The native outline row this is or is in, unless it is inside a button there.
+    /// The native outline row this is or is in, unless inside a button, overlay or page there.
     var row: Int?
-    /// Whether this is all that a native row holds.
-    var isAlone = false
-    /// The frame of the native search field this is directly in.
+    /// The depth of the native row that this is all of, through cells and groups.
+    var fills: Int?
+    /// The frame of the native search field that holds only this.
     var searchField: CGRect?
     /// Indexes of the nearest overlay, target and scroll or web area above it.
     var overlay: Int?
@@ -240,6 +244,8 @@ struct Candidate<Node> {
     let frame: CGRect
     var region: Region
     var kind = Clickable.Kind.generic
+    /// Whether this is a search field's magnifier that opens no menu, so a click on it goes to the field.
+    var isMagnifier = false
     /// How many occluders are in front of the window that draws it.
     var front = 0
 
