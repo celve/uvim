@@ -149,6 +149,23 @@ func testFocusTransitions() {
     unwritable.refocus(.newSession)
     precondition(unwritable.selection == 1..<2, "without a write the drawn cursor stays: a key would reach the new focus")
 
+    // A web page takes the focus back for a selection written after it left, so a label's click and ⇧⇥ clear the cursor first.
+    var leftWeb = Sim(text: "abc", caret: 0, profile: axProfile)
+    leftWeb.type("l")
+    var written = leftWeb, deaf = leftWeb
+    written.refocus(.newSession, web: true)
+    precondition(written.pulls == 1, "as a mouse click still does")
+    leftWeb.clearCursor()
+    precondition(leftWeb.selection == 1..<1 && leftWeb.state.field.cursor == nil && leftWeb.state.field.mode == .normal)
+    var stayed = leftWeb
+    leftWeb.refocus(.newSession, web: true)
+    precondition(leftWeb.pulls == 0 && leftWeb.selection == 1..<1, "nothing is left to write")
+    stayed.type("x")
+    precondition(stayed.text == "ac", "where the focus stays, Vim goes on from the caret")
+    deaf.swallowsSelect = true
+    deaf.clearCursor()
+    precondition(deaf.state.field.cursor == 1..<2, "a cursor that still shows is not forgotten")
+
     // The dot body survives a crossing the user's own ⏎ caused: `ciw` opens the
     // body, the new block arrives mid-Insert, and Esc must still close it.
     var carriedChange = Sim(text: "say hello", caret: 4, profile: axProfile)
