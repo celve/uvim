@@ -6,7 +6,7 @@ struct CommandLoop<Host: CommandHost> {
 
     /// What a `u` found where its landing did not finish in time, which the next command lands from first (LIN-2104).
     var pendingUndo: PendingUndo?
-    /// The button events when the last command began; nil once the app got a key since. While they stand, the user has selected nothing.
+    /// The button events when the last command began, nil once the app got a key: while they stand, the user has selected nothing.
     var clicksAtCommand: UInt32?
 
     /// A selection a caret repair could not collapse, with the text it was read in: no command enters Insert mode over it
@@ -312,7 +312,7 @@ extension CommandLoop {
         guard let cursor = host.state.field.cursor, let read = host.selectionRead(paragraphs: paragraphs) else { return }
         // The user has clicked elsewhere in the field, so their caret stays and no block is left to take off.
         guard !read.caret else { return host.commit(.setCursor(nil)) }
-        // Only a click or a key of the app's can have selected something else, and telling needs the whole field, slow where it is long.
+        // Only a click or a key of the app's can have selected something else; telling takes a read of the whole field.
         if host.loop.clicksAtCommand != host.buttonEvents {
             guard let selection = host.snapshotAside().selection else { return }
             guard selection == cursor else { return host.commit(.setCursor(nil)) }

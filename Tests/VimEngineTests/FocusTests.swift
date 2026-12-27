@@ -173,6 +173,7 @@ func testFocusTransitions() {
     var unread = moved
     moved.clearCursor()
     precondition(moved.selection == 4..<4 && moved.state.field.cursor == nil, "the user's caret stays")
+    precondition(moved.readsAside == 0, "a caret tells it, with no read of the whole field")
     var gone = moved
     moved.type("x")
     precondition(moved.text == "abcdf", "Vim goes on from the click")
