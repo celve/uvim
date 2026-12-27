@@ -23,7 +23,9 @@ work the same way in the text fields of most Mac apps. If you know Vim already, 
    **Accessibility**. That is the one permission uvim needs, to read and edit the field you type in. If you
    closed the window, **uvim Help…** in uvim's menu opens it again.
 4. Within a few seconds the step ticks itself and the **!** leaves uvim's icon; uvim may restart once to take
-   the permission. Get Started now asks for your first command, which lesson 2 is.
+   the permission.
+5. Get Started now asks for your first command. Click in its practice text and press **Esc**: the line under the
+   text says which mode you are in and what to try. Lesson 2 goes through the same step by step.
 
 In uvim 1.1.4 and earlier there is no Help window: macOS asks at once, and **Accessibility: not granted** in
 uvim's menu opens the list again.
