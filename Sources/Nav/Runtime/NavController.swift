@@ -15,7 +15,7 @@ public final class NavController {
     /// How long scroll keys go on using what the last scan or key found.
     private static let areasLast = Duration.seconds(2)
     private static let step = 60
-    /// How long after a ⌘ shortcut the focus may still go where the user types next, and how much of that a key waits to know it.
+    /// How long after a ⌘ shortcut the focus may still go where the user types next, and for how much of that a letter is no command.
     private static let shortcutLasts = Duration.seconds(1), focusSettles = Duration.milliseconds(400)
 
     private let scanner = ClickableScanner()
@@ -107,7 +107,12 @@ public final class NavController {
         let isChord = event.chord == chord, enters = event.chord == stateChord
         let isShortcut = event.mods.contains(.command)
         if reducer.isNavigating, hasClicked, isMenuUp { return false }
-        if endsForTyping(waits: !isShortcut) { return false }
+        if endsForTyping() { return false }
+        // The focus may be on its way to a text field, so a letter is dropped: neither a command nor typed in the wrong place.
+        if let shortcut, shortcut.at.duration(to: now) < Self.focusSettles, !isShortcut, event.characters != "\u{1b}" {
+            if !event.isRepeat { NSSound.beep() }
+            return true
+        }
         var next = reducer
         guard let effects = next.key(event.characters, mods: event.mods, isRepeat: event.isRepeat, matchesChord: isChord, enters: enters),
               reducer.isActive || (isChord || enters ? isOnInFrontApp : takesBareKeys()) else {
@@ -121,18 +126,12 @@ public final class NavController {
         return perform(effects)
     }
 
-    /// Ends the navigation state once a ⌘ shortcut has put the focus in another text field, as ⌘F does; a key `waits` to know,
-    /// so that the first letter of a search is neither lost nor a command.
-    private func endsForTyping(waits: Bool) -> Bool {
-        guard let shortcut, shortcut.at.duration(to: .now) < Self.shortcutLasts else { return false }
-        while true {
-            if let field = focusedText(), shortcut.field.map({ !CFEqual($0, field) }) ?? true {
-                leave("typing")
-                return true
-            }
-            guard waits, shortcut.at.duration(to: .now) < Self.focusSettles else { return false }
-            usleep(5_000)
-        }
+    /// Ends the navigation state once a ⌘ shortcut has put the focus in another text field, as ⌘F does.
+    private func endsForTyping() -> Bool {
+        guard let shortcut, shortcut.at.duration(to: .now) < Self.shortcutLasts, let field = focusedText(),
+              shortcut.field.map({ !CFEqual($0, field) }) ?? true else { return false }
+        leave("typing")
+        return true
     }
 
     private var isOnInFrontApp: Bool {
@@ -161,7 +160,7 @@ public final class NavController {
         placeBadge()
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.endsForTyping(waits: false) else { return }
+                guard let self, !self.endsForTyping() else { return }
                 self.placeBadge()
             }
         }
