@@ -19,17 +19,17 @@ struct NavReducer {
     private(set) var state = State.idle
     /// Entered from anywhere, a text field too, and kept between commands until `leave`.
     private(set) var isNavigating = false
-    /// The last key was the labels' shortcut, and with nothing to label it still enters when pressed again.
-    private var foundNothing = false
-    private var isShortcuts = false
     private var invocation = 0
 
     /// Whether every key is navigation's: all through that state, else from a trigger key until its labels go away.
     var isActive: Bool { isNavigating || state != .idle && state != .pendingG }
 
+    /// Whether the key is ⌃\ by its place on the keyboard, as ⌃[ is by its own: ⌃← gives the same character.
+    static func enters(_ event: KeyEvent) -> Bool { event.keyCode == 42 && event.mods == .control }
+
     /// Puts labels away; the navigation state goes on.
     mutating func cancel() -> [Effect] {
-        defer { (state, foundNothing) = (.idle, false) }
+        defer { state = .idle }
         switch state {
         case .idle, .pendingG: return []
         case .waiting: return isNavigating ? [.hide] : [.releaseKeys]
@@ -49,10 +49,7 @@ struct NavReducer {
         switch state {
         case .idle, .pendingG: return []
         case let .waiting(click):
-            guard !targets.isEmpty else {
-                defer { foundNothing = isShortcuts }
-                return cancel()
-            }
+            guard !targets.isEmpty else { return cancel() }
             let hints = Hint.assign(targets)
             state = .showing(click, hints, "")
             return [.show(hints)]
@@ -78,16 +75,13 @@ struct NavReducer {
     }
 
     // nil passes the key down the chain. An empty list consumes it without effects.
-    // `matchesChord` is the labels' shortcut and `enters` the navigation state's; where both are one, labels come first.
+    // `enters` says that it is the shortcut, which starts the navigation state from anywhere.
     mutating func key(_ characters: String, mods: Mods = [], editable: Bool = false,
-                      isRepeat: Bool = false, matchesChord: Bool? = nil, enters: Bool? = nil) -> [Effect]? {
-        let chord = matchesChord ?? (characters == " " && mods == [.command, .shift])
-        let enters = enters ?? chord, isAgain = enters && foundNothing && !isNavigating
-        foundNothing = false
+                      isRepeat: Bool = false, enters: Bool = false) -> [Effect]? {
         let text = mods == .shift ? characters.uppercased() : characters.lowercased()
         let pending = state == .pendingG
         if pending { state = .idle }
-        guard mods.isEmpty || chord || enters || mods == .shift else {
+        guard mods.isEmpty || enters || mods == .shift else {
             // ⌃ with an arrow switches Spaces, and changes no text.
             let isSpaces = mods.isSuperset(of: [.control, .fn]) && ("\u{1c}"..."\u{1f}").contains(characters)
             return !isNavigating || mods.contains(.command) || isSpaces ? nil : cancel() + [.beep]
@@ -98,7 +92,6 @@ struct NavReducer {
             if mods.isEmpty && text == "\u{1b}" { return cancel() }
             if isRepeat { return [] }
             if enters { return enter() }
-            if chord { return [] }
             if isNavigating && mods.isEmpty && text == "i" { return leave() + [.insert] }
             guard case let .showing(click, hints, prefix) = state else { return [] }
             if mods == .shift { return cancel() }
@@ -117,7 +110,6 @@ struct NavReducer {
             return [.narrow(next)]
 
         case .idle, .pendingG:
-            if chord && !isAgain { return start(.left, isRepeat, isShortcuts: true) }
             if enters { return isNavigating || isRepeat ? [] : enter() }
             let unknown: [Effect]? = !isNavigating ? nil : isRepeat ? [] : [.beep]
             guard isNavigating || !editable, mods.isEmpty || ["F", "D", "G"].contains(text) else { return unknown }
@@ -145,9 +137,8 @@ struct NavReducer {
         }
     }
 
-    private mutating func start(_ click: Click, _ isRepeat: Bool, isShortcuts: Bool = false) -> [Effect] {
+    private mutating func start(_ click: Click, _ isRepeat: Bool) -> [Effect] {
         guard !isRepeat else { return [] }
-        self.isShortcuts = isShortcuts
         invocation += 1
         state = .waiting(click)
         return isNavigating ? [.scan(invocation)] : [.takeKeys, .scan(invocation)]

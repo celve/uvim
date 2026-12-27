@@ -217,8 +217,7 @@ The menu is uvim's whole interface:
   - **Force**: for apps that expose no text field to Accessibility. uvim drives the front window without
     reading it, with arrow keys and ⌘Z, ⌘X, ⌘C and ⌘V, and a click returns to Insert mode.
 - **Keyboard Navigation (beta)** turns on [click labels and scroll keys](#keyboard-navigation-beta), and
-  **Navigation in _App_** then says whether the front app has them, whatever Vim does there. **Navigation
-  Shortcuts…** opens the window that sets [its two shortcuts](#keyboard-navigation-beta).
+  **Navigation in _App_** then says whether the front app has them, whatever Vim does there.
 - **Capabilities in _App_** shows what uvim can do in the current field, starting with what it learned to
   switch off in fields like it, and lets you override it; a badge on it counts what is off here.
 - The status rows report the input tap and Accessibility. Until Accessibility is granted its row opens the Help
@@ -248,7 +247,7 @@ Click and scroll with the keyboard. It is off until you choose **Keyboard Naviga
 | `f` | Puts a short label on what uvim finds to click in the front window; type a label to click there |
 | `F` | The same with a ⌘-click, which opens a link in a new tab |
 | `r` `D` | The same with a right click, or a double click |
-| ⌘⇧Space | Does what `f` does, inside a text field too; pressed again, it hides the labels and starts [NAV](#nav) |
+| ⌃\ | Starts [NAV](#nav), where all these keys work inside a text field too |
 | `j` `k` `h` `l` | Scroll down, up, left and right |
 | `d` `u` | Scroll half a page down and up |
 | `gg` `G` | Scroll to the top and to the bottom |
@@ -260,23 +259,23 @@ puts the pointer back where it was. uvim beeps when it finds nothing to click or
 
 ### NAV
 
-Inside a text field, press ⌘⇧Space twice. Until you leave, all the keys above work and nothing is typed; the caret
-stays in the field. uvim's icon in the menu bar turns into a filled **f** for as long as it lasts.
+Press ⌃\ inside a text field or anywhere else: Control and the key above Return on a U.S. keyboard, whatever your layout
+writes with it. Until you leave, all the keys above work and nothing is typed; the caret stays in the field. uvim's icon
+in the menu bar turns into a filled **f** for as long as it lasts.
 
 - `i` goes back to the field in Insert mode, and Esc in the mode Vim was in. While labels are up, Esc puts them away first.
+  Where a label clicked something that takes the focus, as a click of the mouse there would, your keys go to that instead.
 - It also ends when you click the mouse, switch apps, choose the label of a text field, enter a password field or
   open uvim's menu. Clicks and scrolls that uvim makes for you do not end it, nor does a focus that moves by itself.
 - Shortcuts with ⌘ still reach the app, and one that puts you in another text field, as ⌘F does, ends NAV so that you can type there.
 - ⌃ with an arrow still switches Spaces. Any other key beeps and does nothing. A menu that you opened by its label gets your
   keys while it is open.
-
-**Navigation Shortcuts…** in the menu sets both shortcuts by having you press them: the one that shows labels, and
-one that starts NAV in a single press. A shortcut needs ⌘ or ⌃, since any other would type in your text.
+- A Vim command that you had half typed is dropped, as Vim's own ⌃\ ⌃N does. Letters that an input method holds stay as they are.
 
 <details>
 <summary><b>Where letters do not work, and other limits</b></summary>
 
-- When uvim cannot tell what has the focus it leaves letters to the app, and only ⌘⇧Space shows labels: in a
+- When uvim cannot tell what has the focus it leaves letters to the app, and labels need ⌃\ before `f`: in a
   native window with nothing selected, such as Calculator's; on a button in a Chromium or Electron page whose
   caret is still in a text field; and for a quarter of a second after a click, an app switch or a key the app got.
 - Terminals and code editors start with navigation off, as do canvas apps such as Figma, whose letters pick tools.
@@ -295,7 +294,7 @@ one that starts NAV in a single press. A shortcut needs ⌘ or ⌃, since any ot
   dropped, the first of a fast search too. Where the app is slower to tell Accessibility, the next letters are commands,
   and where it takes over a second or never tells, NAV goes on; press `i` to type there.
 - In a full-screen app that hides the menu bar, nothing shows that NAV is on.
-- While navigation is on, uvim takes ⌘⇧Space before an app that has it as a shortcut of its own, such as Warp.
+- While navigation is on, uvim takes ⌃\ before an app that has it as a shortcut of its own.
 - The first labels in a Chromium browser or an Electron app switch on its accessibility tree, until it quits.
 
 </details>
@@ -610,8 +609,8 @@ panel per screen that takes no click, key or focus. `LabelLayout` says where the
 come and go; `make test-overlay` runs both, on real panels too.
 
 `Nav` joins them. `NavReducer` says what a key does, and `NavController`, in `Runtime/`, does it: it exists only
-while Keyboard Navigation is on, holds `InputHub`'s exclusive grab from the trigger key until the labels go away,
-and logs counts and timings under the `navigation` category. The app tells it what has the focus, which Vim's
+while Keyboard Navigation is on, holds `InputHub`'s exclusive grab from the trigger key until the labels go away
+or NAV ends, and logs counts and timings under the `navigation` category. The app tells it what has the focus, which Vim's
 `FocusTracker` follows.
 
 </details>

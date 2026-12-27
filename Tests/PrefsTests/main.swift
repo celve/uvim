@@ -62,38 +62,6 @@ func testFirstLaunch() {
     Prefs.setPolicy(.off, for: "com.apple.Safari")
     precondition(!Prefs.navigates(in: "com.googlecode.iterm2") && Prefs.navigates(in: "com.apple.Safari"), "nor does Vim's move navigation's")
     precondition(Prefs.policy(for: "com.googlecode.iterm2") == .auto && Prefs.policy(for: "com.apple.Safari") == .off)
-
-    let space = KeyChord(keyCode: 49, mods: [.command, .shift])
-    precondition(Prefs.navigationChord == space, "⌘⇧Space until the user picks another")
-    Prefs.navigationChord = KeyChord(keyCode: 3, mods: [.control, .option])
-    precondition(Prefs.navigationChord == KeyChord(keyCode: 3, mods: [.control, .option]))
-    for typed in [Mods(), .shift] {
-        Prefs.navigationChord = KeyChord(keyCode: 3, mods: typed)
-        precondition(Prefs.navigationChord == space, "a key that types in a field cannot be the chord")
-    }
-    UserDefaults.standard.set("⌘⇧Space", forKey: Prefs.navigationChordKey)
-    precondition(Prefs.navigationChord == space, "a value no build wrote reads as the default")
-
-    let k = KeyChord(keyCode: 40, mods: [.command, .control])
-    precondition(Prefs.navigationStateChord == nil, "the labels' shortcut again, until the user picks one")
-    Prefs.navigationStateChord = k
-    precondition(Prefs.navigationStateChord == k && Prefs.navigationChord == space)
-    Prefs.navigationChord = k
-    precondition(Prefs.navigationStateChord == nil, "the same shortcut for both is one pressed twice")
-    Prefs.navigationChord = space
-    Prefs.navigationStateChord = KeyChord(keyCode: 3, mods: [.option, .shift])
-    precondition(Prefs.navigationStateChord == nil, "⌥ types too")
-    Prefs.navigationStateChord = nil
-
-    func refusal(_ keyCode: Int, _ mods: Mods, _ character: String, isVims: Bool = false) -> String? {
-        KeyChord(keyCode: keyCode, mods: mods).refusal(name: "It", character: character, isVims: isVims)
-    }
-    for typed: Mods in [[], .shift, .option, [.option, .shift], .fn] {
-        precondition(refusal(3, typed, "f") == "It would type in your text. Add ⌘ or ⌃.")
-    }
-    precondition(refusal(15, .control, "r", isVims: true)?.contains("Vim") == true)
-    precondition(refusal(8, .command, "c") != nil && refusal(48, .command, "\t") != nil, "every app's own")
-    precondition(refusal(8, [.command, .shift], "c") == nil && refusal(40, .command, "k") == nil && refusal(49, [.command, .shift], " ") == nil)
 }
 
 func testNextLaunch() {

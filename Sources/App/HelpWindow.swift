@@ -2,7 +2,7 @@ import AppKit
 import Core
 import SwiftUI
 
-/// The uvim Help window: Get Started, Keys and Icons, with the tutorial linked from each.
+/// The uvim Help window, uvim's one window: Get Started, Keys and Icons, with the tutorial linked from each.
 @MainActor
 final class HelpWindow: ObservableObject {
     static let shared = HelpWindow()
@@ -397,7 +397,7 @@ private struct IconsView: View {
     }
 }
 
-struct KeyCap: View {
+private struct KeyCap: View {
     let key: String
     init(_ key: String) { self.key = key }
 

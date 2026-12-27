@@ -32,36 +32,4 @@ public struct Mods: OptionSet, Hashable, Codable, Sendable {
         if cgFlags.contains(.maskSecondaryFn) { mods.insert(.fn) }
         self = mods
     }
-
-    public var glyphs: String {
-        var glyphs = ""
-        if contains(.fn)      { glyphs += "🌐" }
-        if contains(.control) { glyphs += "⌃" }
-        if contains(.option)  { glyphs += "⌥" }
-        if contains(.shift)   { glyphs += "⇧" }
-        if contains(.command) { glyphs += "⌘" }
-        return glyphs
-    }
-}
-
-/// One key with its modifiers, as preferences store a shortcut.
-public struct KeyChord: Hashable, Sendable {
-    public var keyCode: Int
-    public var mods: Mods
-
-    public init(keyCode: Int, mods: Mods) {
-        self.keyCode = keyCode
-        self.mods = mods
-    }
-
-    /// Whether it writes in a text field, as every key can without ⌘ or ⌃: ⌥F writes ƒ.
-    public var types: Bool { mods.isDisjoint(with: [.command, .control]) }
-
-    /// Why it cannot be a shortcut of uvim's, nil when it can; `name` is what the user sees, `character` what its key writes alone.
-    public func refusal(name: String, character: String, isVims: Bool) -> String? {
-        if types { return "\(name) would type in your text. Add ⌘ or ⌃." }
-        if isVims { return "\(name) is a Vim key. Add ⌘ or ⌥." }
-        if mods == .command, "qwaszxcv\t".contains(character) { return "Every app needs \(name). Add ⇧, ⌃ or ⌥." }
-        return nil
-    }
 }

@@ -42,9 +42,6 @@ struct UvimApp: App {
                     set: { model.setNavigatesFrontApp($0) }
                 ))
             }
-            if model.navigationEnabled {
-                Button("Navigation Shortcuts…") { ShortcutsWindow.shared.show { [model] in model.startNavigation() } }
-            }
             Divider()
             Text(model.tap == .installed ? "Input tap: running"
                 : model.handoverFailed ? "Input tap: not installed — quit and reopen uvim" : "Input tap: not installed")
@@ -316,7 +313,6 @@ final class AppModel: ObservableObject {
     @Published var navigationEnabled = Prefs.navigationEnabled {
         didSet {
             Prefs.navigationEnabled = navigationEnabled
-            if !navigationEnabled { ShortcutsWindow.shared.close() }
             startNavigation()
         }
     }
@@ -399,13 +395,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Starts navigation with the shortcuts now stored, or stops it, as the switch now says.
-    func startNavigation() {
+    /// Starts navigation, or stops it, as the switch now says.
+    private func startNavigation() {
         navigation?.stop()
         navigation = navigationEnabled ? NavController(
             takesBareKeys: { [controller] in controller.focusKindForKeydown() == .other },
             focusedText: { [controller] in controller.focusedText() },
-            onNavigating: { [weak self] in self?.navigating = $0 },
+            onNavigating: { [weak self, controller] in
+                self?.navigating = $0
+                if $0 { controller.cancelPending() }
+            },
             onInsert: { [controller] in controller.insert() }
         ) : nil
         controller.onFocusNotice = navigationEnabled ? { [weak self] in self?.navigation?.interrupt("focus") } : nil

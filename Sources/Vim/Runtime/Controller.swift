@@ -124,6 +124,9 @@ public final class Controller {
         tracker.focusedField().flatMap { FieldProber.gate($0).isTextual ? $0 : nil }
     }
 
+    /// Drops a half-typed command, as Vim's own ⌃\⌃N does, so that no later key completes it.
+    public func cancelPending() { monitor.cancelPending() }
+
     /// Insert mode, as `i` gives it from Normal mode; Replace mode types already, so only the mode changes.
     public func insert() {
         if state.field.mode == .replace {
