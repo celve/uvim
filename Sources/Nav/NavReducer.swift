@@ -102,7 +102,8 @@ struct NavReducer {
             if isNavigating && mods.isEmpty && text == "i" { return leave() + [.insert] }
             guard case let .showing(click, hints, prefix) = state else { return [] }
             if mods == .shift { return cancel() }
-            if text == "\u{7f}" {
+            // ⌫ is U+0008 as the event tap reads it, and U+007F as AppKit does.
+            if text == "\u{8}" || text == "\u{7f}" {
                 let shorter = String(prefix.dropLast())
                 state = .showing(click, hints, shorter)
                 return [.narrow(shorter)]

@@ -60,7 +60,7 @@ test:
 NAV_PURE := $(shell find Sources/Nav -name '*.swift' -not -path '*/Runtime/*')
 test-nav:
 	@mkdir -p $(DERIVED)
-	@swiftc -j$(JOBS) -o $(DERIVED)/nav-test $(NAV_PURE) Sources/Core/Mods.swift Sources/Clickables/Scan.swift Tests/NavTests/*.swift
+	@swiftc -j$(JOBS) -o $(DERIVED)/nav-test $(NAV_PURE) Sources/Core/Mods.swift Sources/Core/KeyEvent.swift Sources/Core/InputSource.swift Sources/Clickables/Scan.swift Tests/NavTests/*.swift
 	@$(DERIVED)/nav-test
 
 .PHONY: test-pointer
