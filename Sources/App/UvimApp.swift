@@ -302,7 +302,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    var icon: Icon {
+    var icon: Icon { icon(mode: mode) }
+
+    private func icon(mode: VimState.Mode?) -> Icon {
         Icon(
             vimEnabled: vimEnabled, permitted: accessibilityTrusted && tap == .installed,
             secureInput: secureInput, mode: mode
@@ -348,6 +350,7 @@ final class AppModel: ObservableObject {
         // describing the surface focus had left.
         controller.onBindingChange = { [weak self] in
             self?.refreshCapabilityRows()
+            self?.syncHelp()
         }
         HelpWindow.shared.practiceFieldActed = { controller.practiceFieldActed() }
         controller.onModelGapsChange = { [weak self] in
@@ -399,7 +402,7 @@ final class AppModel: ObservableObject {
                 handoverFailed: handoverFailed, firstCommandDone: Prefs.firstCommandDone
             ),
             normalKey: normalModeKey == .escape ? "Esc" : "⌃[",
-            icon: icon
+            icon: icon(mode: controller.practiceFieldBound ? mode : nil)
         )
     }
 

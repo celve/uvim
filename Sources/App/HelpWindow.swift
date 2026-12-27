@@ -11,6 +11,7 @@ final class HelpWindow: ObservableObject {
     @Published var tab = HelpTab.getStarted
     @Published private(set) var step = SetupStep.accessibility(.notGranted)
     @Published private(set) var normalKey = "Esc"
+    /// The practice text's own mode as an icon: idle while the menu bar shows another app's field.
     @Published private(set) var icon = MenuBarIcon.idle
     /// Set at launch, so the practice field can tell the engine what nothing else reports of uvim's own window.
     var practiceFieldActed: () -> Void = {}
@@ -176,8 +177,7 @@ private struct PracticeStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Click in the text below and press \(keyText(normalKey)). Keys become commands, and the menu-bar icon turns to **n**.")
-                .foregroundStyle(.secondary)
+            instruction.foregroundStyle(.secondary)
             PracticeField(acted: acted)
                 .frame(height: 84)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -191,9 +191,15 @@ private struct PracticeStep: View {
         }
     }
 
+    private var instruction: Text {
+        icon == .off
+            ? Text("First switch on **Vim Mode** in uvim's menu. Then click in the text below to try your first command.")
+            : Text("Click in the text below and press \(keyText(normalKey)). Keys become commands, and the menu-bar icon turns to **n**.")
+    }
+
     private var prompt: Text {
         switch icon {
-        case .off: Text("Vim Mode is switched off, so keys only type. Switch on **Vim Mode** in uvim's menu first.")
+        case .off: Text("Vim Mode is switched off, so keys only type.")
         case .permissionMissing, .idle: Text("Waiting for a click in the text.")
         case .insert: Text("Insert mode: keys type. Press \(keyText(normalKey)) for Normal mode.")
         case .normal: Text("Normal mode: try \(keyText("w")) to move, \(keyText("x")) or \(keyText("dd")) to delete, \(keyText("u")) to undo. \(keyText("i")) types again.")

@@ -121,6 +121,9 @@ public final class Controller {
     /// What the menu configures and names; its bundle ID keeps rows to their own app, since overlays bind across apps.
     public var boundSurface: Surface? { binding?.surface }
 
+    /// Whether the bound field is Help's practice text, the only one of uvim's own it may bind.
+    public var practiceFieldBound: Bool { binding?.pid == getpid() }
+
     /// A capability override changed (menu): rebuild the binding's profile
     /// now. Deliberately not `refreshPolicy` — its same-element
     /// short-circuit never re-probes.
