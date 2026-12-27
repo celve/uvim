@@ -290,6 +290,8 @@ in the menu bar turns into a filled **f** for as long as it lasts.
   cover drawn inside a native window, or one that a slow page has only just drawn.
 - `d` and `u` move a small scrolling box inside a page by half the page where the browser does not list it.
 - The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
+- In a web page with Vim in Normal mode, a click that takes the focus from a text field loses it again, by a label as by
+  the mouse: a click on another field or on a menu, say. Press `i` before the click; in NAV press `i`, then ⌃\ and the label.
 - For 0.4 seconds after a ⌘ shortcut in NAV, until uvim sees the focus in another text field, a letter beeps and is
   dropped, the first of a fast search too. Where the app is slower to tell Accessibility, the next letters are commands,
   and where it takes over a second or never tells, NAV goes on; press `i` to type there.
