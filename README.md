@@ -263,11 +263,12 @@ puts the pointer back where it was. uvim beeps when it finds nothing to click or
 Inside a text field, press ⌘⇧Space twice. Until you leave, all the keys above work and nothing is typed; the caret
 stays in the field. `-- NAV --` in the window's bottom left corner and an **f** in the menu bar show it.
 
-- Esc or `i` goes back to the field, where Vim is in the mode you left it in. While labels are up, Esc puts them away first.
+- `i` goes back to the field in Insert mode, and Esc in the mode Vim was in. While labels are up, Esc puts them away first.
 - It also ends when you click the mouse, switch apps, choose the label of a text field, enter a password field or
   open uvim's menu. Clicks and scrolls that uvim makes for you do not end it, nor does a focus that moves by itself.
-- Shortcuts with ⌘ still reach the app, and ⌃ with an arrow still switches Spaces. After ⌘F, press `i` to type in
-  the find bar. Any other key beeps and does nothing. A menu that you opened by its label gets your keys while it is open.
+- Shortcuts with ⌘ still reach the app, and one that puts you in another text field, as ⌘F does, ends NAV so that you can type there.
+- ⌃ with an arrow still switches Spaces. Any other key beeps and does nothing. A menu that you opened by its label gets your
+  keys while it is open.
 
 **Navigation Shortcuts…** in the menu sets both shortcuts by having you press them: the one that shows labels, and
 one that starts NAV in a single press. A shortcut needs ⌘ or ⌃, since any other would type in your text.
@@ -288,6 +289,8 @@ one that starts NAV in a single press. A shortcut needs ⌘ or ⌃, since any ot
   cover drawn inside a native window, or one that a slow page has only just drawn.
 - `d` and `u` move a small scrolling box inside a page by half the page where the browser does not list it.
 - The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
+- After a shortcut such as ⌘F, NAV goes on where the app does not tell Accessibility that the focus moved, or takes
+  more than a second to; press `i` to type there.
 - While navigation is on, uvim takes ⌘⇧Space before an app that has it as a shortcut of its own, such as Warp.
 - The first labels in a Chromium browser or an Electron app switch on its accessibility tree, until it quits.
 
