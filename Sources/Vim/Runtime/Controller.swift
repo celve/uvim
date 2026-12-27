@@ -99,6 +99,11 @@ public final class Controller {
         publishMode()
     }
 
+    /// uvim's own practice field was clicked, or gained or lost the focus.
+    public func practiceFieldActed() {
+        tracker.practiceFieldActed()
+    }
+
     /// The disable list changed (menu toggle): re-evaluate the binding now.
     public func refreshPolicy() {
         tracker.refreshPolicy()

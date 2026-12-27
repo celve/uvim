@@ -339,8 +339,8 @@ final class AppModel: ObservableObject {
             self?.mode = mode
             if mode == .normal && !Prefs.firstCommandDone {
                 Prefs.firstCommandDone = true
-                self?.syncHelp()
             }
+            self?.syncHelp()
         }
         // Its own channel, deliberately: mode changes do NOT ride every rebind
         // — publishMode early-returns when the indicator is unchanged, so
@@ -349,6 +349,7 @@ final class AppModel: ObservableObject {
         controller.onBindingChange = { [weak self] in
             self?.refreshCapabilityRows()
         }
+        HelpWindow.shared.practiceFieldActed = { controller.practiceFieldActed() }
         controller.onModelGapsChange = { [weak self] in
             self?.refreshCapabilityRows()
         }
@@ -398,7 +399,7 @@ final class AppModel: ObservableObject {
                 handoverFailed: handoverFailed, firstCommandDone: Prefs.firstCommandDone
             ),
             normalKey: normalModeKey == .escape ? "Esc" : "⌃[",
-            vimOn: vimEnabled
+            icon: icon
         )
     }
 

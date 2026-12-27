@@ -33,7 +33,10 @@ public enum Synth {
 
     private static func post(_ event: CGEvent, to pid: pid_t?) {
         SynthTag.tag(event)
-        if let pid { event.postToPid(pid) } else { event.post(tap: tapLocation) }
+        // A command holds the main thread, so a key queued for uvim's own practice field would land only after it.
+        if pid == ProcessInfo.processInfo.processIdentifier {
+            MainActor.assumeIsolated { NSEvent(cgEvent: event).map(NSApplication.shared.sendEvent) }
+        } else if let pid { event.postToPid(pid) } else { event.post(tap: tapLocation) }
     }
 
     /// Synthesize ⌘V (clipboard paste). Used by clipboard-insert steps.

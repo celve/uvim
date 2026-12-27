@@ -184,6 +184,12 @@ public final class FocusTracker {
         }
     }
 
+    /// The practice field's entry: neither the click monitor nor app activation reports uvim's own windows.
+    public func practiceFieldActed() {
+        onPointerAction?()
+        scheduleReverify()
+    }
+
     /// The disable list changed: re-evaluate the current binding now.
     public func refreshPolicy() {
         guard enabled else { return }

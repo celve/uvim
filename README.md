@@ -228,9 +228,10 @@ The menu is uvim's whole interface:
   on or off, and **Receive Beta Updates** offers betas as well as releases. A Debug build has none of
   these rows ([Updates](#updates)).
 - **uvim Help…** opens the Help window, uvim's only window: **Get Started** checks off Accessibility and your
-  first command, **Keys** and **Icons** are a cheat sheet, and each links the [tutorial](docs/tutorial.md). It
-  opens by itself only at a launch without Accessibility, and on Get Started until setup is done. Opening uvim
-  while it runs, from Finder, Spotlight or Launchpad, shows it too, in case the menu bar hides uvim's icon.
+  first command, with a practice text to try it in, **Keys** and **Icons** are a cheat sheet, and each links the
+  [tutorial](docs/tutorial.md). It opens by itself only at a launch without Accessibility, and on Get Started until
+  setup is done. Opening uvim while it runs, from Finder, Spotlight or Launchpad, shows it too, in case the menu
+  bar hides uvim's icon. The practice text is the only field of uvim's own windows that uvim works in.
 
 uvim also stands aside while macOS has Secure Event Input on, as it does in a password field.
 
@@ -483,12 +484,13 @@ uvim/
 │   │   │   Utils               #   share, simulated host, the learner's beliefs, the
 │   │   │                       #   field's reads, snapshot and capabilities, and what no
 │   │   │                       #   folder fits: an input method's pending letters, where
-│   │   │                       #   a command's keys go, the field typing reaches
+│   │   │                       #   a command's keys go, the field typing reaches, uvim's
+│   │   │                       #   own windows
 │   │   └── Runtime/            #   tap routing, AX execution, Controller, Diag, PasteboardLoan,
 │   │                           #   Beliefs (the beliefs file)
 │   └── App/                    # uvim app — composition root: UvimApp (the menu-bar
-│                               #   menu), HelpWindow (Get Started, Keys, Icons), its
-│                               #   AppModel, and Updater (Sparkle)
+│                               #   menu), HelpWindow (Get Started, Keys, Icons) and its
+│                               #   PracticeField, AppModel, and Updater (Sparkle)
 ├── Tests/
 │   ├── VimEngineTests/         # `make test`: the engine driven through Sim, as preconditions
 │   ├── PasteboardTests/        # `make test-pasteboard`: the paste's loan on a private pasteboard
