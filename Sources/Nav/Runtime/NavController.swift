@@ -137,9 +137,10 @@ public final class NavController {
         badgeTimer = timer
     }
 
-    /// A strip lower than any window of a document, such as Chrome's link address, is part of the window under it.
+    /// Some windows are part of the one under them: a full-screen window's toolbar, and strips such as Chrome's link address.
     private func placeBadge() {
-        badge.show(on: frontWindows.first { $0.level == 0 && $0.frame.height > 100 }?.frame)
+        let windows = frontWindows.filter { $0.level == 0 }.map(\.frame)
+        badge.show(on: windows.first(where: AX.coversFullScreen) ?? windows.first { $0.height > 100 })
     }
 
     private func end(_ reason: String) {
