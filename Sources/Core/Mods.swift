@@ -59,9 +59,9 @@ public struct KeyChord: Hashable, Sendable {
 
     /// Why it cannot be a shortcut of uvim's, nil when it can; `name` is what the user sees, `character` what its key writes alone.
     public func refusal(name: String, character: String, isVims: Bool) -> String? {
-        if types { return "\(name) can type in a text field. Hold ⌘ or ⌃ with it." }
-        if isVims { return "\(name) is a Vim key. Hold ⌘ or ⌥ as well." }
-        if mods == .command, "qwaszxcv\t".contains(character) { return "Every app needs \(name). Hold ⇧, ⌃ or ⌥ as well." }
+        if types { return "\(name) would type in your text. Add ⌘ or ⌃." }
+        if isVims { return "\(name) is a Vim key. Add ⌘ or ⌥." }
+        if mods == .command, "qwaszxcv\t".contains(character) { return "Every app needs \(name). Add ⇧, ⌃ or ⌥." }
         return nil
     }
 }

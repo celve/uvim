@@ -397,7 +397,7 @@ private struct IconsView: View {
     }
 }
 
-private struct KeyCap: View {
+struct KeyCap: View {
     let key: String
     init(_ key: String) { self.key = key }
 

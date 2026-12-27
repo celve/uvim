@@ -89,7 +89,7 @@ func testFirstLaunch() {
         KeyChord(keyCode: keyCode, mods: mods).refusal(name: "It", character: character, isVims: isVims)
     }
     for typed: Mods in [[], .shift, .option, [.option, .shift], .fn] {
-        precondition(refusal(3, typed, "f") == "It can type in a text field. Hold ⌘ or ⌃ with it.")
+        precondition(refusal(3, typed, "f") == "It would type in your text. Add ⌘ or ⌃.")
     }
     precondition(refusal(15, .control, "r", isVims: true)?.contains("Vim") == true)
     precondition(refusal(8, .command, "c") != nil && refusal(48, .command, "\t") != nil, "every app's own")

@@ -43,8 +43,7 @@ struct UvimApp: App {
                 ))
             }
             if model.navigationEnabled {
-                Button("Show Labels: \(model.labelsShortcut)…") { model.recordShortcut(.labels) }
-                Button("Stay in Navigation: \(model.stateShortcut)…") { model.recordShortcut(.state) }
+                Button("Navigation Shortcuts…") { ShortcutsWindow.shared.show { [model] in model.startNavigation() } }
             }
             Divider()
             Text(model.tap == .installed ? "Input tap: running"
@@ -322,8 +321,6 @@ final class AppModel: ObservableObject {
     }
     @Published private(set) var navigatesFrontApp = false
     @Published private(set) var navigating = false
-    @Published private(set) var labelsShortcut = ShortcutRecorder.Shortcut.labels.name
-    @Published private(set) var stateShortcut = ShortcutRecorder.Shortcut.state.name
 
     var icon: Icon {
         Icon(
@@ -401,8 +398,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Starts navigation, or stops it, as the switch now says.
-    private func startNavigation() {
+    /// Starts navigation with the shortcuts now stored, or stops it, as the switch now says.
+    func startNavigation() {
         navigation?.stop()
         navigation = navigationEnabled ? NavController(
             takesBareKeys: { [controller] in controller.focusKindForKeydown() == .other },
@@ -411,15 +408,6 @@ final class AppModel: ObservableObject {
         controller.onFocusNotice = navigationEnabled ? { [weak self] in self?.navigation?.interrupt("focus") } : nil
         controller.navigates = navigationEnabled ? { Prefs.navigates(in: $0) } : nil
         navigatesFrontApp = Prefs.navigates(in: frontApp?.bundleID)
-    }
-
-    func recordShortcut(_ shortcut: ShortcutRecorder.Shortcut) {
-        ShortcutRecorder.shared.record(shortcut) { [weak self] in
-            guard let self else { return }
-            self.labelsShortcut = ShortcutRecorder.Shortcut.labels.name
-            self.stateShortcut = ShortcutRecorder.Shortcut.state.name
-            self.startNavigation()
-        }
     }
 
     func setNavigatesFrontApp(_ navigates: Bool) {
