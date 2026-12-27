@@ -212,7 +212,7 @@ public final class Controller {
         // A key the app gets can move the caret or change the text a pending landing was read from.
         if !consumed, event.kind == .keyDown {
             loop.pendingUndo = nil
-            if event.keyCode == 48, event.mods == .shift { clearCursor() }  // ⇧⇥, as ⇥ alone is Vim's
+            if event.keyCode == 48, event.mods == .shift, !tracker.menuOpen { clearCursor() }  // ⇧⇥, as ⇥ alone is Vim's
         }
         return consumed
     }

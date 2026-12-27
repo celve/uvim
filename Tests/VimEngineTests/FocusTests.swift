@@ -166,6 +166,22 @@ func testFocusTransitions() {
     deaf.clearCursor()
     precondition(deaf.state.field.cursor == 1..<2, "a cursor that still shows is not forgotten")
 
+    // A click in the field leaves the drawn block behind in the state only, and the page may keep the focus.
+    var moved = Sim(text: "abcdef", caret: 0, profile: axProfile)
+    moved.type("l")
+    moved.click(at: 4)
+    var unread = moved
+    moved.clearCursor()
+    precondition(moved.selection == 4..<4 && moved.state.field.cursor == nil, "the user's caret stays")
+    var gone = moved
+    moved.type("x")
+    precondition(moved.text == "abcdf", "Vim goes on from the click")
+    gone.refocus(.newSession, web: true)
+    precondition(gone.pulls == 0 && gone.selection == 4..<4)
+    unread.unansweredSelectionsAside = 1
+    unread.clearCursor()
+    precondition(unread.selection == 4..<4 && unread.state.field.cursor == 1..<2, "nothing is judged from no read")
+
     // The dot body survives a crossing the user's own ⏎ caused: `ciw` opens the
     // body, the new block arrives mid-Insert, and Esc must still close it.
     var carriedChange = Sim(text: "say hello", caret: 4, profile: axProfile)

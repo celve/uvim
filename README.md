@@ -291,7 +291,8 @@ in the menu bar turns into a filled **f** for as long as it lasts.
 - `d` and `u` move a small scrolling box inside a page by half the page where the browser does not list it.
 - The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
 - In a web page with Vim in Normal mode, a mouse click that takes the focus from a text field can lose it again: a click on
-  another field or on a menu, say. So can a shortcut of the page's own. Press `i` first. Labels and ⇧Tab keep the focus.
+  another field or on a menu, say. So can a move that the page makes itself, on its own shortcut or not. Press `i`
+  first. Labels and ⇧Tab keep the focus.
 - For 0.4 seconds after a ⌘ shortcut in NAV, until uvim sees the focus in another text field, a letter beeps and is
   dropped, the first of a fast search too. Where the app is slower to tell Accessibility, the next letters are commands,
   and where it takes over a second or never tells, NAV goes on; press `i` to type there.
