@@ -20,8 +20,6 @@ public final class NavController {
 
     private let scanner = ClickableScanner()
     private let overlay = LabelOverlay()
-    private let chord = Prefs.navigationChord
-    private let stateChord = Prefs.navigationStateChord ?? Prefs.navigationChord
     private let takesBareKeys: () -> Bool
     private let onNavigating: (Bool) -> Void
     private let onInsert: () -> Void
@@ -106,7 +104,7 @@ public final class NavController {
 
     private func handle(_ event: KeyEvent) -> Bool {
         let now = ContinuousClock.now
-        let isChord = event.chord == chord, enters = event.chord == stateChord
+        let enters = NavReducer.enters(event)
         let isShortcut = event.mods.contains(.command)
         if reducer.isNavigating, hasClicked, isMenuUp { return false }
         if endsForTyping() { return false }
@@ -116,8 +114,8 @@ public final class NavController {
             return true
         }
         var next = reducer
-        guard let effects = next.key(event.characters, mods: event.mods, isRepeat: event.isRepeat, matchesChord: isChord, enters: enters),
-              reducer.isActive || (isChord || enters ? isOnInFrontApp : takesBareKeys()) else {
+        guard let effects = next.key(event.characters, mods: event.mods, isRepeat: event.isRepeat, enters: enters),
+              reducer.isActive || (enters ? isOnInFrontApp : takesBareKeys()) else {
             // The app gets this key, which may change what the labels are on.
             end("key")
             if reducer.isNavigating, isShortcut { watchFocus() }

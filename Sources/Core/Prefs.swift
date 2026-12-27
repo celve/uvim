@@ -24,8 +24,6 @@ public enum Prefs {
         enabledIDsKey: "navigationEnabledBundleIDs"
     )
     static let navigationEnabledKey = "navigationEnabled"
-    static let navigationChordKey = "navigationChord"
-    static let navigationStateChordKey = "navigationStateChord"
     static let forcedIDsKey = "forcedBundleIDs"
     static let normalModeKeyKey = "normalModeKey"
     static let receivesBetaUpdatesKey = "receivesBetaUpdates"
@@ -95,32 +93,6 @@ public enum Prefs {
     public static var navigationEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: navigationEnabledKey) }
         set { UserDefaults.standard.set(newValue, forKey: navigationEnabledKey) }
-    }
-
-    public static let standardNavigationChord = KeyChord(keyCode: 49, mods: [.command, .shift])
-
-    /// Shows labels, inside a text field too: ⌘⇧Space until the user picks another.
-    public static var navigationChord: KeyChord {
-        get { chord(forKey: navigationChordKey) ?? standardNavigationChord }
-        set { setChord(newValue, forKey: navigationChordKey) }
-    }
-
-    /// Enters the navigation state in one press; nil, as until the user picks one, is `navigationChord` pressed again.
-    public static var navigationStateChord: KeyChord? {
-        get { chord(forKey: navigationStateChordKey).flatMap { $0 == navigationChord ? nil : $0 } }
-        set { setChord(newValue, forKey: navigationStateChordKey) }
-    }
-
-    /// A stored chord that would type reads as none.
-    private static func chord(forKey key: String) -> KeyChord? {
-        guard let stored = UserDefaults.standard.dictionary(forKey: key), let keyCode = stored["keyCode"] as? Int,
-              let mods = (stored["mods"] as? Int).map(Mods.init) else { return nil }
-        let chord = KeyChord(keyCode: keyCode, mods: mods)
-        return chord.types ? nil : chord
-    }
-
-    private static func setChord(_ chord: KeyChord?, forKey key: String) {
-        UserDefaults.standard.set(chord.map { ["keyCode": $0.keyCode, "mods": $0.mods.rawValue] }, forKey: key)
     }
 
     /// Whether navigation may run in an app, whatever Vim does there; an app without a bundle ID follows the switch alone.
