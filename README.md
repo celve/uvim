@@ -217,7 +217,8 @@ The menu is uvim's whole interface:
   - **Force**: for apps that expose no text field to Accessibility. uvim drives the front window without
     reading it, with arrow keys and ⌘Z, ⌘X, ⌘C and ⌘V, and a click returns to Insert mode.
 - **Keyboard Navigation (beta)** turns on [click labels and scroll keys](#keyboard-navigation-beta), and
-  **Navigation in _App_** then says whether the front app has them, whatever Vim does there.
+  **Navigation in _App_** then says whether the front app has them, whatever Vim does there. **Navigation
+  Shortcuts…** opens the window that sets [its two shortcuts](#keyboard-navigation-beta).
 - **Capabilities in _App_** shows what uvim can do in the current field, starting with what it learned to
   switch off in fields like it, and lets you override it; a badge on it counts what is off here.
 - The status rows report the input tap and Accessibility. Until Accessibility is granted its row opens the Help
@@ -229,7 +230,7 @@ The menu is uvim's whole interface:
   it reads **Update to uvim _X_…** instead. **Check for Updates Automatically** switches the daily check
   on or off, and **Receive Beta Updates** offers betas as well as releases. A Debug build has none of
   these rows ([Updates](#updates)).
-- **uvim Help…** opens the Help window, uvim's only window: **Get Started** checks off Accessibility and your
+- **uvim Help…** opens the Help window: **Get Started** checks off Accessibility and your
   first command, **Keys** and **Icons** are a cheat sheet, and each links the [tutorial](docs/tutorial.md). It
   opens by itself only at a launch without Accessibility, and on Get Started until setup is done. Opening uvim
   while it runs, from Finder, Spotlight or Launchpad, shows it too, in case the menu bar hides uvim's icon.
@@ -240,15 +241,14 @@ uvim also stands aside while macOS has Secure Event Input on, as it does in a pa
 
 ## Keyboard navigation (beta)
 
-Click and scroll with the keyboard outside text fields. It is off until you choose **Keyboard Navigation (beta)**
-in the menu, and **Navigation in _App_** below it turns it off or on for one app.
+Click and scroll with the keyboard. It is off until you choose **Keyboard Navigation (beta)** in the menu, and **Navigation in _App_** below it turns it off or on for one app.
 
 | Key | What it does |
 |---|---|
 | `f` | Puts a short label on what uvim finds to click in the front window; type a label to click there |
 | `F` | The same with a ⌘-click, which opens a link in a new tab |
 | `r` `D` | The same with a right click, or a double click |
-| ⌘⇧Space | Does what `f` does, inside a text field too |
+| ⌘⇧Space | Does what `f` does, inside a text field too; pressed again, it hides the labels and starts [NAV](#nav) |
 | `j` `k` `h` `l` | Scroll down, up, left and right |
 | `d` `u` | Scroll half a page down and up |
 | `gg` `G` | Scroll to the top and to the bottom |
@@ -257,6 +257,20 @@ in the menu, and **Navigation in _App_** below it turns it off or on for one app
 The letters are uvim's only while nothing you could type into has the focus; in a text field they type, or are
 Vim's. Scroll keys act on what is under the pointer, or else on the window's largest scrolling area. A click
 puts the pointer back where it was. uvim beeps when it finds nothing to click or scroll, or cannot reach a target.
+
+### NAV
+
+Inside a text field, press ⌘⇧Space twice. Until you leave, all the keys above work and nothing is typed; the caret
+stays in the field. A **NAV** badge at the bottom of the screen and an arrows icon in the menu bar show it.
+
+- Esc or `i` goes back to the field, where Vim is in the mode you left it in. While labels are up, Esc puts them away first.
+- It also ends when you click the mouse, switch apps, choose the label of a text field, enter a password field or
+  open uvim's menu. Clicks and scrolls that uvim makes for you do not end it, nor does a focus that moves by itself.
+- Shortcuts with ⌘ still reach the app, and ⌃ with an arrow still switches Spaces. After ⌘F, press `i` to type in
+  the find bar. Any other key beeps and does nothing. A menu that you opened by its label gets your keys while it is open.
+
+**Navigation Shortcuts…** in the menu sets both shortcuts by having you press them: the one that shows labels, and
+one that starts NAV in a single press. A shortcut needs ⌘ or ⌃, since any other would type in your text.
 
 <details>
 <summary><b>Where letters do not work, and other limits</b></summary>
