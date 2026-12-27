@@ -42,6 +42,10 @@ struct UvimApp: App {
                     set: { model.setNavigatesFrontApp($0) }
                 ))
             }
+            if model.navigationEnabled {
+                Button("Show Labels: \(model.labelsShortcut)…") { model.recordShortcut(.labels) }
+                Button("Stay in Navigation: \(model.stateShortcut)…") { model.recordShortcut(.state) }
+            }
             Divider()
             Text(model.tap == .installed ? "Input tap: running"
                 : model.handoverFailed ? "Input tap: not installed — quit and reopen uvim" : "Input tap: not installed")
@@ -317,10 +321,13 @@ final class AppModel: ObservableObject {
         }
     }
     @Published private(set) var navigatesFrontApp = false
+    @Published private(set) var navigating = false
+    @Published private(set) var labelsShortcut = ShortcutRecorder.Shortcut.labels.name
+    @Published private(set) var stateShortcut = ShortcutRecorder.Shortcut.state.name
 
     var icon: Icon {
         Icon(
-            vimEnabled: vimEnabled, permitted: accessibilityTrusted && tap == .installed,
+            navigating: navigating, vimEnabled: vimEnabled, permitted: accessibilityTrusted && tap == .installed,
             secureInput: secureInput, mode: mode
         )
     }
@@ -397,10 +404,22 @@ final class AppModel: ObservableObject {
     /// Starts navigation, or stops it, as the switch now says.
     private func startNavigation() {
         navigation?.stop()
-        navigation = navigationEnabled ? NavController { [controller] in controller.focusKindForKeydown() == .other } : nil
+        navigation = navigationEnabled ? NavController(
+            takesBareKeys: { [controller] in controller.focusKindForKeydown() == .other },
+            onNavigating: { [weak self] in self?.navigating = $0 }
+        ) : nil
         controller.onFocusNotice = navigationEnabled ? { [weak self] in self?.navigation?.interrupt("focus") } : nil
         controller.navigates = navigationEnabled ? { Prefs.navigates(in: $0) } : nil
         navigatesFrontApp = Prefs.navigates(in: frontApp?.bundleID)
+    }
+
+    func recordShortcut(_ shortcut: ShortcutRecorder.Shortcut) {
+        ShortcutRecorder.shared.record(shortcut) { [weak self] in
+            guard let self else { return }
+            self.labelsShortcut = ShortcutRecorder.Shortcut.labels.name
+            self.stateShortcut = ShortcutRecorder.Shortcut.state.name
+            self.startNavigation()
+        }
     }
 
     func setNavigatesFrontApp(_ navigates: Bool) {

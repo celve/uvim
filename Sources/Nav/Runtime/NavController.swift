@@ -18,8 +18,11 @@ public final class NavController {
 
     private let scanner = ClickableScanner()
     private let overlay = LabelOverlay()
+    private let badge = NavigationBadge()
     private let chord = Prefs.navigationChord
+    private let stateChord = Prefs.navigationStateChord ?? Prefs.navigationChord
     private let takesBareKeys: () -> Bool
+    private let onNavigating: (Bool) -> Void
     private var reducer = NavReducer()
     private var token: InputHub.Token?
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
@@ -31,6 +34,8 @@ public final class NavController {
     /// Hears the labelled window close, since an app's last one closes with no change of focus.
     private var closing: AXObserver?
     private var clicking: Task<Void, Never>?
+    /// A click in the navigation state may have opened a menu, which needs the keys while it is up.
+    private var hasClicked = false
     /// When each Electron app first scanned has its whole tree.
     private var electronTrees: [pid_t: ContinuousClock.Instant] = [:]
 
@@ -40,25 +45,35 @@ public final class NavController {
     private var pending: (pid: pid_t, scrolls: [NavReducer.Scroll], scan: Task<Void, Never>)?
 
     /// `takesBareKeys` says whether the key in hand would reach nothing editable, in an app where navigation is on.
-    public init(takesBareKeys: @escaping () -> Bool) {
+    /// `onNavigating` hears the navigation state begin and end.
+    public init(takesBareKeys: @escaping () -> Bool, onNavigating: @escaping (Bool) -> Void) {
         self.takesBareKeys = takesBareKeys
+        self.onNavigating = onNavigating
         token = InputHub.shared.register(.trigger) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) ?? false }
         }
-        observe(NSMenu.didBeginTrackingNotification, in: .default, reason: "menu")
-        observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter, reason: "space")
-        observe(NSWorkspace.didActivateApplicationNotification, in: NSWorkspace.shared.notificationCenter, reason: "app")
+        observe(NSMenu.didBeginTrackingNotification, in: .default) { $0.leave("menu") }
+        observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter) { $0.interrupt("space") }
+        observe(NSWorkspace.didActivateApplicationNotification, in: NSWorkspace.shared.notificationCenter) { $0.leave("app") }
     }
 
     public func stop() {
-        interrupt("stopped")
+        leave("stopped")
         token.map(InputHub.shared.unregister)
         token = nil
         observers.forEach { $0.center.removeObserver($0.token) }
         observers = []
     }
 
-    /// Drops the labels and all work under way: the app, window or focus it was for has changed, or navigation is now off there.
+    /// As `interrupt`, and ends the navigation state.
+    public func leave(_ reason: String) {
+        interrupt(reason)
+        if reducer.isNavigating { Self.log.debug("left: \(reason, privacy: .public)") }
+        _ = perform(reducer.leave())
+    }
+
+    /// Drops the labels and all work under way, since the window or focus it was for has changed. The navigation state
+    /// goes on, as uvim's own clicks move the focus too.
     public func interrupt(_ reason: String) {
         areas = nil
         pending?.scan.cancel()
@@ -67,9 +82,9 @@ public final class NavController {
         end(reason)
     }
 
-    private func observe(_ name: Notification.Name, in center: NotificationCenter, reason: String) {
+    private func observe(_ name: Notification.Name, in center: NotificationCenter, _ act: @escaping @MainActor (NavController) -> Void) {
         observers.append((center, center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { self?.interrupt(reason) }
+            MainActor.assumeIsolated { self.map(act) }
         }))
     }
 
@@ -77,10 +92,11 @@ public final class NavController {
 
     private func handle(_ event: KeyEvent) -> Bool {
         let now = ContinuousClock.now
-        let isChord = event.chord == chord
+        let isChord = event.chord == chord, enters = event.chord == stateChord
+        if reducer.isNavigating, hasClicked, isMenuUp { return false }
         var next = reducer
-        guard let effects = next.key(event.characters, mods: event.mods, isRepeat: event.isRepeat, matchesChord: isChord),
-              reducer.isActive || (isChord ? isOnInFrontApp : takesBareKeys()) else {
+        guard let effects = next.key(event.characters, mods: event.mods, isRepeat: event.isRepeat, matchesChord: isChord, enters: enters),
+              reducer.isActive || (isChord || enters ? isOnInFrontApp : takesBareKeys()) else {
             // The app gets this key, which may change what the labels are on.
             end("key")
             return false
@@ -96,6 +112,14 @@ public final class NavController {
         return RunLoop.main.currentMode != .eventTracking && Prefs.navigates(in: app.bundleIdentifier)
     }
 
+    private var isMenuUp: Bool {
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        return windows?.contains {
+            $0[kCGWindowLayer as String] as? Int32 == CGWindowLevelForKey(.popUpMenuWindow) && $0[kCGWindowOwnerPID as String] as? pid_t == front
+        } ?? false
+    }
+
     private func end(_ reason: String) {
         if reducer.isActive { Self.log.debug("ended: \(reason, privacy: .public)") }
         _ = perform(reducer.cancel())
@@ -107,7 +131,7 @@ public final class NavController {
             switch effect {
             case .takeKeys:
                 guard takeKeys() else {
-                    _ = reducer.cancel()
+                    _ = reducer.leave()
                     return false
                 }
             case .releaseKeys: releaseKeys()
@@ -118,7 +142,14 @@ public final class NavController {
                 overlay.show(hints.map { OverlayLabel(text: $0.text, target: $0.target.frame) }, typed: typed, isPartial: isPartial)
                 return true
             case .narrow(let typed): overlay.narrow(to: typed)
-            case .hide: overlay.hide()
+            case .hide:
+                stopScanning()
+                overlay.hide()
+            case .badge(let isOn):
+                hasClicked = false
+                isOn ? badge.show() : badge.hide()
+                onNavigating(isOn)
+            case .beep: NSSound.beep()
             case .click(let target, let click): self.click(target, click)
             case .scroll(let scroll): self.scroll(scroll)
             }
@@ -127,24 +158,28 @@ public final class NavController {
     }
 
     private func takeKeys() -> Bool {
-        guard let token, InputHub.shared.grab(token, onLoss: { [weak self] in self?.end("\($0)") }) else { return false }
+        guard let token, InputHub.shared.grab(token, onLoss: { [weak self] in self?.leave("\($0)") }) else { return false }
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
         ) { [weak self] event in
             // Fingers at rest on a trackpad send scrolls that go nowhere.
             if event.type == .scrollWheel, event.scrollingDeltaX == 0, event.scrollingDeltaY == 0 { return }
             if event.cgEvent.map(SynthTag.isSelf) == true { return }
-            MainActor.assumeIsolated { self?.end("mouse") }
+            MainActor.assumeIsolated { event.type == .scrollWheel ? self?.end("wheel") : self?.leave("mouse") }
         }
         return true
     }
 
     private func releaseKeys() {
         token.map(InputHub.shared.release)
-        scanning?.cancel()
-        scanning = nil
+        stopScanning()
         mouseMonitor.map(NSEvent.removeMonitor)
         mouseMonitor = nil
+    }
+
+    private func stopScanning() {
+        scanning?.cancel()
+        scanning = nil
         closing.map { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource($0), .commonModes) }
         closing = nil
     }
@@ -199,6 +234,7 @@ public final class NavController {
     private func click(_ target: Clickable, _ click: NavReducer.Click) {
         guard let shown, let element = shown.scan.node(target.id)?.element else { return }
         areas = nil
+        hasClicked = true
         clicking?.cancel()
         clicking = Task {
             let point = await ClickAim.point(on: target, element, in: shown.pid)

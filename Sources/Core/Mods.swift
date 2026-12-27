@@ -53,4 +53,15 @@ public struct KeyChord: Hashable, Sendable {
         self.keyCode = keyCode
         self.mods = mods
     }
+
+    /// Whether it writes in a text field, as every key can without ⌘ or ⌃: ⌥F writes ƒ.
+    public var types: Bool { mods.isDisjoint(with: [.command, .control]) }
+
+    /// Why it cannot be a shortcut of uvim's, nil when it can; `name` is what the user sees, `character` what its key writes alone.
+    public func refusal(name: String, character: String, isVims: Bool) -> String? {
+        if types { return "\(name) can type in a text field. Hold ⌘ or ⌃ with it." }
+        if isVims { return "\(name) is a Vim key. Hold ⌘ or ⌥ as well." }
+        if mods == .command, "qwaszxcv\t".contains(character) { return "Every app needs \(name). Hold ⇧, ⌃ or ⌥ as well." }
+        return nil
+    }
 }

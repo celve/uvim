@@ -373,6 +373,7 @@ private struct IconsView: View {
         (.normal, "Normal mode: keys are commands"),
         (.visual, "Visual mode: commands act on the selection"),
         (.replace, "Replace mode: keys type over the text"),
+        (.navigation, "Navigation has the keys: Esc types again"),
         (.idle, "uvim is not working where you're typing"),
         (.permissionMissing, "uvim can't receive keys yet: Get Started says why"),
         (.off, "Vim Mode is off in the menu"),

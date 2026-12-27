@@ -159,7 +159,7 @@ var shrink = NavReducer()
 precondition(shrink.key("j", isRepeat: true) == [.scroll(.down)])
 precondition(shrink.key(" ", mods: [.command, .shift], editable: true) == enter)
 precondition(shrink.scanned(1, targets: targets(17)) == [.show(seventeen)])
-precondition(shrink.key(" ", mods: [.command, .shift], editable: true) == [])
+precondition(shrink.key(" ", mods: [.command, .shift], editable: true, isRepeat: true) == [])
 precondition(shrink.key("l", editable: true) == [.narrow("l")])
 let reduced = Hint.assign(ten, keeping: seventeen)
 precondition(shrink.scanned(1, targets: ten) == [.show(reduced), .narrow("l")])
@@ -173,6 +173,66 @@ var busy = NavReducer()
 precondition(busy.key("g") == [] && !busy.isActive)
 precondition(busy.key("f") == enter && busy.isActive)
 precondition(busy.scanned(1, targets: one) == [.show(Hint.assign(one))] && busy.isActive)
+
+// The navigation state: the labels' shortcut again, from a text field.
+let space: Mods = [.command, .shift]
+func navigating() -> NavReducer {
+    var nav = NavReducer()
+    precondition(nav.key(" ", mods: space, editable: true) == enter && !nav.isNavigating)
+    precondition(nav.scanned(1, targets: ten) == [.show(old)])
+    precondition(nav.key(" ", mods: space, editable: true) == [.hide, .badge(true)] && nav.isNavigating && nav.isActive)
+    return nav
+}
+var state = navigating()
+for (key, direction) in scrolls {
+    precondition(state.key(key, mods: key == "G" ? .shift : [], editable: true) == [.scroll(direction)])
+}
+precondition(state.key("g", editable: true) == [] && state.key("g", editable: true) == [.scroll(.top)])
+for (index, (text, mods, action)) in clicks.enumerated() {
+    let scan = index + 2
+    precondition(state.key(text, mods: mods, editable: true) == [.scan(scan)])
+    precondition(state.scanned(scan, targets: one) == [.show(Hint.assign(one))])
+    precondition(state.key("a", editable: true) == [.hide, .click(one[0], action)] && state.isNavigating, "a click goes on")
+}
+// What is no command reaches no field; ⌘ and ⌃ with an arrow are the app's and the system's.
+let others: [(String, Mods)] = [
+    ("x", []), ("X", .shift), ("\r", []), ("\t", []), (backspace, []), ("å", .option), ("\u{0b}", .control), ("\u{1d}", .fn), ("\u{1d}", .control)
+]
+for (text, mods) in others {
+    precondition(state.key(text, mods: mods, editable: true) == [.beep])
+    precondition(state.key(text, mods: mods, editable: true, isRepeat: true).map { $0.isEmpty || $0 == [.beep] } == true)
+}
+precondition(state.key("c", mods: .command) == nil && state.key("\u{1d}", mods: [.control, .fn]) == nil && state.isNavigating)
+// Esc puts labels away first, and an empty or late scan ends only them.
+precondition(state.key("f") == [.scan(7)] && state.key(escape) == [.hide] && state.isNavigating)
+precondition(state.scanned(7, targets: one) == [])
+precondition(state.key("f") == [.scan(8)] && state.scanned(8, targets: []) == [.hide] && state.isNavigating)
+precondition(state.key(" ", mods: space) == [.scan(9)] && state.key(" ", mods: space) == [.hide, .badge(true)])
+precondition(state.key("f") == [.scan(10)] && state.scanned(10, targets: ten) == [.show(old)])
+precondition(state.key("a", mods: .option) == [.hide, .beep] && state.isNavigating)
+precondition(state.cancel() == [] && state.isNavigating)
+for key in [escape, "i"] {
+    var run = navigating()
+    precondition(run.key("g") == [] && run.key(key, isRepeat: true) == [] && run.isNavigating)
+    precondition(run.key(key, editable: true) == [.badge(false), .releaseKeys] && !run.isActive)
+    precondition(run.key(key, editable: true) == nil, "the next one is typed")
+}
+let field = targets(1, kind: .field)
+var toField = navigating()
+precondition(toField.key("f") == [.scan(2)] && toField.scanned(2, targets: field) == [.show(Hint.assign(field))])
+precondition(toField.key("a") == [.hide, .badge(false), .releaseKeys, .click(field[0], .left)] && !toField.isActive)
+var lost = navigating()
+precondition(lost.key("f") == [.scan(2)] && lost.leave() == [.hide, .badge(false), .releaseKeys] && !lost.isActive)
+precondition(lost.leave() == [])
+
+// A shortcut of its own enters in one press, and the labels' own then does no more than before.
+var own = NavReducer()
+precondition(own.key("k", mods: .control, editable: true, matchesChord: false, enters: true) == [.takeKeys, .badge(true)])
+precondition(own.key("k", mods: .control, matchesChord: false, enters: true) == [] && own.isNavigating)
+precondition(own.leave() == [.badge(false), .releaseKeys])
+precondition(own.key(" ", mods: space, matchesChord: true, enters: false) == enter)
+precondition(own.key(" ", mods: space, matchesChord: true, enters: false) == [])
+precondition(own.key("k", mods: .control, matchesChord: false, enters: true) == [.hide, .badge(true)])
 
 // Scroll areas: a sidebar, a page, and a box in the page.
 func area(_ visible: CGRect, of frame: CGRect? = nil) -> ScrollArea {

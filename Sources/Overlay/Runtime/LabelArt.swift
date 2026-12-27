@@ -44,6 +44,12 @@ struct LabelArt {
     }
 }
 
+extension LabelArt {
+    @MainActor init(for panel: NSPanel, scale: CGFloat) {
+        self.init(isDark: panel.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua, scale: scale)
+    }
+}
+
 extension CALayer {
     /// Shows one cell of a sheet.
     func show(_ cell: CGRect, of image: CGImage?, scale: CGFloat) {

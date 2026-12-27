@@ -1,24 +1,10 @@
 import AppKit
 
 /// One screen's labels, a layer each: a view drawn as a whole would cost the screen's every pixel.
-final class LabelPanel: NSPanel {
+final class LabelPanel: ClickThroughPanel {
     private var shown: [(text: String, layer: CALayer)] = []
 
-    init(screen: NSRect) {
-        super.init(contentRect: screen, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        isReleasedWhenClosed = false
-        backgroundColor = .clear
-        isOpaque = false
-        hasShadow = false
-        ignoresMouseEvents = true
-        // A panel otherwise hides while its app is inactive, as an agent app mostly is.
-        hidesOnDeactivate = false
-        animationBehavior = .none
-        level = .screenSaver
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        contentView?.layer = CALayer()
-        contentView?.wantsLayer = true
-    }
+    convenience init(screen: NSRect) { self.init(frame: screen) }
 
     /// `screen` is this panel's frame in the labels' coordinates.
     func show(_ labels: [OverlayLabel], isPartial: Bool, on screen: CGRect) {
@@ -54,7 +40,5 @@ final class LabelPanel: NSPanel {
         }
     }
 
-    private var art: LabelArt {
-        LabelArt(isDark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua, scale: backingScaleFactor)
-    }
+    private var art: LabelArt { LabelArt(for: self, scale: backingScaleFactor) }
 }
