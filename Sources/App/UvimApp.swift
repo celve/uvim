@@ -403,7 +403,9 @@ final class AppModel: ObservableObject {
         navigation?.stop()
         navigation = navigationEnabled ? NavController(
             takesBareKeys: { [controller] in controller.focusKindForKeydown() == .other },
-            onNavigating: { [weak self] in self?.navigating = $0 }
+            focusedText: { [controller] in controller.focusedText() },
+            onNavigating: { [weak self] in self?.navigating = $0 },
+            onInsert: { [controller] in controller.insert() }
         ) : nil
         controller.onFocusNotice = navigationEnabled ? { [weak self] in self?.navigation?.interrupt("focus") } : nil
         controller.navigates = navigationEnabled ? { Prefs.navigates(in: $0) } : nil

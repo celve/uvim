@@ -12,7 +12,7 @@ struct NavReducer {
         case idle, pendingG, waiting(Click), showing(Click, [Hint], String)
     }
     enum Effect: Equatable {
-        case takeKeys, releaseKeys, scan(Int), show([Hint]), narrow(String), hide, badge(Bool), beep
+        case takeKeys, releaseKeys, scan(Int), show([Hint]), narrow(String), hide, badge(Bool), insert, beep
         case click(Clickable, Click), scroll(Scroll)
     }
 
@@ -128,7 +128,8 @@ struct NavReducer {
                 if pending && !isRepeat { return [.scroll(.top)] }
                 if pending || !isRepeat { state = .pendingG }
                 return []
-            case "\u{1b}" where isNavigating, "i" where isNavigating: return isRepeat ? [] : leave()
+            case "\u{1b}" where isNavigating: return isRepeat ? [] : leave()
+            case "i" where isNavigating: return isRepeat ? [] : leave() + [.insert]
             case "\u{1b}" where pending: return []
             default: return unknown
             }

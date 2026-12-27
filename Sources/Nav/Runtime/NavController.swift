@@ -15,6 +15,8 @@ public final class NavController {
     /// How long scroll keys go on using what the last scan or key found.
     private static let areasLast = Duration.seconds(2)
     private static let step = 60
+    /// How long after a ⌘ shortcut the focus may still go where the user types next, and how much of that a key waits to know it.
+    private static let shortcutLasts = Duration.seconds(1), focusSettles = Duration.milliseconds(400)
 
     private let scanner = ClickableScanner()
     private let overlay = LabelOverlay()
@@ -23,6 +25,8 @@ public final class NavController {
     private let stateChord = Prefs.navigationStateChord ?? Prefs.navigationChord
     private let takesBareKeys: () -> Bool
     private let onNavigating: (Bool) -> Void
+    private let onInsert: () -> Void
+    private let focusedText: () -> AXUIElement?
     private var reducer = NavReducer()
     private var token: InputHub.Token?
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
@@ -36,6 +40,8 @@ public final class NavController {
     private var clicking: Task<Void, Never>?
     /// A click in the navigation state may have opened a menu, which needs the keys while it is up.
     private var hasClicked = false
+    /// When the app last got a ⌘ shortcut in the navigation state, and the text field that had the focus then.
+    private var shortcut: (at: ContinuousClock.Instant, field: AXUIElement?)?
     /// Keeps the badge on the front window, whose moves no app is sure to announce.
     private var badgeTimer: Timer?
     /// When each Electron app first scanned has its whole tree.
@@ -47,10 +53,14 @@ public final class NavController {
     private var pending: (pid: pid_t, scrolls: [NavReducer.Scroll], scan: Task<Void, Never>)?
 
     /// `takesBareKeys` says whether the key in hand would reach nothing editable, in an app where navigation is on.
-    /// `onNavigating` hears the navigation state begin and end.
-    public init(takesBareKeys: @escaping () -> Bool, onNavigating: @escaping (Bool) -> Void) {
+    /// `focusedText` reads which text field has the focus, nil for none; `onNavigating` hears the navigation state begin and end,
+    /// and `onInsert` that `i` ended it.
+    public init(takesBareKeys: @escaping () -> Bool, focusedText: @escaping () -> AXUIElement?,
+                onNavigating: @escaping (Bool) -> Void, onInsert: @escaping () -> Void) {
         self.takesBareKeys = takesBareKeys
+        self.focusedText = focusedText
         self.onNavigating = onNavigating
+        self.onInsert = onInsert
         token = InputHub.shared.register(.trigger) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) ?? false }
         }
@@ -95,17 +105,34 @@ public final class NavController {
     private func handle(_ event: KeyEvent) -> Bool {
         let now = ContinuousClock.now
         let isChord = event.chord == chord, enters = event.chord == stateChord
+        let isShortcut = event.mods.contains(.command)
         if reducer.isNavigating, hasClicked, isMenuUp { return false }
+        if endsForTyping(waits: !isShortcut) { return false }
         var next = reducer
         guard let effects = next.key(event.characters, mods: event.mods, isRepeat: event.isRepeat, matchesChord: isChord, enters: enters),
               reducer.isActive || (isChord || enters ? isOnInFrontApp : takesBareKeys()) else {
             // The app gets this key, which may change what the labels are on.
             end("key")
+            if reducer.isNavigating, isShortcut { shortcut = (.now, focusedText()) }
             return false
         }
         keyAt = now
         reducer = next
         return perform(effects)
+    }
+
+    /// Ends the navigation state once a ⌘ shortcut has put the focus in another text field, as ⌘F does. A key `waits` for that,
+    /// so that the first letter of a search is neither lost nor a command.
+    private func endsForTyping(waits: Bool) -> Bool {
+        guard let shortcut, shortcut.at.duration(to: .now) < Self.shortcutLasts else { return false }
+        while true {
+            if let field = focusedText(), shortcut.field.map({ !CFEqual($0, field) }) ?? true {
+                leave("typing")
+                return true
+            }
+            guard waits, shortcut.at.duration(to: .now) < Self.focusSettles else { return false }
+            usleep(5_000)
+        }
     }
 
     private var isOnInFrontApp: Bool {
@@ -132,7 +159,12 @@ public final class NavController {
         badgeTimer = nil
         guard isOn else { return badge.hide() }
         placeBadge()
-        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.placeBadge() } }
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.endsForTyping(waits: false) else { return }
+                self.placeBadge()
+            }
+        }
         RunLoop.main.add(timer, forMode: .common)
         badgeTimer = timer
     }
@@ -170,8 +202,10 @@ public final class NavController {
                 overlay.hide()
             case .badge(let isOn):
                 hasClicked = false
+                shortcut = nil
                 showBadge(isOn)
                 onNavigating(isOn)
+            case .insert: onInsert()
             case .beep: NSSound.beep()
             case .click(let target, let click): self.click(target, click)
             case .scroll(let scroll): self.scroll(scroll)

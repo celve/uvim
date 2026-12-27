@@ -214,7 +214,8 @@ precondition(state.cancel() == [] && state.isNavigating)
 for key in [escape, "i"] {
     var run = navigating()
     precondition(run.key("g") == [] && run.key(key, isRepeat: true) == [] && run.isNavigating)
-    precondition(run.key(key, editable: true) == [.badge(false), .releaseKeys] && !run.isActive)
+    let insert: [Effect] = key == "i" ? [.insert] : []
+    precondition(run.key(key, editable: true) == [.badge(false), .releaseKeys] + insert && !run.isActive)
     precondition(run.key(key, editable: true) == nil, "the next one is typed")
 }
 let field = targets(1, kind: .field)
