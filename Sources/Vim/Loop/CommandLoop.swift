@@ -304,6 +304,18 @@ protocol CommandHost {
 // MARK: - A command
 
 extension CommandLoop {
+    /// Takes the block cursor off before a click or key that may move the focus, as a web page answers a selection written after
+    /// that by taking the focus back.
+    static func clearCursor(breaks: ParagraphBreaks?, host: inout Host) {
+        guard let cursor = host.state.field.cursor, let shown = host.snapshotAside().selection else { return }
+        // The user has clicked elsewhere in the field since, so their caret stays and no block is left to take off.
+        guard shown == cursor else { return host.commit(.setCursor(nil)) }
+        guard let release = PhysicalPlanner.releaseCursor(cursor, breaks: breaks, profile: host.profile) else { return }
+        host.runAside(release, paragraphs: breaks != nil)
+        // One that still shows stays in the state, for the rebind to take off.
+        if host.becomesCaret(paragraphs: breaks != nil) { host.commit(.setCursor(nil)) }
+    }
+
     /// An engage key in Insert mode, which an input method holding letters pending may take (#69): nil where Normal mode follows,
     /// else whether uvim takes the key.
     static func engage(_ token: String, host: inout Host) -> Bool? {

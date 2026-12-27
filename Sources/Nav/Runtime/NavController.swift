@@ -23,6 +23,7 @@ public final class NavController {
     private let takesBareKeys: () -> Bool
     private let onNavigating: (Bool) -> Void
     private let onInsert: () -> Void
+    private let beforeClick: () -> Void
     private let focusedText: () -> AXUIElement?
     private var reducer = NavReducer()
     private var token: InputHub.Token?
@@ -50,13 +51,15 @@ public final class NavController {
 
     /// `takesBareKeys` says whether the key in hand would reach nothing editable, in an app where navigation is on.
     /// `focusedText` reads which text field has the focus, nil for none; `onNavigating` hears the navigation state begin and end,
-    /// and `onInsert` that `i` ended it.
+    /// `onInsert` that `i` ended it, and `beforeClick` that uvim is about to click.
     public init(takesBareKeys: @escaping () -> Bool, focusedText: @escaping () -> AXUIElement?,
-                onNavigating: @escaping (Bool) -> Void, onInsert: @escaping () -> Void) {
+                onNavigating: @escaping (Bool) -> Void, onInsert: @escaping () -> Void,
+                beforeClick: @escaping () -> Void) {
         self.takesBareKeys = takesBareKeys
         self.focusedText = focusedText
         self.onNavigating = onNavigating
         self.onInsert = onInsert
+        self.beforeClick = beforeClick
         token = InputHub.shared.register(.trigger) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) ?? false }
         }
@@ -284,6 +287,7 @@ public final class NavController {
         clicking = Task {
             let aim = await ClickAim.aim(at: target, element, in: shown.pid)
             guard !Task.isCancelled else { return }
+            beforeClick()
             let outcome = Pointer.click(click.pointerClick, at: aim.point, on: element, in: shown.pid, windows: shown.scan.windows(of: target.id))
             Self.log.debug("click on \(target.role, privacy: .public): \("\(outcome)", privacy: .public)")
             switch outcome {

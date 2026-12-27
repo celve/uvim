@@ -149,6 +149,39 @@ func testFocusTransitions() {
     unwritable.refocus(.newSession)
     precondition(unwritable.selection == 1..<2, "without a write the drawn cursor stays: a key would reach the new focus")
 
+    // A web page takes the focus back for a selection written after it left, so a label's click and ⇧⇥ clear the cursor first.
+    var leftWeb = Sim(text: "abc", caret: 0, profile: axProfile)
+    leftWeb.type("l")
+    var written = leftWeb, deaf = leftWeb
+    written.refocus(.newSession, web: true)
+    precondition(written.pulls == 1, "as a mouse click still does")
+    leftWeb.clearCursor()
+    precondition(leftWeb.selection == 1..<1 && leftWeb.state.field.cursor == nil && leftWeb.state.field.mode == .normal)
+    var stayed = leftWeb
+    leftWeb.refocus(.newSession, web: true)
+    precondition(leftWeb.pulls == 0 && leftWeb.selection == 1..<1, "nothing is left to write")
+    stayed.type("x")
+    precondition(stayed.text == "ac", "where the focus stays, Vim goes on from the caret")
+    deaf.swallowsSelect = true
+    deaf.clearCursor()
+    precondition(deaf.state.field.cursor == 1..<2, "a cursor that still shows is not forgotten")
+
+    // A click in the field leaves the drawn block behind in the state only, and the page may keep the focus.
+    var moved = Sim(text: "abcdef", caret: 0, profile: axProfile)
+    moved.type("l")
+    moved.click(at: 4)
+    var unread = moved
+    moved.clearCursor()
+    precondition(moved.selection == 4..<4 && moved.state.field.cursor == nil, "the user's caret stays")
+    var gone = moved
+    moved.type("x")
+    precondition(moved.text == "abcdf", "Vim goes on from the click")
+    gone.refocus(.newSession, web: true)
+    precondition(gone.pulls == 0 && gone.selection == 4..<4)
+    unread.unansweredSelectionsAside = 1
+    unread.clearCursor()
+    precondition(unread.selection == 4..<4 && unread.state.field.cursor == 1..<2, "nothing is judged from no read")
+
     // The dot body survives a crossing the user's own ⏎ caused: `ciw` opens the
     // body, the new block arrives mid-Insert, and Esc must still close it.
     var carriedChange = Sim(text: "say hello", caret: 4, profile: axProfile)

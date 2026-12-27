@@ -124,6 +124,13 @@ public final class Controller {
         tracker.focusedField().flatMap { FieldProber.gate($0).isTextual ? $0 : nil }
     }
 
+    /// For a click or key that may take the focus out of a web field; a native one gives no focus back.
+    public func clearCursor() {
+        guard let binding, let engine = binding.surface.engine, engine != .appkit else { return }
+        var host = Host(controller: self, binding: binding, seq: seq)
+        CommandLoop.clearCursor(breaks: fieldBreaks, host: &host)
+    }
+
     /// Insert mode, as `i` gives it from Normal mode; Replace mode types already, so only the mode changes.
     public func insert() {
         if state.field.mode == .replace {
@@ -203,7 +210,10 @@ public final class Controller {
     public func handle(_ event: KeyEvent) -> Bool {
         let consumed = route(event)
         // A key the app gets can move the caret or change the text a pending landing was read from.
-        if !consumed, event.kind == .keyDown { loop.pendingUndo = nil }
+        if !consumed, event.kind == .keyDown {
+            loop.pendingUndo = nil
+            if event.keyCode == 48, event.mods == .shift, !tracker.menuOpen { clearCursor() }  // ⇧⇥, as ⇥ alone is Vim's
+        }
         return consumed
     }
 

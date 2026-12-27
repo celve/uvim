@@ -57,6 +57,9 @@ public struct Sim {
     public var swallowsLandingSelect = false
     private var landing = false
 
+    /// How often a selection written in a web field the focus had left took the focus back.
+    private(set) var pulls = 0
+
     /// Settle and repair reads get no `AXSelectedTextRange`; the snapshot's read still answers.
     public var unreadableSelection = false
 
@@ -424,11 +427,12 @@ public struct Sim {
     /// Pass `text` to model a `sameDocument` swap literally: the next block
     /// is different text whose offsets restart at zero, which is precisely
     /// what makes the departing field's offsets fiction.
-    public mutating func refocus(_ transition: FocusTransition, text: String? = nil, caret: Int = 0) {
+    public mutating func refocus(_ transition: FocusTransition, text: String? = nil, caret: Int = 0, web: Bool = false) {
         if !transition.preservesDrawnCursor {
             if let cursor = state.field.cursor,
                let release = PhysicalPlanner.releaseCursor(cursor, breaks: fieldBreaks, profile: profile) {
                 executeAside(release)
+                if web { pulls += 1 }
             }
             fieldBreaks = nil
         }
@@ -448,6 +452,9 @@ public struct Sim {
             loop.openChange = nil
         }
     }
+
+    /// `Controller.clearCursor`, before a label's click or ⇧⇥.
+    mutating func clearCursor() { CommandLoop.clearCursor(breaks: fieldBreaks, host: &self) }
 
     /// A click in the bound field: the caret goes to `offset`, two button events are counted, and `Controller.pointerActed` runs.
     public mutating func click(at offset: Int) {
