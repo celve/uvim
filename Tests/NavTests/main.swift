@@ -40,7 +40,8 @@ let one = targets(1)
 let enter: [Effect] = [.takeKeys, .scan(1)]
 let leave: [Effect] = [.hide, .releaseKeys]
 let escape = "\u{1b}"
-let backspace = "\u{7f}"
+/// As the event tap reads ⌫, which is not as AppKit does.
+let backspace = KeyEvent(cgType: .keyDown, cgEvent: CGEvent(keyboardEventSource: nil, virtualKey: 51, keyDown: true)!)!.characters
 let clicks: [(String, Mods, NavReducer.Click)] = [
     ("f", [], .left), ("F", .shift, .command), ("D", .shift, .double),
     ("r", [], .right), (" ", [.command, .shift], .left)

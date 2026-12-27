@@ -281,6 +281,8 @@ one that starts NAV in a single press. A shortcut needs ⌘ or ⌃, since any ot
   caret is still in a text field; and for a quarter of a second after a click, an app switch or a key the app got.
 - Terminals and code editors start with navigation off, as do canvas apps such as Figma, whose letters pick tools.
 - Labels go away when you click or scroll, press a key they do not use, or when the window or the focus changes.
+- A yellow outline shows for a moment what a label clicked. With macOS's Reduce Motion on, or more than 200 labels up,
+  there is no outline and labels do not fade.
 - **partial** under the labels means that the app answered too slowly for uvim to find everything.
 - A clickable part of a page that does not tell Accessibility so gets no label, and while Chrome's find bar is
   open only the browser's own buttons do.
@@ -483,7 +485,7 @@ The Xcode project is generated from [`project.yml`](project.yml) by XcodeGen and
 | `make test-nav` | Run the tests of navigation's keys, labels, scroll areas and click points, with no window: no permissions |
 | `make test-hub` | Run the tests of which handler sees a key and what ends an exclusive grab, with no tap: no permissions |
 | `make test-pointer` | Run the tests of a synthesized click's events and its fallback, which post none: no permissions |
-| `make test-overlay` | Run the tests of where labels go on screens of any arrangement, with no window: no permissions |
+| `make test-overlay` | Run the tests of where labels go on screens of any arrangement, and of how they fade: no permissions |
 | `make test-pasteboard` | Run the pasteboard loan's tests on a private pasteboard: no permissions |
 | `make test-beliefs` | Run the beliefs file's tests in a temporary directory: no permissions |
 | `make test-prefs` | Run the Normal Mode Key's, update channels' and first command's tests, which store nothing: no permissions |
@@ -546,7 +548,7 @@ uvim/
 │   │                           #   targets and scroll areas, from a tree of AX nodes (pure)
 │   │   └── Runtime/            #   ClickableScanner: scans an app's focused window off the main thread
 │   ├── Overlay/                # Overlay framework (AppKit only) — short labels over every app's
-│   │                           #   windows; LabelLayout says where they go (pure)
+│   │                           #   windows; LabelLayout and LabelMotion say where and how (pure)
 │   │   └── Runtime/            #   LabelOverlay: a click-through panel for each screen
 │   ├── Nav/                    # Nav framework (→ Core, Clickables, Overlay) — keyboard navigation: what a key
 │   │                           #   does, the labels' letters, where to scroll and click (pure)
@@ -571,7 +573,7 @@ uvim/
 │   ├── NavTests/               # `make test-nav`: navigation's keys, labels, scroll areas and click points
 │   ├── KeyHandlersTests/       # `make test-hub`: which handler sees a key, and what ends a grab
 │   ├── PointerTests/           # `make test-pointer`: a click's events, and when an accessibility action stands in
-│   ├── OverlayTests/           # `make test-overlay`: where labels go, across screens and over each other
+│   ├── OverlayTests/           # `make test-overlay`: where labels go, across screens and over each other, and their fades
 │   ├── PasteboardTests/        # `make test-pasteboard`: the paste's loan on a private pasteboard
 │   ├── BeliefsTests/           # `make test-beliefs`: the beliefs file in a temporary directory
 │   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key, update channels and first command
@@ -604,7 +606,8 @@ on until the app quits. It asks their pages for what a click could reach rather 
 
 `Overlay` depends on none of the others. `LabelOverlay`
 draws a short text on each rectangle it is given, in Accessibility's screen coordinates, on one transparent
-panel per screen that takes no click, key or focus. `make test-overlay` compiles its one pure file, `LabelLayout.swift`.
+panel per screen that takes no click, key or focus. `LabelLayout` says where the texts go and `LabelMotion` how they
+come and go; `make test-overlay` runs both, on real panels too.
 
 `Nav` joins them. `NavReducer` says what a key does, and `NavController`, in `Runtime/`, does it: it exists only
 while Keyboard Navigation is on, holds `InputHub`'s exclusive grab from the trigger key until the labels go away,

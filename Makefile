@@ -60,7 +60,7 @@ test:
 NAV_PURE := $(shell find Sources/Nav -name '*.swift' -not -path '*/Runtime/*')
 test-nav:
 	@mkdir -p $(DERIVED)
-	@swiftc -j$(JOBS) -o $(DERIVED)/nav-test $(NAV_PURE) Sources/Core/Mods.swift Sources/Clickables/Scan.swift Tests/NavTests/*.swift
+	@swiftc -j$(JOBS) -o $(DERIVED)/nav-test $(NAV_PURE) Sources/Core/Mods.swift Sources/Core/KeyEvent.swift Sources/Core/InputSource.swift Sources/Clickables/Scan.swift Tests/NavTests/*.swift
 	@$(DERIVED)/nav-test
 
 .PHONY: test-pointer
@@ -77,10 +77,10 @@ test-clickables:
 	@$(DERIVED)/clickables-test --corpus > $(DERIVED)/hits.txt
 	@python3 scripts/hints-lab/score.py --test $(DERIVED)/hits.txt
 
-# Where labels go on screens of any arrangement: no window, no grant.
+# Where labels go on screens of any arrangement, and how they come and go on a real panel: no grant.
 test-overlay:
 	@mkdir -p $(DERIVED)
-	@swiftc -o $(DERIVED)/overlay-test Sources/Overlay/LabelLayout.swift Tests/OverlayTests/main.swift
+	@swiftc -o $(DERIVED)/overlay-test $(shell find Sources/Overlay -name '*.swift') Tests/OverlayTests/*.swift
 	@$(DERIVED)/overlay-test
 
 # The register paste's pasteboard loan, on a private named pasteboard: needs a login session, no grant.
