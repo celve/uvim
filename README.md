@@ -261,7 +261,7 @@ puts the pointer back where it was. uvim beeps when it finds nothing to click or
 ### NAV
 
 Inside a text field, press ⌘⇧Space twice. Until you leave, all the keys above work and nothing is typed; the caret
-stays in the field. `-- NAV --` in the window's bottom left corner and an **f** in the menu bar show it.
+stays in the field. uvim's icon in the menu bar turns into a filled **f** for as long as it lasts.
 
 - `i` goes back to the field in Insert mode, and Esc in the mode Vim was in. While labels are up, Esc puts them away first.
 - It also ends when you click the mouse, switch apps, choose the label of a text field, enter a password field or
@@ -292,6 +292,7 @@ one that starts NAV in a single press. A shortcut needs ⌘ or ⌃, since any ot
 - For 0.4 seconds after a ⌘ shortcut in NAV, until uvim sees the focus in another text field, a letter beeps and is
   dropped, the first of a fast search too. Where the app is slower to tell Accessibility, the next letters are commands,
   and where it takes over a second or never tells, NAV goes on; press `i` to type there.
+- In a full-screen app that hides the menu bar, nothing shows that NAV is on.
 - While navigation is on, uvim takes ⌘⇧Space before an app that has it as a shortcut of its own, such as Warp.
 - The first labels in a Chromium browser or an Electron app switch on its accessibility tree, until it quits.
 

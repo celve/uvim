@@ -20,7 +20,6 @@ public final class NavController {
 
     private let scanner = ClickableScanner()
     private let overlay = LabelOverlay()
-    private let badge = NavigationBadge()
     private let chord = Prefs.navigationChord
     private let stateChord = Prefs.navigationStateChord ?? Prefs.navigationChord
     private let takesBareKeys: () -> Bool
@@ -42,8 +41,6 @@ public final class NavController {
     private var hasClicked = false
     /// When the app last got a ⌘ shortcut in the navigation state, and the text field that had the focus then.
     private var shortcut: (at: ContinuousClock.Instant, field: AXUIElement?)?
-    /// Keeps the badge on the front window, whose moves no app is sure to announce.
-    private var badgeTimer: Timer?
     /// When each Electron app first scanned has its whole tree.
     private var electronTrees: [pid_t: ContinuousClock.Instant] = [:]
 
@@ -118,12 +115,23 @@ public final class NavController {
               reducer.isActive || (isChord || enters ? isOnInFrontApp : takesBareKeys()) else {
             // The app gets this key, which may change what the labels are on.
             end("key")
-            if reducer.isNavigating, isShortcut { shortcut = (.now, focusedText()) }
+            if reducer.isNavigating, isShortcut { watchFocus() }
             return false
         }
         keyAt = now
         reducer = next
         return perform(effects)
+    }
+
+    /// Looks where a ⌘ shortcut puts the focus even if no key follows.
+    private func watchFocus() {
+        shortcut = (.now, focusedText())
+        Task { [weak self] in
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self, self.shortcut != nil, !self.endsForTyping() else { return }
+            }
+        }
     }
 
     /// Ends the navigation state once a ⌘ shortcut has put the focus in another text field, as ⌘F does.
@@ -140,38 +148,12 @@ public final class NavController {
         return RunLoop.main.currentMode != .eventTracking && Prefs.navigates(in: app.bundleIdentifier)
     }
 
-    /// The front app's windows on screen, front to back.
-    private var frontWindows: [(level: Int32, frame: CGRect)] {
+    private var isMenuUp: Bool {
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        return windows.filter { $0[kCGWindowOwnerPID as String] as? pid_t == front }.compactMap { window in
-            guard let level = window[kCGWindowLayer as String] as? Int32, let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-                  let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
-            return (level, frame)
+        return windows.contains {
+            $0[kCGWindowOwnerPID as String] as? pid_t == front && $0[kCGWindowLayer as String] as? Int32 == CGWindowLevelForKey(.popUpMenuWindow)
         }
-    }
-
-    private var isMenuUp: Bool { frontWindows.contains { $0.level == CGWindowLevelForKey(.popUpMenuWindow) } }
-
-    private func showBadge(_ isOn: Bool) {
-        badgeTimer?.invalidate()
-        badgeTimer = nil
-        guard isOn else { return badge.hide() }
-        placeBadge()
-        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, !self.endsForTyping() else { return }
-                self.placeBadge()
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        badgeTimer = timer
-    }
-
-    /// Low windows can be part of the one under them, as Chrome's link address and its toolbars in full screen are.
-    private func placeBadge() {
-        let windows = frontWindows.filter { $0.level == 0 }.map(\.frame)
-        badge.show(on: windows.first { $0.height > 200 } ?? windows.first)
     }
 
     private func end(_ reason: String) {
@@ -199,10 +181,9 @@ public final class NavController {
             case .hide:
                 stopScanning()
                 overlay.hide()
-            case .badge(let isOn):
+            case .navigating(let isOn):
                 hasClicked = false
                 shortcut = nil
-                showBadge(isOn)
                 onNavigating(isOn)
             case .insert: onInsert()
             case .beep: NSSound.beep()

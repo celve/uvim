@@ -25,13 +25,6 @@ enum LabelLayout {
         return shown.firstIndex(of: most)
     }
 
-    /// The bottom left corner of what the screens show of a window, or of the first screen where they show none.
-    static func signPlace(_ size: CGSize, window: CGRect?, screens: [CGRect]) -> CGRect {
-        let index = window.flatMap { screen(showing: $0, in: screens) }, screen = screens[index ?? 0]
-        let shown = index == nil ? screen : window!.intersection(screen)
-        return CGRect(x: min(shown.minX, screen.maxX - size.width), y: max(shown.maxY - size.height, screen.minY), width: size.width, height: size.height)
-    }
-
     /// The clear space at a label's sides and at its top and bottom, which another label may cover.
     static let margin = CGSize(width: 4, height: 2)
 

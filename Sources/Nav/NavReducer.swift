@@ -12,7 +12,7 @@ struct NavReducer {
         case idle, pendingG, waiting(Click), showing(Click, [Hint], String)
     }
     enum Effect: Equatable {
-        case takeKeys, releaseKeys, scan(Int), show([Hint]), narrow(String), hide, badge(Bool), insert, beep
+        case takeKeys, releaseKeys, scan(Int), show([Hint]), narrow(String), hide, navigating(Bool), insert, beep
         case click(Clickable, Click), scroll(Scroll)
     }
 
@@ -40,7 +40,7 @@ struct NavReducer {
     mutating func leave() -> [Effect] {
         guard isNavigating else { return cancel() }
         defer { isNavigating = false }
-        return cancel() + [.badge(false), .releaseKeys]
+        return cancel() + [.navigating(false), .releaseKeys]
     }
 
     mutating func scanned(_ token: Int, targets: [Clickable]) -> [Effect] {
@@ -153,6 +153,6 @@ struct NavReducer {
     private mutating func enter() -> [Effect] {
         let held = isActive
         isNavigating = true
-        return (held ? cancel() : [.takeKeys]) + [.badge(true)]
+        return (held ? cancel() : [.takeKeys]) + [.navigating(true)]
     }
 }

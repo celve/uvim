@@ -180,7 +180,7 @@ func navigating() -> NavReducer {
     var nav = NavReducer()
     precondition(nav.key(" ", mods: space, editable: true) == enter && !nav.isNavigating)
     precondition(nav.scanned(1, targets: ten) == [.show(old)])
-    precondition(nav.key(" ", mods: space, editable: true) == [.hide, .badge(true)] && nav.isNavigating && nav.isActive)
+    precondition(nav.key(" ", mods: space, editable: true) == [.hide, .navigating(true)] && nav.isNavigating && nav.isActive)
     return nav
 }
 var state = navigating()
@@ -207,7 +207,7 @@ precondition(state.key("c", mods: .command) == nil && state.key("\u{1d}", mods: 
 precondition(state.key("f") == [.scan(7)] && state.key(escape) == [.hide] && state.isNavigating)
 precondition(state.scanned(7, targets: one) == [])
 precondition(state.key("f") == [.scan(8)] && state.scanned(8, targets: []) == [.hide] && state.isNavigating)
-precondition(state.key(" ", mods: space) == [.scan(9)] && state.key(" ", mods: space) == [.hide, .badge(true)])
+precondition(state.key(" ", mods: space) == [.scan(9)] && state.key(" ", mods: space) == [.hide, .navigating(true)])
 precondition(state.key("f") == [.scan(10)] && state.scanned(10, targets: ten) == [.show(old)])
 precondition(state.key("a", mods: .option) == [.hide, .beep] && state.isNavigating)
 precondition(state.cancel() == [] && state.isNavigating)
@@ -215,7 +215,7 @@ for key in [escape, "i"] {
     var run = navigating()
     precondition(run.key("g") == [] && run.key(key, isRepeat: true) == [] && run.isNavigating)
     let insert: [Effect] = key == "i" ? [.insert] : []
-    precondition(run.key(key, editable: true) == [.badge(false), .releaseKeys] + insert && !run.isActive)
+    precondition(run.key(key, editable: true) == [.navigating(false), .releaseKeys] + insert && !run.isActive)
     precondition(run.key(key, editable: true) == nil, "the next one is typed")
 }
 for typed in ["", "l"] {
@@ -223,10 +223,10 @@ for typed in ["", "l"] {
     precondition(run.key("f") == [.scan(2)] && run.scanned(2, targets: ten) == [.show(old)])
     if !typed.isEmpty { precondition(run.key(typed) == [.narrow(typed)]) }
     precondition(run.key("i", isRepeat: true) == [] && run.isNavigating)
-    precondition(run.key("i") == [.hide, .badge(false), .releaseKeys, .insert] && !run.isActive, "i leaves from under labels too")
+    precondition(run.key("i") == [.hide, .navigating(false), .releaseKeys, .insert] && !run.isActive, "i leaves from under labels too")
 }
 var scanning = navigating()
-precondition(scanning.key("f") == [.scan(2)] && scanning.key("i") == [.hide, .badge(false), .releaseKeys, .insert])
+precondition(scanning.key("f") == [.scan(2)] && scanning.key("i") == [.hide, .navigating(false), .releaseKeys, .insert])
 
 // With nothing to label, the shortcut pressed again enters all the same, and only when it is the next key.
 for between in ["", "x", "cancel"] {
@@ -234,24 +234,24 @@ for between in ["", "x", "cancel"] {
     precondition(run.key(" ", mods: space, editable: true) == enter && run.scanned(1, targets: []) == [.releaseKeys] && !run.isActive)
     if between == "x" { precondition(run.key("x", editable: true) == nil) }
     if between == "cancel" { precondition(run.cancel() == []) }
-    precondition(run.key(" ", mods: space, editable: true) == (between.isEmpty ? [.takeKeys, .badge(true)] : [.takeKeys, .scan(2)]))
+    precondition(run.key(" ", mods: space, editable: true) == (between.isEmpty ? [.takeKeys, .navigating(true)] : [.takeKeys, .scan(2)]))
 }
 let field = targets(1, kind: .field)
 var toField = navigating()
 precondition(toField.key("f") == [.scan(2)] && toField.scanned(2, targets: field) == [.show(Hint.assign(field))])
-precondition(toField.key("a") == [.hide, .badge(false), .releaseKeys, .click(field[0], .left)] && !toField.isActive)
+precondition(toField.key("a") == [.hide, .navigating(false), .releaseKeys, .click(field[0], .left)] && !toField.isActive)
 var lost = navigating()
-precondition(lost.key("f") == [.scan(2)] && lost.leave() == [.hide, .badge(false), .releaseKeys] && !lost.isActive)
+precondition(lost.key("f") == [.scan(2)] && lost.leave() == [.hide, .navigating(false), .releaseKeys] && !lost.isActive)
 precondition(lost.leave() == [])
 
 // A shortcut of its own enters in one press, and the labels' own then does no more than before.
 var own = NavReducer()
-precondition(own.key("k", mods: .control, editable: true, matchesChord: false, enters: true) == [.takeKeys, .badge(true)])
+precondition(own.key("k", mods: .control, editable: true, matchesChord: false, enters: true) == [.takeKeys, .navigating(true)])
 precondition(own.key("k", mods: .control, matchesChord: false, enters: true) == [] && own.isNavigating)
-precondition(own.leave() == [.badge(false), .releaseKeys])
+precondition(own.leave() == [.navigating(false), .releaseKeys])
 precondition(own.key(" ", mods: space, matchesChord: true, enters: false) == enter)
 precondition(own.key(" ", mods: space, matchesChord: true, enters: false) == [])
-precondition(own.key("k", mods: .control, matchesChord: false, enters: true) == [.hide, .badge(true)])
+precondition(own.key("k", mods: .control, matchesChord: false, enters: true) == [.hide, .navigating(true)])
 
 // Scroll areas: a sidebar, a page, and a box in the page.
 func area(_ visible: CGRect, of frame: CGRect? = nil) -> ScrollArea {
