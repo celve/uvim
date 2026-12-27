@@ -124,8 +124,12 @@ public final class Controller {
         tracker.focusedField().flatMap { FieldProber.gate($0).isTextual ? $0 : nil }
     }
 
-    /// Insert mode, as `i` gives it from Normal mode.
+    /// Insert mode, as `i` gives it from Normal mode; Replace mode types already, so only the mode changes.
     public func insert() {
+        if state.field.mode == .replace {
+            state.field.mode = .insert
+            publishMode()
+        }
         if case .visual = state.field.mode, take(Self.normalKey), let field = tracker.binding?.element {
             // Chromium shows Normal mode's block cursor late, and `i` clears only what it sees.
             let shownBy = Date(timeIntervalSinceNow: 0.1)

@@ -19,8 +19,9 @@ struct NavReducer {
     private(set) var state = State.idle
     /// Entered from anywhere, a text field too, and kept between commands until `leave`.
     private(set) var isNavigating = false
-    /// The last key asked for labels and there was nothing to label, so its shortcut pressed again still enters.
+    /// The last key was the labels' shortcut, and with nothing to label it still enters when pressed again.
     private var foundNothing = false
+    private var isShortcuts = false
     private var invocation = 0
 
     /// Whether every key is navigation's: all through that state, else from a trigger key until its labels go away.
@@ -49,7 +50,7 @@ struct NavReducer {
         case .idle, .pendingG: return []
         case let .waiting(click):
             guard !targets.isEmpty else {
-                defer { foundNothing = true }
+                defer { foundNothing = isShortcuts }
                 return cancel()
             }
             let hints = Hint.assign(targets)
@@ -115,7 +116,7 @@ struct NavReducer {
             return [.narrow(next)]
 
         case .idle, .pendingG:
-            if chord && !isAgain { return start(.left, isRepeat) }
+            if chord && !isAgain { return start(.left, isRepeat, isShortcuts: true) }
             if enters { return isNavigating || isRepeat ? [] : enter() }
             let unknown: [Effect]? = !isNavigating ? nil : isRepeat ? [] : [.beep]
             guard isNavigating || !editable, mods.isEmpty || ["F", "D", "G"].contains(text) else { return unknown }
@@ -143,8 +144,9 @@ struct NavReducer {
         }
     }
 
-    private mutating func start(_ click: Click, _ isRepeat: Bool) -> [Effect] {
+    private mutating func start(_ click: Click, _ isRepeat: Bool, isShortcuts: Bool = false) -> [Effect] {
         guard !isRepeat else { return [] }
+        self.isShortcuts = isShortcuts
         invocation += 1
         state = .waiting(click)
         return isNavigating ? [.scan(invocation)] : [.takeKeys, .scan(invocation)]

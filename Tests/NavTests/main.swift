@@ -236,6 +236,11 @@ for between in ["", "x", "cancel"] {
     if between == "cancel" { precondition(run.cancel() == []) }
     precondition(run.key(" ", mods: space, editable: true) == (between.isEmpty ? [.takeKeys, .navigating(true)] : [.takeKeys, .scan(2)]))
 }
+for key in ["f", "r"] {
+    var run = NavReducer()
+    precondition(run.key(key) == [.takeKeys, .scan(1)] && run.scanned(1, targets: []) == [.releaseKeys])
+    precondition(run.key(" ", mods: space) == [.takeKeys, .scan(2)] && !run.isNavigating, "a letter's empty scan is no first press")
+}
 let field = targets(1, kind: .field)
 var toField = navigating()
 precondition(toField.key("f") == [.scan(2)] && toField.scanned(2, targets: field) == [.show(Hint.assign(field))])

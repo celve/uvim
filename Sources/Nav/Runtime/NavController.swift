@@ -41,6 +41,7 @@ public final class NavController {
     private var hasClicked = false
     /// When the app last got a ⌘ shortcut in the navigation state, and the text field that had the focus then.
     private var shortcut: (at: ContinuousClock.Instant, field: AXUIElement?)?
+    private var watching: Task<Void, Never>?
     /// When each Electron app first scanned has its whole tree.
     private var electronTrees: [pid_t: ContinuousClock.Instant] = [:]
 
@@ -126,10 +127,11 @@ public final class NavController {
     /// Looks where a ⌘ shortcut puts the focus even if no key follows.
     private func watchFocus() {
         shortcut = (.now, focusedText())
-        Task { [weak self] in
+        watching?.cancel()
+        watching = Task { [weak self] in
             for _ in 0..<10 {
                 try? await Task.sleep(for: .milliseconds(100))
-                guard let self, self.shortcut != nil, !self.endsForTyping() else { return }
+                guard !Task.isCancelled, let self, self.shortcut != nil, !self.endsForTyping() else { return }
             }
         }
     }
@@ -279,7 +281,7 @@ public final class NavController {
             let outcome = Pointer.click(click.pointerClick, at: point, on: element, in: shown.pid, windows: shown.scan.windows(of: target.id))
             Self.log.debug("click on \(target.role, privacy: .public): \("\(outcome)", privacy: .public)")
             switch outcome {
-            case .clicked, .pressed: break
+            case .clicked, .pressed: shortcut = nil  // From here on the click may move the focus, which ends nothing.
             case .covered, .failed: NSSound.beep()
             }
         }
