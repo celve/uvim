@@ -2,10 +2,12 @@ import Vim
 
 /// The menu-bar icon: the only mode display where uvim draws no block cursor.
 enum MenuBarIcon {
-    case off, permissionMissing, idle, insert, normal, visual, replace
+    case off, permissionMissing, idle, insert, normal, visual, replace, navigation
 
-    init(vimEnabled: Bool, permitted: Bool, secureInput: Bool, mode: VimState.Mode?) {
-        if !vimEnabled {
+    init(navigating: Bool, vimEnabled: Bool, permitted: Bool, secureInput: Bool, mode: VimState.Mode?) {
+        if navigating {
+            self = .navigation
+        } else if !vimEnabled {
             self = .off
         } else if !permitted {
             self = .permissionMissing
@@ -30,6 +32,7 @@ enum MenuBarIcon {
         case .normal: return "n.square.fill"
         case .visual: return "v.square.fill"
         case .replace: return "r.square"
+        case .navigation: return "f.square.fill"
         }
     }
 }

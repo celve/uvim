@@ -73,6 +73,27 @@ func testFirstLaunch() {
     }
     UserDefaults.standard.set("⌘⇧Space", forKey: Prefs.navigationChordKey)
     precondition(Prefs.navigationChord == space, "a value no build wrote reads as the default")
+
+    let k = KeyChord(keyCode: 40, mods: [.command, .control])
+    precondition(Prefs.navigationStateChord == nil, "the labels' shortcut again, until the user picks one")
+    Prefs.navigationStateChord = k
+    precondition(Prefs.navigationStateChord == k && Prefs.navigationChord == space)
+    Prefs.navigationChord = k
+    precondition(Prefs.navigationStateChord == nil, "the same shortcut for both is one pressed twice")
+    Prefs.navigationChord = space
+    Prefs.navigationStateChord = KeyChord(keyCode: 3, mods: [.option, .shift])
+    precondition(Prefs.navigationStateChord == nil, "⌥ types too")
+    Prefs.navigationStateChord = nil
+
+    func refusal(_ keyCode: Int, _ mods: Mods, _ character: String, isVims: Bool = false) -> String? {
+        KeyChord(keyCode: keyCode, mods: mods).refusal(name: "It", character: character, isVims: isVims)
+    }
+    for typed: Mods in [[], .shift, .option, [.option, .shift], .fn] {
+        precondition(refusal(3, typed, "f") == "It would type in your text. Add ⌘ or ⌃.")
+    }
+    precondition(refusal(15, .control, "r", isVims: true)?.contains("Vim") == true)
+    precondition(refusal(8, .command, "c") != nil && refusal(48, .command, "\t") != nil, "every app's own")
+    precondition(refusal(8, [.command, .shift], "c") == nil && refusal(40, .command, "k") == nil && refusal(49, [.command, .shift], " ") == nil)
 }
 
 func testNextLaunch() {

@@ -2,7 +2,7 @@ import AppKit
 import Core
 import SwiftUI
 
-/// The uvim Help window, uvim's one window: Get Started, Keys and Icons, with the tutorial linked from each.
+/// The uvim Help window: Get Started, Keys and Icons, with the tutorial linked from each.
 @MainActor
 final class HelpWindow: ObservableObject {
     static let shared = HelpWindow()
@@ -373,6 +373,7 @@ private struct IconsView: View {
         (.normal, "Normal mode: keys are commands"),
         (.visual, "Visual mode: commands act on the selection"),
         (.replace, "Replace mode: keys type over the text"),
+        (.navigation, "Navigation has the keys: Esc types again"),
         (.idle, "uvim is not working where you're typing"),
         (.permissionMissing, "uvim can't receive keys yet: Get Started says why"),
         (.off, "Vim Mode is off in the menu"),
@@ -396,7 +397,7 @@ private struct IconsView: View {
     }
 }
 
-private struct KeyCap: View {
+struct KeyCap: View {
     let key: String
     init(_ key: String) { self.key = key }
 

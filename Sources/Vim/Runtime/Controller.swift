@@ -119,6 +119,25 @@ public final class Controller {
     /// What has focus for the key in hand; navigation may take a bare one only at `.other`.
     public func focusKindForKeydown() -> FocusKind { tracker.focusKindForKeydown() }
 
+    /// The text field that has the focus now, read from the app; nil when it is none or cannot be told.
+    public func focusedText() -> AXUIElement? {
+        tracker.focusedField().flatMap { FieldProber.gate($0).isTextual ? $0 : nil }
+    }
+
+    /// Insert mode, as `i` gives it from Normal mode; Replace mode types already, so only the mode changes.
+    public func insert() {
+        if state.field.mode == .replace {
+            state.field.mode = .insert
+            publishMode()
+        }
+        if case .visual = state.field.mode, take(Self.normalKey), let field = tracker.binding?.element {
+            // Chromium shows Normal mode's block cursor late, and `i` clears only what it sees.
+            let shownBy = Date(timeIntervalSinceNow: 0.1)
+            while AX.selectedRange(of: field)?.length != 1, Date() < shownBy { Thread.sleep(forTimeInterval: 0.005) }
+        }
+        if state.field.mode == .normal { _ = take("i") }
+    }
+
     /// The bound field's capability resolution, for the menu's rows; nil when unbound or forced.
     public var capabilityReport: CapabilityReport? { binding?.capabilityReport }
 
@@ -206,7 +225,11 @@ public final class Controller {
             if state.field.mode.isInserting { monitor.markInsertLogLossy() }
             return false
         }
+        return take(token) { self.gate(event, profile: $0) != nil }
+    }
 
+    /// `isTaken` says whether the bound field leaves the key to Vim.
+    private func take(_ token: String, isTaken: (CapabilityProfile) -> Bool = { _ in true }) -> Bool {
         // An engage key is where a stale binding has teeth: a rate-limited full re-check.
         if Self.engageTokens.contains(token) { tracker.reverify() }
 
@@ -246,7 +269,7 @@ public final class Controller {
             }
             return false
         case .pending, .cancelled:
-            guard gate(event, profile: binding.capabilities) != nil else {
+            guard isTaken(binding.capabilities) else {
                 monitor.cancelPending()
                 return false
             }
@@ -289,7 +312,7 @@ public final class Controller {
                     }
                 }
             }
-            guard gate(event, profile: binding.capabilities) != nil else {
+            guard isTaken(binding.capabilities) else {
                 Diag.dropped(tracker.epoch, commandSeq, command: completed.command, reason: "app-key")
                 return false
             }
@@ -312,7 +335,8 @@ public final class Controller {
 
     private static let readsAppKeys = CapabilityProfile(available: [.nativeMotions])
 
-    private static let engageTokens: Set<String> = ["<C-[>", "<Esc>"]
+    private static let normalKey = "<C-[>"
+    private static let engageTokens: Set<String> = [normalKey, "<Esc>"]
 
     private func gate(_ event: KeyEvent, profile: CapabilityProfile) -> String? {
         KeyNotation.token(for: event, profile: profile, escapeEngages: escapeEngages)

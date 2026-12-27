@@ -15,11 +15,17 @@ public final class NavController {
     /// How long scroll keys go on using what the last scan or key found.
     private static let areasLast = Duration.seconds(2)
     private static let step = 60
+    /// How long after a ⌘ shortcut the focus may still go where the user types next, and for how much of that a letter is no command.
+    private static let shortcutLasts = Duration.seconds(1), focusSettles = Duration.milliseconds(400)
 
     private let scanner = ClickableScanner()
     private let overlay = LabelOverlay()
     private let chord = Prefs.navigationChord
+    private let stateChord = Prefs.navigationStateChord ?? Prefs.navigationChord
     private let takesBareKeys: () -> Bool
+    private let onNavigating: (Bool) -> Void
+    private let onInsert: () -> Void
+    private let focusedText: () -> AXUIElement?
     private var reducer = NavReducer()
     private var token: InputHub.Token?
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
@@ -31,6 +37,11 @@ public final class NavController {
     /// Hears the labelled window close, since an app's last one closes with no change of focus.
     private var closing: AXObserver?
     private var clicking: Task<Void, Never>?
+    /// A click in the navigation state may have opened a menu, which needs the keys while it is up.
+    private var hasClicked = false
+    /// When the app last got a ⌘ shortcut in the navigation state, and the text field that had the focus then.
+    private var shortcut: (at: ContinuousClock.Instant, field: AXUIElement?)?
+    private var watching: Task<Void, Never>?
     /// When each Electron app first scanned has its whole tree.
     private var electronTrees: [pid_t: ContinuousClock.Instant] = [:]
 
@@ -40,25 +51,39 @@ public final class NavController {
     private var pending: (pid: pid_t, scrolls: [NavReducer.Scroll], scan: Task<Void, Never>)?
 
     /// `takesBareKeys` says whether the key in hand would reach nothing editable, in an app where navigation is on.
-    public init(takesBareKeys: @escaping () -> Bool) {
+    /// `focusedText` reads which text field has the focus, nil for none; `onNavigating` hears the navigation state begin and end,
+    /// and `onInsert` that `i` ended it.
+    public init(takesBareKeys: @escaping () -> Bool, focusedText: @escaping () -> AXUIElement?,
+                onNavigating: @escaping (Bool) -> Void, onInsert: @escaping () -> Void) {
         self.takesBareKeys = takesBareKeys
+        self.focusedText = focusedText
+        self.onNavigating = onNavigating
+        self.onInsert = onInsert
         token = InputHub.shared.register(.trigger) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) ?? false }
         }
-        observe(NSMenu.didBeginTrackingNotification, in: .default, reason: "menu")
-        observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter, reason: "space")
-        observe(NSWorkspace.didActivateApplicationNotification, in: NSWorkspace.shared.notificationCenter, reason: "app")
+        observe(NSMenu.didBeginTrackingNotification, in: .default) { $0.leave("menu") }
+        observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter) { $0.interrupt("space") }
+        observe(NSWorkspace.didActivateApplicationNotification, in: NSWorkspace.shared.notificationCenter) { $0.leave("app") }
     }
 
     public func stop() {
-        interrupt("stopped")
+        leave("stopped")
         token.map(InputHub.shared.unregister)
         token = nil
         observers.forEach { $0.center.removeObserver($0.token) }
         observers = []
     }
 
-    /// Drops the labels and all work under way: the app, window or focus it was for has changed, or navigation is now off there.
+    /// As `interrupt`, and ends the navigation state.
+    public func leave(_ reason: String) {
+        interrupt(reason)
+        if reducer.isNavigating { Self.log.debug("left: \(reason, privacy: .public)") }
+        _ = perform(reducer.leave())
+    }
+
+    /// Drops the labels and all work under way for a window or focus that has changed; the navigation state goes on, as uvim's own
+    /// clicks move the focus too.
     public func interrupt(_ reason: String) {
         areas = nil
         pending?.scan.cancel()
@@ -67,9 +92,9 @@ public final class NavController {
         end(reason)
     }
 
-    private func observe(_ name: Notification.Name, in center: NotificationCenter, reason: String) {
+    private func observe(_ name: Notification.Name, in center: NotificationCenter, _ act: @escaping @MainActor (NavController) -> Void) {
         observers.append((center, center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { self?.interrupt(reason) }
+            MainActor.assumeIsolated { self.map(act) }
         }))
     }
 
@@ -77,12 +102,21 @@ public final class NavController {
 
     private func handle(_ event: KeyEvent) -> Bool {
         let now = ContinuousClock.now
-        let isChord = event.chord == chord
+        let isChord = event.chord == chord, enters = event.chord == stateChord
+        let isShortcut = event.mods.contains(.command)
+        if reducer.isNavigating, hasClicked, isMenuUp { return false }
+        if endsForTyping() { return false }
+        // The focus may be on its way to a text field, so a letter is dropped: neither a command nor typed in the wrong place.
+        if let shortcut, shortcut.at.duration(to: now) < Self.focusSettles, !isShortcut, event.characters != "\u{1b}" {
+            if !event.isRepeat { NSSound.beep() }
+            return true
+        }
         var next = reducer
-        guard let effects = next.key(event.characters, mods: event.mods, isRepeat: event.isRepeat, matchesChord: isChord),
-              reducer.isActive || (isChord ? isOnInFrontApp : takesBareKeys()) else {
+        guard let effects = next.key(event.characters, mods: event.mods, isRepeat: event.isRepeat, matchesChord: isChord, enters: enters),
+              reducer.isActive || (isChord || enters ? isOnInFrontApp : takesBareKeys()) else {
             // The app gets this key, which may change what the labels are on.
             end("key")
+            if reducer.isNavigating, isShortcut { watchFocus() }
             return false
         }
         keyAt = now
@@ -90,10 +124,38 @@ public final class NavController {
         return perform(effects)
     }
 
+    /// Looks where a ⌘ shortcut puts the focus even if no key follows.
+    private func watchFocus() {
+        shortcut = (.now, focusedText())
+        watching?.cancel()
+        watching = Task { [weak self] in
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled, let self, self.shortcut != nil, !self.endsForTyping() else { return }
+            }
+        }
+    }
+
+    /// Ends the navigation state once a ⌘ shortcut has put the focus in another text field, as ⌘F does.
+    private func endsForTyping() -> Bool {
+        guard let shortcut, shortcut.at.duration(to: .now) < Self.shortcutLasts, let field = focusedText(),
+              shortcut.field.map({ !CFEqual($0, field) }) ?? true else { return false }
+        leave("typing")
+        return true
+    }
+
     private var isOnInFrontApp: Bool {
         guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else { return false }
         // While uvim's own menu is open, its keys are the menu's.
         return RunLoop.main.currentMode != .eventTracking && Prefs.navigates(in: app.bundleIdentifier)
+    }
+
+    private var isMenuUp: Bool {
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.contains {
+            $0[kCGWindowOwnerPID as String] as? pid_t == front && $0[kCGWindowLayer as String] as? Int32 == CGWindowLevelForKey(.popUpMenuWindow)
+        }
     }
 
     private func end(_ reason: String) {
@@ -107,7 +169,7 @@ public final class NavController {
             switch effect {
             case .takeKeys:
                 guard takeKeys() else {
-                    _ = reducer.cancel()
+                    _ = reducer.leave()
                     return false
                 }
             case .releaseKeys: releaseKeys()
@@ -118,7 +180,15 @@ public final class NavController {
                 overlay.show(hints.map { OverlayLabel(text: $0.text, target: $0.target.frame) }, typed: typed, isPartial: isPartial)
                 return true
             case .narrow(let typed): overlay.narrow(to: typed)
-            case .hide: overlay.hide()
+            case .hide:
+                stopScanning()
+                overlay.hide()
+            case .navigating(let isOn):
+                hasClicked = false
+                shortcut = nil
+                onNavigating(isOn)
+            case .insert: onInsert()
+            case .beep: NSSound.beep()
             case .click(let target, let click): self.click(target, click)
             case .scroll(let scroll): self.scroll(scroll)
             }
@@ -127,24 +197,28 @@ public final class NavController {
     }
 
     private func takeKeys() -> Bool {
-        guard let token, InputHub.shared.grab(token, onLoss: { [weak self] in self?.end("\($0)") }) else { return false }
+        guard let token, InputHub.shared.grab(token, onLoss: { [weak self] in self?.leave("\($0)") }) else { return false }
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
         ) { [weak self] event in
             // Fingers at rest on a trackpad send scrolls that go nowhere.
             if event.type == .scrollWheel, event.scrollingDeltaX == 0, event.scrollingDeltaY == 0 { return }
             if event.cgEvent.map(SynthTag.isSelf) == true { return }
-            MainActor.assumeIsolated { self?.end("mouse") }
+            MainActor.assumeIsolated { event.type == .scrollWheel ? self?.end("wheel") : self?.leave("mouse") }
         }
         return true
     }
 
     private func releaseKeys() {
         token.map(InputHub.shared.release)
-        scanning?.cancel()
-        scanning = nil
+        stopScanning()
         mouseMonitor.map(NSEvent.removeMonitor)
         mouseMonitor = nil
+    }
+
+    private func stopScanning() {
+        scanning?.cancel()
+        scanning = nil
         closing.map { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource($0), .commonModes) }
         closing = nil
     }
@@ -199,6 +273,7 @@ public final class NavController {
     private func click(_ target: Clickable, _ click: NavReducer.Click) {
         guard let shown, let element = shown.scan.node(target.id)?.element else { return }
         areas = nil
+        hasClicked = true
         clicking?.cancel()
         clicking = Task {
             let point = await ClickAim.point(on: target, element, in: shown.pid)
@@ -206,7 +281,7 @@ public final class NavController {
             let outcome = Pointer.click(click.pointerClick, at: point, on: element, in: shown.pid, windows: shown.scan.windows(of: target.id))
             Self.log.debug("click on \(target.role, privacy: .public): \("\(outcome)", privacy: .public)")
             switch outcome {
-            case .clicked, .pressed: break
+            case .clicked, .pressed: shortcut = nil  // From here on the click may move the focus, which ends nothing.
             case .covered, .failed: NSSound.beep()
             }
         }
