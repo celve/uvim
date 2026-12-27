@@ -34,7 +34,7 @@ public final class NavController {
     private var shown: (scan: Scan<ElementHandle>, pid: pid_t)?
     private var scanning: Task<Void, Never>?
     private var mouseMonitor: Any?
-    /// Hears the labelled window close, since an app's last one closes with no change of focus.
+    /// Hears the window last labelled close, also after a click there, since an app's last one closes with no change of focus.
     private var closing: AXObserver?
     private var clicking: Task<Void, Never>?
     /// A click in the navigation state may have opened a menu, which needs the keys while it is up.
@@ -63,10 +63,7 @@ public final class NavController {
             MainActor.assumeIsolated { self?.handle(event) ?? false }
         }
         observe(NSMenu.didBeginTrackingNotification, in: .default) { $0.leave("menu") }
-        observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter) {
-            $0.overlay.drop()
-            $0.interrupt("space")
-        }
+        observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter) { $0.interrupt("space") }
         observe(NSWorkspace.didActivateApplicationNotification, in: NSWorkspace.shared.notificationCenter) { $0.leave("app") }
     }
 
@@ -80,15 +77,16 @@ public final class NavController {
 
     /// As `interrupt`, and ends the navigation state.
     public func leave(_ reason: String) {
-        overlay.drop()
         interrupt(reason)
+        stopHearing()
         if reducer.isNavigating { Self.log.debug("left: \(reason, privacy: .public)") }
         _ = perform(reducer.leave())
     }
 
     /// Drops the labels and all work under way for a window or focus that has changed; the navigation state goes on, as uvim's own
-    /// clicks move the focus too.
-    public func interrupt(_ reason: String) {
+    /// clicks move the focus too. A flash that `keepsFlash` runs on, for the click that it marks may have moved the focus.
+    public func interrupt(_ reason: String, keepsFlash: Bool = false) {
+        if !keepsFlash { overlay.drop() }
         areas = nil
         pending?.scan.cancel()
         pending = nil
@@ -164,7 +162,6 @@ public final class NavController {
 
     private func end(_ reason: String) {
         if reducer.isActive { Self.log.debug("ended: \(reason, privacy: .public)") }
-        // A click may itself move the focus, so its flash runs on.
         overlay.drop(keepsFlash: true)
         _ = perform(reducer.cancel())
     }
@@ -227,6 +224,9 @@ public final class NavController {
     private func stopScanning() {
         scanning?.cancel()
         scanning = nil
+    }
+
+    private func stopHearing() {
         closing.map { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource($0), .commonModes) }
         closing = nil
     }
@@ -243,6 +243,7 @@ public final class NavController {
     // MARK: - Labels
 
     private func scanWindow(for invocation: Int) {
+        stopHearing()
         guard let app = NSWorkspace.shared.frontmostApplication else { return end("no app") }
         let pid = app.processIdentifier
         scanning = Task { [weak self, scanner] in

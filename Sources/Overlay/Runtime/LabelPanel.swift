@@ -23,31 +23,34 @@ final class LabelPanel: NSPanel {
         contentView?.layer?.sublayers = [outlines, board]
     }
 
-    /// `screen` is this panel's frame in the labels' coordinates. Labels that were not up yet fade in if it `moves`.
+    /// `screen` is this panel's frame in the labels' coordinates. A label already up on the same target stays as it is, and others fade in if it `moves`.
     func show(_ labels: [OverlayLabel], isPartial: Bool, on screen: CGRect, moves: Bool) {
-        let old = Set(shown.map(\.text))
-        board.sublayers = nil
+        let old = Dictionary(shown.map { ($0.text, $0) }, uniquingKeysWith: { first, _ in first })
         shown = []
-        guard !labels.isEmpty else { return orderOutIfEmpty() }
+        guard !labels.isEmpty else {
+            board.sublayers = nil
+            return orderOutIfEmpty()
+        }
         let scale = backingScaleFactor, sheet = art.sheet(of: labels.map(\.text) + (isPartial ? ["partial"] : []))
         var places = LabelLayout.places(for: zip(labels, sheet.cells).map { ($0.target, $1.size) }, on: screen)
         if isPartial, let mark = sheet.cells.last {
             places.append(LabelLayout.markPlace(mark.size, targets: labels.map(\.target), on: screen, avoiding: places))
         }
-        for (index, cell) in sheet.cells.enumerated() {
-            let layer = CALayer()
+        // Replaced in one go, since a layer taken out loses its fade.
+        board.sublayers = sheet.cells.enumerated().map { index, cell in
+            let label = index < labels.count ? labels[index] : nil
+            let before = label.flatMap { old[$0.text] }, kept = moves && before?.target == label?.target ? before?.layer : nil
+            let layer = kept ?? CALayer()
             layer.show(cell, of: sheet.image, scale: scale)
             layer.frame = place(places[index], on: screen)
-            board.addSublayer(layer)
-            if moves, index < labels.count ? !old.contains(labels[index].text) : old.isEmpty {
-                layer.fade(from: LabelMotion.start, to: 1, over: LabelMotion.appearing)
-            }
-            if index < labels.count {
-                shown.append((labels[index].text, labels[index].target, layer))
+            if moves, kept == nil, label != nil || old.isEmpty { layer.fade(from: LabelMotion.start, to: 1, over: LabelMotion.appearing) }
+            if let label {
+                shown.append((label.text, label.target, layer))
             } else {
                 // The mark is under the labels, so that on a screen with no room left it still hides no key.
                 layer.zPosition = -1
             }
+            return layer
         }
         orderFrontRegardless()
     }

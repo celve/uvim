@@ -110,8 +110,8 @@ public final class Controller {
         set { tracker.navigates = newValue }
     }
 
-    /// Fired when the front app says its focus or focused window changed.
-    public var onFocusNotice: (() -> Void)? {
+    /// Fired when the front app says its focus changed, with true when its focused window did.
+    public var onFocusNotice: ((Bool) -> Void)? {
         get { tracker.onFocusNotice }
         set { tracker.onFocusNotice = newValue }
     }

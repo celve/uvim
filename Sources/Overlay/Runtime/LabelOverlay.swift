@@ -11,6 +11,8 @@ public final class LabelOverlay {
     private var typed = ""
     /// Whether the labels now up, or last up, come and go with a fade.
     private var moves = false
+    /// Whether the last labels went away for a click that may still be marked.
+    private var canFlash = false
     private var observer: NSObjectProtocol?
 
     /// Makes its panels now, so that the first labels do not wait for them.
@@ -40,8 +42,12 @@ public final class LabelOverlay {
         self.labels = labels
         self.isPartial = isPartial
         self.typed = typed
+        canFlash = false
         if !labels.isEmpty { moves = LabelMotion.moves(count: labels.count, reducesMotion: reducesMotion()) }
-        update { draw(moves: moves) }
+        update {
+            if !labels.isEmpty { panels.forEach { $0.dropFlash() } }
+            draw(moves: moves)
+        }
     }
 
     /// Keeps the labels that start with `typed`, which they show apart from the rest; an empty one brings all back.
@@ -54,13 +60,14 @@ public final class LabelOverlay {
     public func hide(choosing chosen: CGRect? = nil) {
         guard moves else { return show([]) }
         labels = []
+        canFlash = chosen != nil
         update { for panel in panels { panel.putAway(choosing: chosen) } }
     }
 
-    /// Outlines the target that was clicked, for a moment.
+    /// Outlines the target that was clicked, for a moment, unless other labels came up since it was chosen.
     public func flash(_ target: CGRect) {
         let frames = frames
-        guard moves, let index = LabelLayout.screen(showing: target, in: frames) else { return }
+        guard canFlash, let index = LabelLayout.screen(showing: target, in: frames) else { return }
         update { panels[index].flash(target, on: frames[index]) }
     }
 
