@@ -126,7 +126,11 @@ public final class Controller {
 
     /// Insert mode, as `i` gives it from Normal mode.
     public func insert() {
-        if case .visual = state.field.mode { _ = take(Self.normalKey) }
+        if case .visual = state.field.mode, take(Self.normalKey), let field = tracker.binding?.element {
+            // Chromium shows Normal mode's block cursor late, and `i` clears only what it sees.
+            let shownBy = Date(timeIntervalSinceNow: 0.1)
+            while AX.selectedRange(of: field)?.length != 1, Date() < shownBy { Thread.sleep(forTimeInterval: 0.005) }
+        }
         if state.field.mode == .normal { _ = take("i") }
     }
 
