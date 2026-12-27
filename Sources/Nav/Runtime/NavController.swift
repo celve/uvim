@@ -137,10 +137,10 @@ public final class NavController {
         badgeTimer = timer
     }
 
-    /// Some windows are part of the one under them: a full-screen window's toolbar, and strips such as Chrome's link address.
+    /// Low windows can be part of the one under them, as Chrome's link address and its toolbars in full screen are.
     private func placeBadge() {
         let windows = frontWindows.filter { $0.level == 0 }.map(\.frame)
-        badge.show(on: windows.first(where: AX.coversFullScreen) ?? windows.first { $0.height > 100 })
+        badge.show(on: windows.first { $0.height > 200 } ?? windows.first)
     }
 
     private func end(_ reason: String) {
