@@ -316,6 +316,7 @@ final class AppModel: ObservableObject {
     @Published var navigationEnabled = Prefs.navigationEnabled {
         didSet {
             Prefs.navigationEnabled = navigationEnabled
+            if !navigationEnabled { ShortcutsWindow.shared.close() }
             startNavigation()
         }
     }

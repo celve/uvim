@@ -3,7 +3,7 @@ import Core
 import SwiftUI
 import Vim
 
-/// Navigation's two shortcuts, each set by pressing it. While recording, the tap's grab hears a key before any app's own shortcut takes it.
+/// Navigation's two shortcuts, each set by pressing it while the tap's grab keeps the key from any app whose own shortcut it is.
 @MainActor
 final class ShortcutsWindow: NSObject, ObservableObject, NSWindowDelegate {
     enum Shortcut { case labels, state }
@@ -11,7 +11,7 @@ final class ShortcutsWindow: NSObject, ObservableObject, NSWindowDelegate {
     static let shared = ShortcutsWindow()
 
     @Published private(set) var recording: Shortcut?
-    @Published private(set) var problem: String?
+    @Published private(set) var problem: (row: Shortcut, reason: String)?
     @Published private(set) var labels = Prefs.navigationChord
     @Published private(set) var state = Prefs.navigationStateChord
     private var onChange: () -> Void = {}
@@ -40,15 +40,17 @@ final class ShortcutsWindow: NSObject, ObservableObject, NSWindowDelegate {
 
     func record(_ shortcut: Shortcut) {
         stop()
-        recording = shortcut
         let token = InputHub.shared.register(.editor) { [weak self] event in
             MainActor.assumeIsolated { self?.pressed(event) }
             return true
         }
         self.token = token
-        if !InputHub.shared.grab(token, onLoss: { [weak self] _ in self?.stop() }) {
-            problem = "uvim cannot hear keys now. Check Accessibility, and that no password field is in use."
+        guard InputHub.shared.grab(token, onLoss: { [weak self] _ in self?.stop() }) else {
+            stop()
+            problem = (shortcut, "uvim cannot hear keys now. Check Accessibility, and that no password field is in use.")
+            return
         }
+        recording = shortcut
     }
 
     func stop() {
@@ -63,7 +65,7 @@ final class ShortcutsWindow: NSObject, ObservableObject, NSWindowDelegate {
         guard !event.isRepeat, let recording else { return }
         guard chord != KeyChord(keyCode: 53, mods: []) else { return stop() }
         let isVims = KeyNotation.token(for: event, profile: CapabilityProfile(available: [.nativeMotions])) != nil
-        problem = chord.refusal(name: chord.name, character: chord.character, isVims: isVims)
+        problem = chord.refusal(name: chord.name, character: chord.character, isVims: isVims).map { (recording, $0) }
         guard problem == nil else { return }
         recording == .labels ? save(labels: chord, state: state) : save(labels: labels, state: chord)
     }
@@ -80,6 +82,8 @@ final class ShortcutsWindow: NSObject, ObservableObject, NSWindowDelegate {
     func close() { window?.close() }
 
     func windowWillClose(_ notification: Notification) { stop() }
+
+    func windowDidResignKey(_ notification: Notification) { stop() }
 }
 
 private struct ShortcutsView: View {
@@ -104,7 +108,7 @@ private struct ShortcutsView: View {
     }
 
     private func row(_ shortcut: ShortcutsWindow.Shortcut, _ title: String, _ keys: String, _ note: String) -> some View {
-        let isRecording = model.recording == shortcut, problem = isRecording ? model.problem : nil
+        let isRecording = model.recording == shortcut, problem = model.problem?.row == shortcut ? model.problem?.reason : nil
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(title).fontWeight(.semibold)

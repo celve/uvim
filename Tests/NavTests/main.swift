@@ -218,6 +218,24 @@ for key in [escape, "i"] {
     precondition(run.key(key, editable: true) == [.badge(false), .releaseKeys] + insert && !run.isActive)
     precondition(run.key(key, editable: true) == nil, "the next one is typed")
 }
+for typed in ["", "l"] {
+    var run = navigating()
+    precondition(run.key("f") == [.scan(2)] && run.scanned(2, targets: ten) == [.show(old)])
+    if !typed.isEmpty { precondition(run.key(typed) == [.narrow(typed)]) }
+    precondition(run.key("i", isRepeat: true) == [] && run.isNavigating)
+    precondition(run.key("i") == [.hide, .badge(false), .releaseKeys, .insert] && !run.isActive, "i leaves from under labels too")
+}
+var scanning = navigating()
+precondition(scanning.key("f") == [.scan(2)] && scanning.key("i") == [.hide, .badge(false), .releaseKeys, .insert])
+
+// With nothing to label, the shortcut pressed again enters all the same, and only when it is the next key.
+for between in ["", "x", "cancel"] {
+    var run = NavReducer()
+    precondition(run.key(" ", mods: space, editable: true) == enter && run.scanned(1, targets: []) == [.releaseKeys] && !run.isActive)
+    if between == "x" { precondition(run.key("x", editable: true) == nil) }
+    if between == "cancel" { precondition(run.cancel() == []) }
+    precondition(run.key(" ", mods: space, editable: true) == (between.isEmpty ? [.takeKeys, .badge(true)] : [.takeKeys, .scan(2)]))
+}
 let field = targets(1, kind: .field)
 var toField = navigating()
 precondition(toField.key("f") == [.scan(2)] && toField.scanned(2, targets: field) == [.show(Hint.assign(field))])

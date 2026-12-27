@@ -84,8 +84,8 @@ public final class NavController {
         _ = perform(reducer.leave())
     }
 
-    /// Drops the labels and all work under way, since the window or focus it was for has changed. The navigation state
-    /// goes on, as uvim's own clicks move the focus too.
+    /// Drops the labels and all work under way for a window or focus that has changed; the navigation state goes on, as uvim's own
+    /// clicks move the focus too.
     public func interrupt(_ reason: String) {
         areas = nil
         pending?.scan.cancel()
@@ -121,7 +121,7 @@ public final class NavController {
         return perform(effects)
     }
 
-    /// Ends the navigation state once a ⌘ shortcut has put the focus in another text field, as ⌘F does. A key `waits` for that,
+    /// Ends the navigation state once a ⌘ shortcut has put the focus in another text field, as ⌘F does; a key `waits` to know,
     /// so that the first letter of a search is neither lost nor a command.
     private func endsForTyping(waits: Bool) -> Bool {
         guard let shortcut, shortcut.at.duration(to: .now) < Self.shortcutLasts else { return false }
