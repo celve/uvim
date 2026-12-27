@@ -178,9 +178,29 @@ func testFocusTransitions() {
     precondition(moved.text == "abcdf", "Vim goes on from the click")
     gone.refocus(.newSession, web: true)
     precondition(gone.pulls == 0 && gone.selection == 4..<4)
-    unread.unansweredSelectionsAside = 1
+    unread.unreadableSelection = true
     unread.clearCursor()
     precondition(unread.selection == 4..<4 && unread.state.field.cursor == 1..<2, "nothing is judged from no read")
+
+    // The selection alone tells the block, in every place of a rich editor too: reading the whole of a long field is slow.
+    for host in [blankSim(["ab", "", "cd"], caret: 0, profile: axProfile), blockSim(axProfile), linearSim(axProfile)] {
+        for caret in 0..<host.text.utf16.count {
+            for key in ["l", "$"] {
+                var drawn = host
+                drawn.click(at: caret)
+                drawn.type(key)
+                guard let cursor = drawn.state.field.cursor else { continue }
+                var dragged = drawn
+                drawn.unansweredSelectionsAside = 1
+                drawn.clearCursor()
+                precondition(drawn.selection == cursor.lowerBound..<cursor.lowerBound && drawn.state.field.cursor == nil, "\(caret) \(key)")
+                precondition(drawn.unansweredSelectionsAside == 1, "the whole field is not read")
+                dragged.selection = 0..<cursor.upperBound + 1
+                dragged.clearCursor()
+                precondition(dragged.selection == 0..<cursor.upperBound + 1 && dragged.state.field.cursor == nil, "a selection of the user's stays")
+            }
+        }
+    }
 
     // The dot body survives a crossing the user's own ⏎ caused: `ciw` opens the
     // body, the new block arrives mid-Insert, and Esc must still close it.
