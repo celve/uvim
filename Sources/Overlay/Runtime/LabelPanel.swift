@@ -40,5 +40,7 @@ final class LabelPanel: ClickThroughPanel {
         }
     }
 
-    private var art: LabelArt { LabelArt(for: self, scale: backingScaleFactor) }
+    private var art: LabelArt {
+        LabelArt(isDark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua, scale: backingScaleFactor)
+    }
 }

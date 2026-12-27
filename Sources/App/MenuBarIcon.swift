@@ -32,7 +32,7 @@ enum MenuBarIcon {
         case .normal: return "n.square.fill"
         case .visual: return "v.square.fill"
         case .replace: return "r.square"
-        case .navigation: return "arrow.up.and.down.square.fill"
+        case .navigation: return "f.square.fill"
         }
     }
 }

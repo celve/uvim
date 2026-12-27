@@ -36,6 +36,8 @@ public final class NavController {
     private var clicking: Task<Void, Never>?
     /// A click in the navigation state may have opened a menu, which needs the keys while it is up.
     private var hasClicked = false
+    /// Keeps the badge on the front window, whose moves no app is sure to announce.
+    private var badgeTimer: Timer?
     /// When each Electron app first scanned has its whole tree.
     private var electronTrees: [pid_t: ContinuousClock.Instant] = [:]
 
@@ -112,12 +114,32 @@ public final class NavController {
         return RunLoop.main.currentMode != .eventTracking && Prefs.navigates(in: app.bundleIdentifier)
     }
 
-    private var isMenuUp: Bool {
+    /// The front app's windows on screen, front to back.
+    private var frontWindows: [(level: Int32, frame: CGRect)] {
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        return windows?.contains {
-            $0[kCGWindowLayer as String] as? Int32 == CGWindowLevelForKey(.popUpMenuWindow) && $0[kCGWindowOwnerPID as String] as? pid_t == front
-        } ?? false
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.filter { $0[kCGWindowOwnerPID as String] as? pid_t == front }.compactMap { window in
+            guard let level = window[kCGWindowLayer as String] as? Int32, let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+            return (level, frame)
+        }
+    }
+
+    private var isMenuUp: Bool { frontWindows.contains { $0.level == CGWindowLevelForKey(.popUpMenuWindow) } }
+
+    private func showBadge(_ isOn: Bool) {
+        badgeTimer?.invalidate()
+        badgeTimer = nil
+        guard isOn else { return badge.hide() }
+        placeBadge()
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.placeBadge() } }
+        RunLoop.main.add(timer, forMode: .common)
+        badgeTimer = timer
+    }
+
+    /// A strip lower than any window of a document, such as Chrome's link address, is part of the window under it.
+    private func placeBadge() {
+        badge.show(on: frontWindows.first { $0.level == 0 && $0.frame.height > 100 }?.frame)
     }
 
     private func end(_ reason: String) {
@@ -147,7 +169,7 @@ public final class NavController {
                 overlay.hide()
             case .badge(let isOn):
                 hasClicked = false
-                isOn ? badge.show() : badge.hide()
+                showBadge(isOn)
                 onNavigating(isOn)
             case .beep: NSSound.beep()
             case .click(let target, let click): self.click(target, click)

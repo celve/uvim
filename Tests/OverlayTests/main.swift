@@ -151,7 +151,19 @@ func testMark() {
     precondition(LabelLayout.markPlace(mark, targets: [main], on: main, avoiding: [main]) == bottom, "on the screen with no room left")
 }
 
+func testSign() {
+    let sign = CGSize(width: 80, height: 20), right = CGRect(x: 1440, y: 100, width: 1000, height: 700)
+    func place(_ window: CGRect?) -> CGPoint { LabelLayout.signPlace(sign, window: window, screens: [main, right]).origin }
+    precondition(place(CGRect(x: 100, y: 50, width: 800, height: 600)) == CGPoint(x: 100, y: 630), "in the window's corner")
+    precondition(place(main) == CGPoint(x: 0, y: 880), "full screen")
+    precondition(place(CGRect(x: -300, y: 500, width: 800, height: 600)) == CGPoint(x: 0, y: 880), "a corner off the screen")
+    precondition(place(CGRect(x: 1500, y: 200, width: 600, height: 500)) == CGPoint(x: 1500, y: 680), "on the other screen")
+    precondition(place(CGRect(x: 2420, y: 200, width: 600, height: 500)) == CGPoint(x: 2360, y: 680), "whole, though little of the window shows")
+    for none in [nil, CGRect(x: 5000, y: 0, width: 600, height: 500)] { precondition(place(none) == CGPoint(x: 0, y: 880)) }
+}
+
 testFlip()
+testSign()
 testScreenOfTarget()
 testPlaceInTarget()
 testClamping()

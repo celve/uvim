@@ -261,7 +261,7 @@ puts the pointer back where it was. uvim beeps when it finds nothing to click or
 ### NAV
 
 Inside a text field, press ⌘⇧Space twice. Until you leave, all the keys above work and nothing is typed; the caret
-stays in the field. A **NAV** badge at the bottom of the screen and an arrows icon in the menu bar show it.
+stays in the field. `-- NAV --` in the window's bottom left corner and an **f** in the menu bar show it.
 
 - Esc or `i` goes back to the field, where Vim is in the mode you left it in. While labels are up, Esc puts them away first.
 - It also ends when you click the mouse, switch apps, choose the label of a text field, enter a password field or
