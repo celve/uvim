@@ -36,7 +36,7 @@ private func isFade(_ fade: CABasicAnimation?, from start: ClosedRange<Float>, t
         timing.getControlPoint(at: index, values: &point)
         return point
     }
-    return fade.keyPath == "opacity" && start.contains(from) && to == end && fade.duration == seconds && points == curve
+    return fade.keyPath == "opacity" && fade.fillMode == .backwards && start.contains(from) && to == end && fade.duration == seconds && points == curve
 }
 
 @MainActor

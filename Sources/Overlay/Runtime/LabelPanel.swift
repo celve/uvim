@@ -126,6 +126,8 @@ private extension CALayer {
         guard let start else { return }
         let fade = CABasicAnimation(keyPath: "opacity")
         (fade.fromValue, fade.toValue, fade.duration, fade.timingFunction) = (start, end, seconds, curve)
+        // The window server can draw a frame before the fade begins, which would show its end.
+        fade.fillMode = .backwards
         add(fade, forKey: "fade")
     }
 
