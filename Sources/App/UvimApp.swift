@@ -408,9 +408,7 @@ final class AppModel: ObservableObject {
             onNavigating: { [weak self] in self?.navigating = $0 },
             onInsert: { [controller] in controller.insert() }
         ) : nil
-        controller.onFocusNotice = navigationEnabled ? { [weak self] isWindow in
-            self?.navigation?.interrupt(isWindow ? "window" : "focus", keepsFlash: !isWindow)
-        } : nil
+        controller.onFocusNotice = navigationEnabled ? { [weak self] in self?.navigation?.interrupt("focus") } : nil
         controller.navigates = navigationEnabled ? { Prefs.navigates(in: $0) } : nil
         navigatesFrontApp = Prefs.navigates(in: frontApp?.bundleID)
     }
