@@ -159,4 +159,5 @@ testOverlap()
 testCrowds()
 testNearestFree()
 testMark()
+MainActor.assumeIsolated { testMotion() }
 print("Overlay tests passed")

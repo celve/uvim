@@ -63,7 +63,10 @@ public final class NavController {
             MainActor.assumeIsolated { self?.handle(event) ?? false }
         }
         observe(NSMenu.didBeginTrackingNotification, in: .default) { $0.leave("menu") }
-        observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter) { $0.interrupt("space") }
+        observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter) {
+            $0.overlay.drop()
+            $0.interrupt("space")
+        }
         observe(NSWorkspace.didActivateApplicationNotification, in: NSWorkspace.shared.notificationCenter) { $0.leave("app") }
     }
 
@@ -77,6 +80,7 @@ public final class NavController {
 
     /// As `interrupt`, and ends the navigation state.
     public func leave(_ reason: String) {
+        overlay.drop()
         interrupt(reason)
         if reducer.isNavigating { Self.log.debug("left: \(reason, privacy: .public)") }
         _ = perform(reducer.leave())
@@ -160,6 +164,8 @@ public final class NavController {
 
     private func end(_ reason: String) {
         if reducer.isActive { Self.log.debug("ended: \(reason, privacy: .public)") }
+        // A click may itself move the focus, so its flash runs on.
+        overlay.drop(keepsFlash: true)
         _ = perform(reducer.cancel())
     }
 
@@ -182,7 +188,9 @@ public final class NavController {
             case .narrow(let typed): overlay.narrow(to: typed)
             case .hide:
                 stopScanning()
-                overlay.hide()
+                var chosen: CGRect?
+                if case .click(let target, _)? = effects.last { chosen = target.frame }
+                overlay.hide(choosing: chosen)
             case .navigating(let isOn):
                 hasClicked = false
                 shortcut = nil
@@ -276,12 +284,14 @@ public final class NavController {
         hasClicked = true
         clicking?.cancel()
         clicking = Task {
-            let point = await ClickAim.point(on: target, element, in: shown.pid)
+            let aim = await ClickAim.aim(at: target, element, in: shown.pid)
             guard !Task.isCancelled else { return }
-            let outcome = Pointer.click(click.pointerClick, at: point, on: element, in: shown.pid, windows: shown.scan.windows(of: target.id))
+            let outcome = Pointer.click(click.pointerClick, at: aim.point, on: element, in: shown.pid, windows: shown.scan.windows(of: target.id))
             Self.log.debug("click on \(target.role, privacy: .public): \("\(outcome)", privacy: .public)")
             switch outcome {
-            case .clicked, .pressed: shortcut = nil  // From here on the click may move the focus, which ends nothing.
+            case .clicked, .pressed:
+                shortcut = nil  // From here on the click may move the focus, which ends nothing.
+                overlay.flash(aim.frame)
             case .covered, .failed: NSSound.beep()
             }
         }

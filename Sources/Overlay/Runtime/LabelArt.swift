@@ -6,7 +6,7 @@ struct LabelArt {
     let scale: CGFloat
 
     private static let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .bold)
-    private static let yellow = NSColor(srgbRed: 1, green: 0.86, blue: 0.35, alpha: 1)
+    static let yellow = NSColor(srgbRed: 1, green: 0.86, blue: 0.35, alpha: 1)
     private static let ink = NSColor(srgbRed: 0.13, green: 0.13, blue: 0.15, alpha: 1)
 
     /// All the labels in one image, which reaches the screen far sooner than one each, and the part of it each takes, in points.

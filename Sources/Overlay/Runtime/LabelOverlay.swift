@@ -4,20 +4,24 @@ import AppKit
 @MainActor
 public final class LabelOverlay {
     private let screens: () -> [NSRect]
+    private let reducesMotion: () -> Bool
     private var panels: [LabelPanel] = []
     private var labels: [OverlayLabel] = []
     private var isPartial = false
     private var typed = ""
+    /// Whether the labels now up, or last up, come and go with a fade.
+    private var moves = false
     private var observer: NSObjectProtocol?
 
     /// Makes its panels now, so that the first labels do not wait for them.
     public convenience init() {
-        self.init(screens: { NSScreen.screens.map(\.frame) })
+        self.init(screens: { NSScreen.screens.map(\.frame) }, reducesMotion: { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion })
     }
 
     /// `screens` gives AppKit's frames, the one with the menu bar first.
-    init(screens: @escaping () -> [NSRect]) {
+    init(screens: @escaping () -> [NSRect], reducesMotion: @escaping () -> Bool) {
         self.screens = screens
+        self.reducesMotion = reducesMotion
         makePanels()
         observer = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -36,17 +40,35 @@ public final class LabelOverlay {
         self.labels = labels
         self.isPartial = isPartial
         self.typed = typed
-        update(draw)
+        if !labels.isEmpty { moves = LabelMotion.moves(count: labels.count, reducesMotion: reducesMotion()) }
+        update { draw(moves: moves) }
     }
 
     /// Keeps the labels that start with `typed`, which they show apart from the rest; an empty one brings all back.
     public func narrow(to typed: String) {
         self.typed = typed
-        update { for panel in panels { panel.narrow(to: typed) } }
+        update { for panel in panels { panel.narrow(to: typed, moves: moves) } }
     }
 
-    public func hide() {
+    /// Puts the labels away as the user asked, with a fade; the label on `chosen` goes at once.
+    public func hide(choosing chosen: CGRect? = nil) {
+        guard moves else { return show([]) }
+        labels = []
+        update { for panel in panels { panel.putAway(choosing: chosen) } }
+    }
+
+    /// Outlines the target that was clicked, for a moment.
+    public func flash(_ target: CGRect) {
+        let frames = frames
+        guard moves, let index = LabelLayout.screen(showing: target, in: frames) else { return }
+        update { panels[index].flash(target, on: frames[index]) }
+    }
+
+    /// Takes all of it off the screen at once, fades under way too, for what is under it has changed.
+    public func drop(keepsFlash: Bool = false) {
+        guard panels.contains(where: \.isVisible) else { return }
         show([])
+        if !keepsFlash { panels.forEach { $0.dropFlash() } }
     }
 
     private func makePanels() {
@@ -56,20 +78,24 @@ public final class LabelOverlay {
 
     private func screensChanged() {
         makePanels()
-        update(draw)
+        update { draw(moves: false) }
     }
 
-    private func draw() {
-        guard let height = panels.first?.frame.height else { return }
-        let frames = panels.map { LabelLayout.flipped($0.frame, firstScreenHeight: height) }
+    /// The panels' frames in the labels' coordinates.
+    private var frames: [CGRect] {
+        panels.map { LabelLayout.flipped($0.frame, firstScreenHeight: panels[0].frame.height) }
+    }
+
+    private func draw(moves: Bool) {
+        let frames = frames
         let shown = Dictionary(grouping: labels) { LabelLayout.screen(showing: $0.target, in: frames) }
         for (index, panel) in panels.enumerated() {
-            panel.show(shown[index] ?? [], isPartial: isPartial, on: frames[index])
-            if !typed.isEmpty { panel.narrow(to: typed) }
+            panel.show(shown[index] ?? [], isPartial: isPartial, on: frames[index], moves: moves)
+            if !typed.isEmpty { panel.narrow(to: typed, moves: false) }
         }
     }
 
-    /// Draws with no fade, and now rather than at the end of the run loop's turn, which the caller may go on using.
+    /// Draws with no fade but those asked for, and now rather than at the end of the run loop's turn, which the caller may go on using.
     private func update(_ changes: () -> Void) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
