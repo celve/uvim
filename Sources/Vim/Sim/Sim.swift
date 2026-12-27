@@ -60,6 +60,9 @@ public struct Sim {
     /// How often a selection written in a web field the focus had left took the focus back.
     private(set) var pulls = 0
 
+    /// How many times a read outside a command took the whole field.
+    private(set) var readsAside = 0
+
     /// Settle and repair reads get no `AXSelectedTextRange`; the snapshot's read still answers.
     public var unreadableSelection = false
 
@@ -380,6 +383,7 @@ public struct Sim {
             break
         case .passthrough:
             loop.pendingUndo = nil
+            loop.clicksAtCommand = nil
             if mode == .insert, inputMethod { monitor.markInsertLogLossy() }
             if token == "<Esc>" { cancelComposition() }
             applyTyping(token)
@@ -454,7 +458,7 @@ public struct Sim {
     }
 
     /// `Controller.clearCursor`, before a label's click or ⇧⇥.
-    mutating func clearCursor() { CommandLoop.clearCursor(breaks: fieldBreaks, host: &self) }
+    mutating func clearCursor() { CommandLoop.clearCursor(paragraphs: fieldBreaks != nil, host: &self) }
 
     /// A click in the bound field: the caret goes to `offset`, two button events are counted, and `Controller.pointerActed` runs.
     public mutating func click(at offset: Int) {
@@ -671,6 +675,7 @@ extension Sim: CommandHost {
 
     /// The field as it reads now, for a repair or a landing: unlike a run's snapshot it teaches nothing and keeps no discovery.
     mutating func snapshotAside() -> FieldSnapshot {
+        readsAside += 1
         let learned = learner
         defer { learner = learned }
         var (reads, observed) = read()

@@ -182,25 +182,38 @@ func testFocusTransitions() {
     unread.clearCursor()
     precondition(unread.selection == 4..<4 && unread.state.field.cursor == 1..<2, "nothing is judged from no read")
 
-    // The selection alone tells the block, in every place of a rich editor too: reading the whole of a long field is slow.
-    for host in [blankSim(["ab", "", "cd"], caret: 0, profile: axProfile), blockSim(axProfile), linearSim(axProfile)] {
+    // Left alone since the command, the block is taken off where it shows, wherever an edit has left it, with no read of the whole
+    // field, slow where it is long. After a click the user's own selection stays, and a block that still shows does not.
+    for host in [blankSim(["ab", "cd", "", "efgh"], caret: 0, profile: axProfile), blockSim(axProfile), linearSim(axProfile)] {
         for caret in 0..<host.text.utf16.count {
-            for key in ["l", "$"] {
+            for keys in ["l", "$", "x", "dw", "dd", "J", "yy2p", "ddk", "ox<Esc>"] {
                 var drawn = host
                 drawn.click(at: caret)
-                drawn.type(key)
+                drawn.type(keys)
                 guard let cursor = drawn.state.field.cursor else { continue }
-                var dragged = drawn
-                drawn.unansweredSelectionsAside = 1
+                let (shown, reads, place) = (drawn.selection, drawn.readsAside, "\(keys) at \(caret)")
+                var clicked = drawn
                 drawn.clearCursor()
-                precondition(drawn.selection == cursor.lowerBound..<cursor.lowerBound && drawn.state.field.cursor == nil, "\(caret) \(key)")
-                precondition(drawn.unansweredSelectionsAside == 1, "the whole field is not read")
-                dragged.selection = 0..<cursor.upperBound + 1
+                precondition(drawn.selection == shown.lowerBound..<shown.lowerBound && drawn.state.field.cursor == nil, place)
+                precondition(drawn.readsAside == reads, "the whole field is not read: \(place)")
+                guard shown == cursor else { continue }
+                clicked.buttonEvents &+= 2
+                var dragged = clicked
+                clicked.clearCursor()
+                precondition(clicked.selection == shown.lowerBound..<shown.lowerBound && clicked.state.field.cursor == nil, place)
+                dragged.selection = cursor.upperBound..<cursor.upperBound + 1
                 dragged.clearCursor()
-                precondition(dragged.selection == 0..<cursor.upperBound + 1 && dragged.state.field.cursor == nil, "a selection of the user's stays")
+                precondition(dragged.selection == cursor.upperBound..<cursor.upperBound + 1 && dragged.state.field.cursor == nil, place)
             }
         }
     }
+    var joined = blankSim(["ab", "cd", "efgh"], caret: 0, profile: axProfile)
+    joined.click(at: 2)
+    joined.type("dw")
+    joined.clearCursor()
+    joined.refocus(.newSession, web: true)
+    joined.type("z")
+    precondition(joined.text == "abzcd\nefgh" && joined.pulls == 0, "back in the field a letter replaces nothing")
 
     // The dot body survives a crossing the user's own ⏎ caused: `ciw` opens the
     // body, the new block arrives mid-Insert, and Esc must still close it.

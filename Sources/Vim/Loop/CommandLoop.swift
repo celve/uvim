@@ -6,6 +6,8 @@ struct CommandLoop<Host: CommandHost> {
 
     /// What a `u` found where its landing did not finish in time, which the next command lands from first (LIN-2104).
     var pendingUndo: PendingUndo?
+    /// The button events when the last command began; nil once the app got a key since. While they stand, the user has selected nothing.
+    var clicksAtCommand: UInt32?
 
     /// A selection a caret repair could not collapse, with the text it was read in: no command enters Insert mode over it
     /// while a command's read still shows it.
@@ -306,14 +308,20 @@ protocol CommandHost {
 extension CommandLoop {
     /// Takes the block cursor off before a click or key that may move the focus, as a web page answers a selection written after
     /// that by taking the focus back.
-    static func clearCursor(breaks: ParagraphBreaks?, host: inout Host) {
-        guard let cursor = host.state.field.cursor, let read = host.selectionRead(paragraphs: breaks != nil) else { return }
-        // The user has clicked elsewhere in the field since, so their caret stays and no block is left to take off.
-        guard read.range == breaks?.fieldRange(cursor) ?? cursor else { return host.commit(.setCursor(nil)) }
-        guard let release = PhysicalPlanner.releaseCursor(cursor, breaks: breaks, profile: host.profile) else { return }
-        host.runAside(release, paragraphs: breaks != nil)
+    static func clearCursor(paragraphs: Bool, host: inout Host) {
+        guard let cursor = host.state.field.cursor, let read = host.selectionRead(paragraphs: paragraphs) else { return }
+        // The user has clicked elsewhere in the field, so their caret stays and no block is left to take off.
+        guard !read.caret else { return host.commit(.setCursor(nil)) }
+        // Only a click or a key of the app's can have selected something else, and telling needs the whole field, slow where it is long.
+        if host.loop.clicksAtCommand != host.buttonEvents {
+            guard let selection = host.snapshotAside().selection else { return }
+            guard selection == cursor else { return host.commit(.setCursor(nil)) }
+        }
+        // Where it shows, since an edit moves the paragraphs that uvim's own offsets go by.
+        guard host.profile.has(.writeSelection) else { return }
+        host.runAside(PhysicalPlan(.setSelection(read.range.lowerBound..<read.range.lowerBound)), paragraphs: paragraphs)
         // One that still shows stays in the state, for the rebind to take off.
-        if host.becomesCaret(paragraphs: breaks != nil) { host.commit(.setCursor(nil)) }
+        if host.becomesCaret(paragraphs: paragraphs) { host.commit(.setCursor(nil)) }
     }
 
     /// An engage key in Insert mode, which an input method holding letters pending may take (#69): nil where Normal mode follows,
@@ -351,6 +359,7 @@ extension CommandLoop {
     /// last the host's record and lesson; whether it ran.
     @discardableResult
     static func run(_ completed: RawMonitor.Completed, host: inout Host) -> Bool {
+        host.loop.clicksAtCommand = host.buttonEvents
         let command = completed.command
         let logical = LogicalPlanner.plan(command, state: host.state)
         var anchor: Int?

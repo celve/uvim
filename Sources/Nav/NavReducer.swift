@@ -25,7 +25,7 @@ struct NavReducer {
     var isActive: Bool { isNavigating || state != .idle && state != .pendingG }
 
     /// Whether the key is ⌃\ by its place on the keyboard, as ⌃[ is by its own: ⌃← gives the same character.
-    static func enters(_ event: KeyEvent) -> Bool { event.keyCode == 42 && event.mods == .control }
+    static func enters(_ event: KeyEvent) -> Bool { event.entersNavigation }
 
     /// Puts labels away; the navigation state goes on.
     mutating func cancel() -> [Effect] {
