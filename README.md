@@ -289,8 +289,9 @@ one that starts NAV in a single press. A shortcut needs ⌘ or ⌃, since any ot
   cover drawn inside a native window, or one that a slow page has only just drawn.
 - `d` and `u` move a small scrolling box inside a page by half the page where the browser does not list it.
 - The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
-- After a shortcut such as ⌘F, NAV goes on where the app does not tell Accessibility that the focus moved, or takes
-  more than a second to; press `i` to type there.
+- For 0.4 seconds after a ⌘ shortcut in NAV, until uvim sees the focus in another text field, a letter beeps and is
+  dropped, the first of a fast search too. Where the app is slower to tell Accessibility, the next letters are commands,
+  and where it takes over a second or never tells, NAV goes on; press `i` to type there.
 - While navigation is on, uvim takes ⌘⇧Space before an app that has it as a shortcut of its own, such as Warp.
 - The first labels in a Chromium browser or an Electron app switch on its accessibility tree, until it quits.
 
