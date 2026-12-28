@@ -173,7 +173,6 @@ func testFocusTransitions() {
     var unread = moved
     moved.clearCursor()
     precondition(moved.selection == 4..<4 && moved.state.field.cursor == nil, "the user's caret stays")
-    precondition(moved.readsAside == 0, "a caret tells it, with no read of the whole field")
     var gone = moved
     moved.type("x")
     precondition(moved.text == "abcdf", "Vim goes on from the click")
@@ -183,28 +182,30 @@ func testFocusTransitions() {
     unread.clearCursor()
     precondition(unread.selection == 4..<4 && unread.state.field.cursor == 1..<2, "nothing is judged from no read")
 
-    // Left alone since the command, the block is taken off where it shows, wherever an edit has left it, with no read of the whole
-    // field, slow where it is long. After a click the user's own selection stays, and a block that still shows does not.
+    // The block is taken off where it shows, wherever an edit has left it, and a selection of the user's own stays.
     for host in [blankSim(["ab", "cd", "", "efgh"], caret: 0, profile: axProfile), blockSim(axProfile), linearSim(axProfile)] {
         for caret in 0..<host.text.utf16.count {
-            for keys in ["l", "$", "x", "dw", "dd", "J", "yy2p", "ddk", "ox<Esc>"] {
+            for keys in ["l", "$", "x", "dw", "dd", "J", "yyp", "yy2p", "ddk", "ox<Esc>", "cwz<Esc>", ">>"] {
                 var drawn = host
                 drawn.click(at: caret)
                 drawn.type(keys)
-                guard let cursor = drawn.state.field.cursor else { continue }
-                let (shown, reads, place) = (drawn.selection, drawn.readsAside, "\(keys) at \(caret)")
-                var clicked = drawn
-                drawn.clearCursor()
-                precondition(drawn.selection == shown.lowerBound..<shown.lowerBound && drawn.state.field.cursor == nil, place)
-                precondition(drawn.readsAside == reads, "the whole field is not read: \(place)")
-                guard shown == cursor else { continue }
+                let (shown, place) = (drawn.selection, "\(keys) at \(caret)")
+                guard drawn.state.field.cursor != nil, !shown.isEmpty else { continue }
+                var clicked = drawn, moved = drawn
+                moved.selection = shown.upperBound..<shown.upperBound + 1
+                // A block never covers a line's end.
+                for var edited in [drawn, moved] where Array(edited.text.utf16)[edited.selection].first != 10 {
+                    let start = edited.selection.lowerBound
+                    edited.clearCursor()
+                    precondition(edited.selection == start..<start && edited.state.field.cursor == nil, "untouched, \(place)")
+                }
                 clicked.buttonEvents &+= 2
                 var dragged = clicked
                 clicked.clearCursor()
-                precondition(clicked.selection == shown.lowerBound..<shown.lowerBound && clicked.state.field.cursor == nil, place)
-                dragged.selection = cursor.upperBound..<cursor.upperBound + 1
+                precondition(clicked.selection == shown.lowerBound..<shown.lowerBound && clicked.state.field.cursor == nil, "clicked, \(place)")
+                dragged.selection = moved.selection
                 dragged.clearCursor()
-                precondition(dragged.selection == cursor.upperBound..<cursor.upperBound + 1 && dragged.state.field.cursor == nil, place)
+                precondition(dragged.selection == moved.selection && dragged.state.field.cursor == nil, "dragged, \(place)")
             }
         }
     }
@@ -215,6 +216,17 @@ func testFocusTransitions() {
     joined.refocus(.newSession, web: true)
     joined.type("z")
     precondition(joined.text == "abzcd\nefgh" && joined.pulls == 0, "back in the field a letter replaces nothing")
+    for caret in [71, 102] {
+        var misplaced = linearSim(axProfile)
+        misplaced.click(at: caret)
+        misplaced.type("yyp")
+        misplaced.buttonEvents &+= 2
+        let text = misplaced.text
+        misplaced.clearCursor()
+        misplaced.refocus(.newSession, web: true)
+        misplaced.type("z")
+        precondition(misplaced.text.count == text.count + 1, "nor where the block shows elsewhere than uvim meant it")
+    }
 
     // The dot body survives a crossing the user's own ⏎ caused: `ciw` opens the
     // body, the new block arrives mid-Insert, and Esc must still close it.

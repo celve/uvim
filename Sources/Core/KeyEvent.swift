@@ -14,9 +14,6 @@ public struct KeyEvent {
     /// event, so non-US layouts resolve without a keycode table.
     public let characters: String
 
-    /// ⌃\, which starts keyboard navigation: every handler sees it, and it reaches no app while navigation is on.
-    public var entersNavigation: Bool { keyCode == 42 && mods == .control }
-
     public init?(cgType: CGEventType, cgEvent: CGEvent) {
         switch cgType {
         case .keyDown: kind = .keyDown

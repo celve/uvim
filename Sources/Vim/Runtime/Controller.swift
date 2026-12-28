@@ -213,7 +213,7 @@ public final class Controller {
         if !consumed, event.kind == .keyDown {
             loop.pendingUndo = nil
             if event.keyCode == 48, event.mods == .shift, !tracker.menuOpen { clearCursor() }  // ⇧⇥, as ⇥ alone is Vim's
-            if !event.entersNavigation { loop.clicksAtCommand = nil }
+            loop.clicksAtCommand = nil
         }
         return consumed
     }

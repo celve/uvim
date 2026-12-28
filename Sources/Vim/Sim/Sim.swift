@@ -60,9 +60,6 @@ public struct Sim {
     /// How often a selection written in a web field the focus had left took the focus back.
     private(set) var pulls = 0
 
-    /// How many times a read outside a command took the whole field.
-    private(set) var readsAside = 0
-
     /// Settle and repair reads get no `AXSelectedTextRange`; the snapshot's read still answers.
     public var unreadableSelection = false
 
@@ -675,7 +672,6 @@ extension Sim: CommandHost {
 
     /// The field as it reads now, for a repair or a landing: unlike a run's snapshot it teaches nothing and keeps no discovery.
     mutating func snapshotAside() -> FieldSnapshot {
-        readsAside += 1
         let learned = learner
         defer { learner = learned }
         var (reads, observed) = read()

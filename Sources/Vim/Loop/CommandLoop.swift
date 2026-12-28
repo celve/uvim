@@ -6,8 +6,12 @@ struct CommandLoop<Host: CommandHost> {
 
     /// What a `u` found where its landing did not finish in time, which the next command lands from first (LIN-2104).
     var pendingUndo: PendingUndo?
+
     /// The button events when the last command began, nil once the app got a key: while they stand, the user has selected nothing.
     var clicksAtCommand: UInt32?
+
+    /// Where the last command's block cursor shows, in field offsets, which `VimState.Field.cursor` can miss after an edit.
+    var block: Range<Int>?
 
     /// A selection a caret repair could not collapse, with the text it was read in: no command enters Insert mode over it
     /// while a command's read still shows it.
@@ -70,6 +74,14 @@ struct CommandLoop<Host: CommandHost> {
         let audit: Audit?
         let read: AuditRead?
         let repair: CaretRepair?
+
+        /// Where the block cursor shows, in field offsets: as read after an edit, else as planned.
+        var block: Range<Int>? {
+            guard let after = repair?.read?.snapshot ?? read?.snapshot, let shown = after.selection, !shown.isEmpty else {
+                return planned.block
+            }
+            return after.breaks?.fieldRange(shown) ?? shown
+        }
 
         /// The audit's class once the caret repair is done: `met` where a read after the repair found the goal's caret.
         var outcome: Audit.Verdict? {
@@ -309,13 +321,12 @@ extension CommandLoop {
     /// Takes the block cursor off before a click or key that may move the focus, as a web page answers a selection written after
     /// that by taking the focus back.
     static func clearCursor(paragraphs: Bool, host: inout Host) {
-        guard let cursor = host.state.field.cursor, let read = host.selectionRead(paragraphs: paragraphs) else { return }
+        guard host.state.field.cursor != nil, let read = host.selectionRead(paragraphs: paragraphs) else { return }
         // The user has clicked elsewhere in the field, so their caret stays and no block is left to take off.
         guard !read.caret else { return host.commit(.setCursor(nil)) }
-        // Only a click or a key of the app's can have selected something else; telling takes a read of the whole field.
-        if host.loop.clicksAtCommand != host.buttonEvents {
-            guard let selection = host.snapshotAside().selection else { return }
-            guard selection == cursor else { return host.commit(.setCursor(nil)) }
+        // Another selection is the user's, unless nobody has clicked and the app got no key: then an edit of someone else's moved it.
+        guard read.range == host.loop.block || host.loop.clicksAtCommand == host.buttonEvents else {
+            return host.commit(.setCursor(nil))
         }
         // Where it shows, since an edit moves the paragraphs that uvim's own offsets go by.
         guard host.profile.has(.writeSelection) else { return }
@@ -434,6 +445,7 @@ extension CommandLoop {
             ended = host.state.field.mode
         }
         reading = attempt.reading
+        host.loop.block = attempt.block
         let (planned, ran) = (attempt.planned, attempt.ran)
         let physical = planned.plan
         let outcome = attempt.outcome
