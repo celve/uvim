@@ -456,7 +456,7 @@ public struct Sim {
     /// `Controller.handle` for a key it leaves to the app or to navigation.
     mutating func appGotKey() {
         loop.pendingUndo = nil
-        loop.clicksAtCommand = nil
+        loop.drawn?.clicks = nil
     }
 
     /// `Controller.clearCursor`, before a label's click or ⇧⇥.

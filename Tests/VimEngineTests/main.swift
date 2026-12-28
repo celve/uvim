@@ -1,3 +1,5 @@
+import Foundation
+
 // Some sections read a value an earlier one leaves, so they run in the order they were written.
 testRawCommand()
 testVimState()
@@ -16,6 +18,8 @@ testVimReducer()
 testSimGoldens()
 testLaneBEndToEnd()
 testFocusTransitions()
+testLeavingByName()
+testLeavingAfterAnything(whole: ProcessInfo.processInfo.environment["WHOLE"] != nil)
 testSurfaceRungs()
 testEditorRungs()
 testEditorPromotion()
