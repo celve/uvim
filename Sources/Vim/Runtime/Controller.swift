@@ -45,7 +45,10 @@ public final class Controller {
 
     private let tracker = FocusTracker()
     private var monitor = RawMonitor()
-    private var state = VimState.initial
+    private var state = VimState.initial {
+        // Listens to the mouse only while a block cursor shows in a web field.
+        didSet { pressHold.isOn = state.field.cursor != nil && clearsCursor }
+    }
     private let executor = Executor()
 
     /// Marker sampling for the bound field; a new element starts over.
@@ -65,6 +68,9 @@ public final class Controller {
 
     /// The open change for `.` and the landing pending after `u`.
     private var loop = CommandLoop<Host>()
+
+    /// Clears the block cursor before a press that may take the focus.
+    private lazy var pressHold = PressHold { [weak self] due in AX.until(due) { self?.clearCursor() } }
 
     /// The last snapshot's, to convert the drawn cursor at unbind.
     private var fieldBreaks: ParagraphBreaks?
@@ -124,9 +130,12 @@ public final class Controller {
         tracker.focusedField().flatMap { FieldProber.gate($0).isTextual ? $0 : nil }
     }
 
-    /// For a click or key that may take the focus out of a web field; a native one gives no focus back.
+    /// A web page takes the focus back for a selection written after it left; a native field does not.
+    private var clearsCursor: Bool { binding?.surface.engine.map { $0 != .appkit } == true }
+
+    /// For a click or key that may take the focus out of the field.
     public func clearCursor() {
-        guard let binding, let engine = binding.surface.engine, engine != .appkit else { return }
+        guard let binding, clearsCursor else { return }
         var host = Host(controller: self, binding: binding, seq: seq)
         CommandLoop.clearCursor(paragraphs: fieldBreaks != nil, host: &host)
     }
