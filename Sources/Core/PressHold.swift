@@ -8,6 +8,9 @@ public final class PressHold {
     /// Seconds, which `work` gets as the time to be done by.
     nonisolated static let limit = 0.09
 
+    /// Switching the tap can take some 7 ms, which the next key would wait for on the main thread.
+    private static let switching = DispatchQueue(label: "PressHold", qos: .userInteractive)
+
     private let work: (Date) -> Void
     private let onSwitch: ((Bool) -> Void)?
     private var tap: CFMachPort?
@@ -27,7 +30,9 @@ public final class PressHold {
         listens = isOn
         if let onSwitch { return onSwitch(isOn) }
         if tap == nil { install() }
-        if let tap { CGEvent.tapEnable(tap: tap, enable: isOn) }
+        guard let tap else { return }
+        nonisolated(unsafe) let port = tap
+        Self.switching.async { [isOn] in CGEvent.tapEnable(tap: port, enable: isOn) }
     }
 
     private func install() {
