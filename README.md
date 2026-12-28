@@ -290,9 +290,9 @@ in the menu bar turns into a filled **f** for as long as it lasts.
   cover drawn inside a native window, or one that a slow page has only just drawn.
 - `d` and `u` move a small scrolling box inside a page by half the page where the browser does not list it.
 - The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
-- In a web page with Vim in Normal mode, a mouse click that takes the focus from a text field can lose it again: a click on
-  another field or on a menu, say. So can a move that the page makes itself, on its own shortcut or not. Press `i`
-  first. Labels and ⇧Tab keep the focus.
+- In a web page with Vim in Normal mode, a page that moves the focus out of a text field by itself, on its own shortcut or
+  not, can lose it to that field again. Press `i` first. Your clicks, labels and ⇧Tab keep the focus. After a click that
+  leaves it in the field, as on a toolbar button, the block cursor is a thin caret until the next key.
 - For 0.4 seconds after a ⌘ shortcut in NAV, until uvim sees the focus in another text field, a letter beeps and is
   dropped, the first of a fast search too. Where the app is slower to tell Accessibility, the next letters are commands,
   and where it takes over a second or never tells, NAV goes on; press `i` to type there.
@@ -491,6 +491,7 @@ The Xcode project is generated from [`project.yml`](project.yml) by XcodeGen and
 | `make test-pasteboard` | Run the pasteboard loan's tests on a private pasteboard: no permissions |
 | `make test-beliefs` | Run the beliefs file's tests in a temporary directory: no permissions |
 | `make test-prefs` | Run the Normal Mode Key's, update channels' and first command's tests, which store nothing: no permissions |
+| `make test-press` | Run the tests of how long a mouse press is held, which post none: no permissions |
 | `make test-tap` | Run the tests of when the keyboard tap may be created, which create none: no permissions |
 | `make test-help` | Run the tests of the Help window's Get Started steps and when it opens, with no window: no permissions |
 | `make test-keys` | Run the tests of the tapped keys' text under the current keyboard layout: no permissions |
@@ -579,6 +580,7 @@ uvim/
 │   ├── PasteboardTests/        # `make test-pasteboard`: the paste's loan on a private pasteboard
 │   ├── BeliefsTests/           # `make test-beliefs`: the beliefs file in a temporary directory
 │   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key, update channels and first command
+│   ├── PressHoldTests/         # `make test-press`: how long a mouse press is held
 │   ├── TapStandingTests/       # `make test-tap`: when the keyboard tap may be attempted
 │   ├── HelpGuideTests/         # `make test-help`: the Help window's steps, and when and where it opens
 │   ├── KeyEventTests/          # `make test-keys`: a key's text under its own modifiers

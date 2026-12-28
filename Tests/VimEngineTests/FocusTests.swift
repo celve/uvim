@@ -185,10 +185,10 @@ func testFocusTransitions() {
     // The block is taken off where it shows, wherever an edit has left it, and a selection of the user's own stays.
     for host in [blankSim(["ab", "cd", "", "efgh"], caret: 0, profile: axProfile), blockSim(axProfile), linearSim(axProfile)] {
         for caret in 0..<host.text.utf16.count {
-            for keys in ["l", "$", "x", "dw", "dd", "J", "yyp", "yy2p", "ddk", "ox<Esc>", "cwz<Esc>", ">>"] {
+            for keys in ["l", "$", "x", "dw", "dd", "J", "yyp", "yy2p", "ddk", "ox⎋", "cwz⎋", ">>"] {
                 var drawn = host
                 drawn.click(at: caret)
-                drawn.type(keys)
+                for key in keys { drawn.feed(key == "⎋" ? "<Esc>" : String(key)) }
                 let (shown, place) = (drawn.selection, "\(keys) at \(caret)")
                 guard drawn.state.field.cursor != nil, !shown.isEmpty, shown.upperBound < drawn.text.utf16.count else { continue }
                 var clicked = drawn, moved = drawn

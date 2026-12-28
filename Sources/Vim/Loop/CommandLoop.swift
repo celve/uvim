@@ -325,13 +325,14 @@ protocol CommandHost {
 
 extension CommandLoop {
     /// Takes the block cursor off before a click or key that may move the focus, as a web page answers a selection written after
-    /// that by taking the focus back.
-    static func clearCursor(paragraphs: Bool, host: inout Host) {
+    /// that by taking the focus back. The button events may count the `press` it is for already.
+    static func clearCursor(paragraphs: Bool, press: Bool = false, host: inout Host) {
         guard host.state.field.cursor != nil, let read = host.selectionRead(paragraphs: paragraphs) else { return }
         // The user has clicked elsewhere in the field, so their caret stays and no block is left to take off.
         guard !read.caret else { return host.commit(.setCursor(nil)) }
         // Another selection is the user's, unless nobody has clicked and the app got no key: then an edit of someone else's moved it.
-        guard read.range == host.loop.drawn?.block || host.loop.drawn?.clicks == host.buttonEvents else {
+        let clicks = host.loop.drawn?.clicks, isUntouched = clicks == host.buttonEvents || press && clicks == host.buttonEvents &- 1
+        guard read.range == host.loop.drawn?.block || isUntouched else {
             return host.commit(.setCursor(nil))
         }
         // Where it shows, since an edit moves the paragraphs that uvim's own offsets go by.

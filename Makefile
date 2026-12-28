@@ -32,7 +32,7 @@ ifneq ($(and $(SIGN),$(filter dist publish,$(MAKECMDGOALS))),)
 $(error SIGN is for local builds: installs keep their grants only under project.yml's identity)
 endif
 
-.PHONY: all gen build run release dist publish clean distclean test test-clickables test-overlay test-pasteboard test-beliefs test-prefs test-hub test-tap test-keys test-appcast test-help
+.PHONY: all gen build run release dist publish clean distclean test test-clickables test-overlay test-pasteboard test-beliefs test-prefs test-hub test-press test-tap test-keys test-appcast test-help
 
 all: build
 
@@ -106,6 +106,12 @@ test-hub:
 	@mkdir -p $(DERIVED)
 	@swiftc -o $(DERIVED)/hub-test Sources/Core/KeyHandlers.swift Sources/Core/KeyEvent.swift Sources/Core/Mods.swift Sources/Core/InputSource.swift Tests/KeyHandlersTests/main.swift
 	@$(DERIVED)/hub-test
+
+# How long a mouse press is held for the main thread: posts nothing, no grant.
+test-press:
+	@mkdir -p $(DERIVED)
+	@swiftc -o $(DERIVED)/press-test Sources/Core/PressHold.swift Sources/Core/Synth.swift Sources/Core/Log.swift Tests/PressHoldTests/main.swift
+	@$(DERIVED)/press-test
 
 # When the keyboard tap may be attempted, as a rule apart from the calls: no tap is created, no grant.
 test-tap:

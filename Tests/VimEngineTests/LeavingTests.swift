@@ -39,9 +39,14 @@ struct LeavingEvent {
     }
 }
 
-/// Leaves by a label or by ⇧⇥, comes back and types a letter: what is wrong, nil where the user's selection stayed, or uvim's block
-/// went and the letter replaced nothing. `shown` is what uvim drew last.
-func leaves(_ sim: Sim, byLabel: Bool, usersSelection: Bool, shown: Range<Int>) -> String? {
+/// How the field is left; the window server may count the press in hand already.
+enum Leaving: String, CaseIterable {
+    case label = "a label", backtab = "⇧⇥", press = "a press", countedPress = "a press counted already"
+}
+
+/// Leaves, comes back and types a letter: what is wrong, nil where the user's selection stayed, or uvim's block went and the letter
+/// replaced nothing. `shown` is what uvim drew last.
+func leaves(_ sim: Sim, by way: Leaving, usersSelection: Bool, shown: Range<Int>) -> String? {
     var out = sim, reader = sim, drawn = sim
     guard out.state.field.cursor != nil, !out.selection.isEmpty else { return nil }
     let (selection, text) = (out.selection, out.text)
@@ -49,8 +54,9 @@ func leaves(_ sim: Sim, byLabel: Bool, usersSelection: Bool, shown: Range<Int>) 
     let paragraphs = reader.snapshotAside().breaks != nil
     // A paragraph's break and the letter the block covers read as the block does where the editor's offsets leave breaks out.
     let alike = reader.selectionRead(paragraphs: paragraphs)?.range == drawn.selectionRead(paragraphs: paragraphs)?.range
-    if byLabel { out.appGotKey() }  // ⌃\
-    out.clearCursor()
+    if way == .label { out.appGotKey() }  // ⌃\
+    if way == .countedPress { out.buttonEvents &+= 1 }
+    out.clearCursor(press: way == .press || way == .countedPress)
     if usersSelection, !alike { return out.selection == selection ? nil : "the user's selection went" }
     guard out.selection.isEmpty else { return "the block stayed" }
     out.refocus(.newSession, web: true)
@@ -65,7 +71,7 @@ private func report(_ faults: [String], of tried: Int, always: Bool = false) {
     precondition(faults.isEmpty)
 }
 
-/// Sequences of up to two events after a drawing command, in four editor models. `whole` tries them all, some 100,000, which takes
+/// Sequences of up to two events after a drawing command, in four editor models. `whole` tries them all, some 200,000, which takes
 /// minutes unoptimized; without it, single events in the two short models, and pairs after three of the drawing commands.
 func testLeavingAfterAnything(whole: Bool) {
     let events = LeavingEvent.all()
@@ -90,10 +96,10 @@ func testLeavingAfterAnything(whole: Bool) {
     DispatchQueue.concurrentPerform(iterations: starts.count) { index in
         var (count, found) = (0, [String]())
         func go(_ sim: Sim, _ usersSelection: Bool, _ shown: Range<Int>, _ name: String, _ left: Int) {
-            for byLabel in [true, false] {
+            for way in Leaving.allCases {
                 count += 1
-                if let fault = leaves(sim, byLabel: byLabel, usersSelection: usersSelection, shown: shown) {
-                    found.append("\(name), \(byLabel ? "a label" : "⇧⇥"): \(fault)")
+                if let fault = leaves(sim, by: way, usersSelection: usersSelection, shown: shown) {
+                    found.append("\(name), \(way.rawValue): \(fault)")
                 }
             }
             guard left > 0 else { return }
@@ -120,36 +126,33 @@ func testLeavingByName() {
         for key in keys { sim.type(key) }
         return sim
     }
-    var faults: [String] = []
+    var (tried, faults) = (0, [String]())
+    func check(_ name: String, _ sim: Sim, by way: Leaving, usersSelection: Bool = false, shown: Range<Int>) {
+        precondition(sim.state.field.cursor != nil && !sim.selection.isEmpty, "\(name): nothing shows")
+        tried += 1
+        if let fault = leaves(sim, by: way, usersSelection: usersSelection, shown: shown) { faults.append("\(name), \(way.rawValue): \(fault)") }
+    }
     // ⌃\ passes the editor's handler and starts navigation, whose grab then hides ⌘A from it.
     var selected = drawn()
     selected.appGotKey()
     selected.selection = 0..<6
-    selected.clearCursor()
-    if selected.selection != 0..<6 { faults.append("⌘A in navigation, then a label") }
+    check("⌘A in navigation", selected, by: .label, usersSelection: true, shown: 1..<2)
 
     for caret in [71, 102] {
         var misplaced = linearSim(axProfile)
         misplaced.click(at: caret)
         misplaced.type("yyp")
         misplaced.buttonEvents &+= 2
-        if let fault = leaves(misplaced, byLabel: false, usersSelection: false, shown: misplaced.selection) {
-            faults.append("yyp at \(caret), its block elsewhere than uvim meant it, and a button: \(fault)")
-        }
+        check("yyp at \(caret), its block elsewhere than uvim meant it, and a button", misplaced, by: .backtab, shown: misplaced.selection)
     }
 
     for nothing in [".", "fQ", "\"qp"] {
-        let still = drawn(nothing)
-        if let fault = leaves(still, byLabel: true, usersSelection: false, shown: 1..<2) {
-            faults.append("l, \(nothing) and a label: \(fault)")
-        }
+        check("l, \(nothing)", drawn(nothing), by: .label, shown: 1..<2)
         var dragged = drawn()
         dragged.buttonEvents &+= 2
         dragged.selection = 2..<5
         dragged.type(nothing)
-        if let fault = leaves(dragged, byLabel: false, usersSelection: true, shown: 1..<2) {
-            faults.append("l, a drag, \(nothing) and ⇧⇥: \(fault)")
-        }
+        check("l, a drag, \(nothing)", dragged, by: .backtab, usersSelection: true, shown: 1..<2)
     }
 
     // A selection the app made after an edit, which uvim could not collapse then, is uvim's to take off.
@@ -159,8 +162,12 @@ func testLeavingByName() {
     (stranded.swallowsSelect, stranded.ignoredChords) = (true, [.left])
     stranded.type("c")
     (stranded.swallowsSelect, stranded.ignoredChords) = (false, [])
-    precondition(stranded.state.field.cursor == 0..<1 && stranded.selection == 0..<1)
     stranded.buttonEvents &+= 2
-    if let fault = leaves(stranded, byLabel: false, usersSelection: false, shown: 0..<1) { faults.append("a stranded selection: \(fault)") }
-    report(faults, of: 10)
+    check("a stranded selection", stranded, by: .backtab, shown: 0..<1)
+
+    // An edit of the page's own has moved the block, so only the count of button events tells it from the user's selection.
+    var pushed = drawn()
+    (pushed.text, pushed.selection) = ("-" + pushed.text, 2..<3)
+    for way in [Leaving.backtab, .press, .countedPress] { check("a block the page has moved", pushed, by: way, shown: 1..<2) }
+    report(faults, of: tried)
 }
