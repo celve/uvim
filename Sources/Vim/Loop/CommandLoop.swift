@@ -7,11 +7,8 @@ struct CommandLoop<Host: CommandHost> {
     /// What a `u` found where its landing did not finish in time, which the next command lands from first (LIN-2104).
     var pendingUndo: PendingUndo?
 
-    /// The button events when the last command began, nil once the app got a key: while they stand, the user has selected nothing.
-    var clicksAtCommand: UInt32?
-
-    /// Where the last command's block cursor shows, in field offsets, which `VimState.Field.cursor` can miss after an edit.
-    var block: Range<Int>?
+    /// The block cursor as it was last drawn, which a command that draws none leaves as it is.
+    var drawn: Drawn?
 
     /// A selection a caret repair could not collapse, with the text it was read in: no command enters Insert mode over it
     /// while a command's read still shows it.
@@ -66,6 +63,14 @@ struct CommandLoop<Host: CommandHost> {
         var edge: Expectation.Edge? = nil
     }
 
+    /// A block cursor uvim drew.
+    struct Drawn {
+        /// Where it shows, in field offsets, which `VimState.Field.cursor` can miss after an edit.
+        let block: Range<Int>
+        /// The button events before it was drawn, nil once the app got a key: while they stand, the user has selected nothing.
+        var clicks: UInt32?
+    }
+
     /// One attempt at a command: the field it planned on, its plan and run, and its audit, read and caret repair where it had one.
     struct Attempt {
         let reading: Reading
@@ -75,8 +80,9 @@ struct CommandLoop<Host: CommandHost> {
         let read: AuditRead?
         let repair: CaretRepair?
 
-        /// Where the block cursor shows, in field offsets: as read after an edit, else as planned.
+        /// Where the block cursor it drew shows, in field offsets: as read after an edit, else as planned; nil where it drew none.
         var block: Range<Int>? {
+            guard ran.executed && planned.block != nil || repair?.followed?.isEmpty == false else { return nil }
             guard let after = repair?.read?.snapshot ?? read?.snapshot, let shown = after.selection, !shown.isEmpty else {
                 return planned.block
             }
@@ -325,7 +331,7 @@ extension CommandLoop {
         // The user has clicked elsewhere in the field, so their caret stays and no block is left to take off.
         guard !read.caret else { return host.commit(.setCursor(nil)) }
         // Another selection is the user's, unless nobody has clicked and the app got no key: then an edit of someone else's moved it.
-        guard read.range == host.loop.block || host.loop.clicksAtCommand == host.buttonEvents else {
+        guard read.range == host.loop.drawn?.block || host.loop.drawn?.clicks == host.buttonEvents else {
             return host.commit(.setCursor(nil))
         }
         // Where it shows, since an edit moves the paragraphs that uvim's own offsets go by.
@@ -370,7 +376,7 @@ extension CommandLoop {
     /// last the host's record and lesson; whether it ran.
     @discardableResult
     static func run(_ completed: RawMonitor.Completed, host: inout Host) -> Bool {
-        host.loop.clicksAtCommand = host.buttonEvents
+        let clicks = host.buttonEvents
         let command = completed.command
         let logical = LogicalPlanner.plan(command, state: host.state)
         var anchor: Int?
@@ -445,7 +451,7 @@ extension CommandLoop {
             ended = host.state.field.mode
         }
         reading = attempt.reading
-        host.loop.block = attempt.block
+        if let block = attempt.block { host.loop.drawn = Drawn(block: block, clicks: clicks) }
         let (planned, ran) = (attempt.planned, attempt.ran)
         let physical = planned.plan
         let outcome = attempt.outcome
@@ -963,7 +969,11 @@ extension CommandLoop {
                 route += 1
                 continue
             }
+            let clicks = host.buttonEvents
             let ran = host.runLanding(plan, paragraphs: field.breaks != nil)
+            if ran.ran, let cursor = host.state.field.cursor {
+                host.loop.drawn = Drawn(block: field.breaks?.fieldRange(cursor) ?? cursor, clicks: clicks)
+            }
             if route == 0 {
                 (trace.walk, trace.executed, trace.evidence) = (plan, ran.ran, host.lastRun)
             } else {

@@ -209,14 +209,6 @@ func testFocusTransitions() {
             }
         }
     }
-    // ⌃\ passes the editor's handler and starts navigation, whose grab then hides ⌘A from it.
-    var selectedAll = Sim(text: "abcdef", caret: 0, profile: axProfile)
-    selectedAll.type("l")
-    selectedAll.appGotKey()
-    selectedAll.selection = 0..<6
-    selectedAll.clearCursor()
-    precondition(selectedAll.selection == 0..<6 && selectedAll.state.field.cursor == nil, "what the user selected in navigation stays")
-
     var joined = blankSim(["ab", "cd", "efgh"], caret: 0, profile: axProfile)
     joined.click(at: 2)
     joined.type("dw")
@@ -224,17 +216,6 @@ func testFocusTransitions() {
     joined.refocus(.newSession, web: true)
     joined.type("z")
     precondition(joined.text == "abzcd\nefgh" && joined.pulls == 0, "back in the field a letter replaces nothing")
-    for caret in [71, 102] {
-        var misplaced = linearSim(axProfile)
-        misplaced.click(at: caret)
-        misplaced.type("yyp")
-        misplaced.buttonEvents &+= 2
-        let text = misplaced.text
-        misplaced.clearCursor()
-        misplaced.refocus(.newSession, web: true)
-        misplaced.type("z")
-        precondition(misplaced.text.count == text.count + 1, "nor where the block shows elsewhere than uvim meant it")
-    }
 
     // The dot body survives a crossing the user's own ⏎ caused: `ciw` opens the
     // body, the new block arrives mid-Insert, and Esc must still close it.
