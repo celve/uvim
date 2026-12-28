@@ -112,7 +112,7 @@ func testLeavingAfterAnything(whole: Bool) {
     report(faults, of: tried, always: whole)
 }
 
-/// Four ways out that earlier rules got wrong, by name.
+/// Ways out that earlier rules got wrong, by name, and one no sequence above reaches.
 func testLeavingByName() {
     func drawn(_ keys: String...) -> Sim {
         var sim = Sim(text: "abcdef", caret: 0, profile: axProfile)
@@ -151,5 +151,16 @@ func testLeavingByName() {
             faults.append("l, a drag, \(nothing) and ⇧⇥: \(fault)")
         }
     }
-    report(faults, of: 9)
+
+    // A selection the app made after an edit, which uvim could not collapse then, is uvim's to take off.
+    var stranded = Sim(text: "hello world", caret: 0, profile: deleteBackTyping)
+    (stranded.emulatesKeys, stranded.selectsAfterDelete) = (true, true)
+    stranded.type("vl")
+    (stranded.swallowsSelect, stranded.ignoredChords) = (true, [.left])
+    stranded.type("c")
+    (stranded.swallowsSelect, stranded.ignoredChords) = (false, [])
+    precondition(stranded.state.field.cursor == 0..<1 && stranded.selection == 0..<1)
+    stranded.buttonEvents &+= 2
+    if let fault = leaves(stranded, byLabel: false, usersSelection: false, shown: 0..<1) { faults.append("a stranded selection: \(fault)") }
+    report(faults, of: 10)
 }
