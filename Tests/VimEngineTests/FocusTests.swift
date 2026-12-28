@@ -190,7 +190,7 @@ func testFocusTransitions() {
                 drawn.click(at: caret)
                 drawn.type(keys)
                 let (shown, place) = (drawn.selection, "\(keys) at \(caret)")
-                guard drawn.state.field.cursor != nil, !shown.isEmpty else { continue }
+                guard drawn.state.field.cursor != nil, !shown.isEmpty, shown.upperBound < drawn.text.utf16.count else { continue }
                 var clicked = drawn, moved = drawn
                 moved.selection = shown.upperBound..<shown.upperBound + 1
                 // A block never covers a line's end.
@@ -209,6 +209,14 @@ func testFocusTransitions() {
             }
         }
     }
+    // ⌃\ passes the editor's handler and starts navigation, whose grab then hides ⌘A from it.
+    var selectedAll = Sim(text: "abcdef", caret: 0, profile: axProfile)
+    selectedAll.type("l")
+    selectedAll.appGotKey()
+    selectedAll.selection = 0..<6
+    selectedAll.clearCursor()
+    precondition(selectedAll.selection == 0..<6 && selectedAll.state.field.cursor == nil, "what the user selected in navigation stays")
+
     var joined = blankSim(["ab", "cd", "efgh"], caret: 0, profile: axProfile)
     joined.click(at: 2)
     joined.type("dw")

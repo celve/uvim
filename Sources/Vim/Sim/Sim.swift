@@ -379,8 +379,7 @@ public struct Sim {
         case .pending, .cancelled:
             break
         case .passthrough:
-            loop.pendingUndo = nil
-            loop.clicksAtCommand = nil
+            appGotKey()
             if mode == .insert, inputMethod { monitor.markInsertLogLossy() }
             if token == "<Esc>" { cancelComposition() }
             applyTyping(token)
@@ -452,6 +451,12 @@ public struct Sim {
             monitor.reset()
             loop.openChange = nil
         }
+    }
+
+    /// `Controller.handle` for a key it leaves to the app or to navigation.
+    mutating func appGotKey() {
+        loop.pendingUndo = nil
+        loop.clicksAtCommand = nil
     }
 
     /// `Controller.clearCursor`, before a label's click or ⇧⇥.
