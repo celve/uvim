@@ -178,9 +178,44 @@ func testFocusTransitions() {
     precondition(moved.text == "abcdf", "Vim goes on from the click")
     gone.refocus(.newSession, web: true)
     precondition(gone.pulls == 0 && gone.selection == 4..<4)
-    unread.unansweredSelectionsAside = 1
+    unread.unreadableSelection = true
     unread.clearCursor()
     precondition(unread.selection == 4..<4 && unread.state.field.cursor == 1..<2, "nothing is judged from no read")
+
+    // The block is taken off where it shows, wherever an edit has left it, and a selection of the user's own stays.
+    for host in [blankSim(["ab", "cd", "", "efgh"], caret: 0, profile: axProfile), blockSim(axProfile), linearSim(axProfile)] {
+        for caret in 0..<host.text.utf16.count {
+            for keys in ["l", "$", "x", "dw", "dd", "J", "yyp", "yy2p", "ddk", "ox<Esc>", "cwz<Esc>", ">>"] {
+                var drawn = host
+                drawn.click(at: caret)
+                drawn.type(keys)
+                let (shown, place) = (drawn.selection, "\(keys) at \(caret)")
+                guard drawn.state.field.cursor != nil, !shown.isEmpty, shown.upperBound < drawn.text.utf16.count else { continue }
+                var clicked = drawn, moved = drawn
+                moved.selection = shown.upperBound..<shown.upperBound + 1
+                // A block never covers a line's end.
+                for var edited in [drawn, moved] where Array(edited.text.utf16)[edited.selection].first != 10 {
+                    let start = edited.selection.lowerBound
+                    edited.clearCursor()
+                    precondition(edited.selection == start..<start && edited.state.field.cursor == nil, "untouched, \(place)")
+                }
+                clicked.buttonEvents &+= 2
+                var dragged = clicked
+                clicked.clearCursor()
+                precondition(clicked.selection == shown.lowerBound..<shown.lowerBound && clicked.state.field.cursor == nil, "clicked, \(place)")
+                dragged.selection = moved.selection
+                dragged.clearCursor()
+                precondition(dragged.selection == moved.selection && dragged.state.field.cursor == nil, "dragged, \(place)")
+            }
+        }
+    }
+    var joined = blankSim(["ab", "cd", "efgh"], caret: 0, profile: axProfile)
+    joined.click(at: 2)
+    joined.type("dw")
+    joined.clearCursor()
+    joined.refocus(.newSession, web: true)
+    joined.type("z")
+    precondition(joined.text == "abzcd\nefgh" && joined.pulls == 0, "back in the field a letter replaces nothing")
 
     // The dot body survives a crossing the user's own ⏎ caused: `ciw` opens the
     // body, the new block arrives mid-Insert, and Esc must still close it.

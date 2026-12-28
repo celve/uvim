@@ -379,7 +379,7 @@ public struct Sim {
         case .pending, .cancelled:
             break
         case .passthrough:
-            loop.pendingUndo = nil
+            appGotKey()
             if mode == .insert, inputMethod { monitor.markInsertLogLossy() }
             if token == "<Esc>" { cancelComposition() }
             applyTyping(token)
@@ -453,8 +453,14 @@ public struct Sim {
         }
     }
 
+    /// `Controller.handle` for a key it leaves to the app or to navigation.
+    mutating func appGotKey() {
+        loop.pendingUndo = nil
+        loop.drawn?.clicks = nil
+    }
+
     /// `Controller.clearCursor`, before a label's click or ⇧⇥.
-    mutating func clearCursor() { CommandLoop.clearCursor(breaks: fieldBreaks, host: &self) }
+    mutating func clearCursor() { CommandLoop.clearCursor(paragraphs: fieldBreaks != nil, host: &self) }
 
     /// A click in the bound field: the caret goes to `offset`, two button events are counted, and `Controller.pointerActed` runs.
     public mutating func click(at offset: Int) {

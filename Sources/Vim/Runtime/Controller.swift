@@ -128,7 +128,7 @@ public final class Controller {
     public func clearCursor() {
         guard let binding, let engine = binding.surface.engine, engine != .appkit else { return }
         var host = Host(controller: self, binding: binding, seq: seq)
-        CommandLoop.clearCursor(breaks: fieldBreaks, host: &host)
+        CommandLoop.clearCursor(paragraphs: fieldBreaks != nil, host: &host)
     }
 
     /// Insert mode, as `i` gives it from Normal mode; Replace mode types already, so only the mode changes.
@@ -213,6 +213,7 @@ public final class Controller {
         if !consumed, event.kind == .keyDown {
             loop.pendingUndo = nil
             if event.keyCode == 48, event.mods == .shift, !tracker.menuOpen { clearCursor() }  // ⇧⇥, as ⇥ alone is Vim's
+            loop.drawn?.clicks = nil
         }
         return consumed
     }

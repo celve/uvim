@@ -56,14 +56,19 @@ public enum PhysicalPlanner {
         /// The field the plan predicts once it has run; nil for a rejected plan.
         public let goal: Goal?
 
+        /// Where the block cursor the plan draws reads, in field offsets.
+        public let block: Range<Int>?
+
         public init(
-            plan: PhysicalPlan, rejection: Rejection?, operand: Range<Int>?, collapsesToEnd: Bool = false, goal: Goal? = nil
+            plan: PhysicalPlan, rejection: Rejection?, operand: Range<Int>?, collapsesToEnd: Bool = false, goal: Goal? = nil,
+            block: Range<Int>? = nil
         ) {
             self.plan = plan
             self.rejection = rejection
             self.operand = operand
             self.collapsesToEnd = collapsesToEnd
             self.goal = goal
+            self.block = block
         }
     }
 
@@ -172,7 +177,8 @@ public enum PhysicalPlanner {
         var plan = PhysicalPlan(steps: uncover + steps)
         plan.pastesBreak = context.pastesBreak
         return Planning(
-            plan: plan, rejection: nil, operand: context.operand, collapsesToEnd: context.collapsesToEnd, goal: context.goal
+            plan: plan, rejection: nil, operand: context.operand, collapsesToEnd: context.collapsesToEnd, goal: context.goal,
+            block: context.drawnCursor.map(context.field)
         )
     }
 
