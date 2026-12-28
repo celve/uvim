@@ -9,16 +9,25 @@ public final class PressHold {
     nonisolated static let limit = 0.09
 
     private let work: (Date) -> Void
+    private let onSwitch: ((Bool) -> Void)?
     private var tap: CFMachPort?
+    private var listens = false
 
-    public init(work: @escaping (Date) -> Void) { self.work = work }
+    /// `onSwitch` stands in for the tap in a test.
+    public init(onSwitch: ((Bool) -> Void)? = nil, work: @escaping (Date) -> Void) { (self.onSwitch, self.work) = (onSwitch, work) }
 
+    /// Followed once the main thread is done with what it is at, so a command that takes the cursor off and draws it again switches
+    /// nothing, and a press during it waits.
     public var isOn = false {
-        didSet {
-            guard isOn != oldValue else { return }
-            if isOn, tap == nil { install() }
-            if let tap { CGEvent.tapEnable(tap: tap, enable: isOn) }
-        }
+        didSet { if isOn != oldValue { DispatchQueue.main.async { MainActor.assumeIsolated { self.follow() } } } }
+    }
+
+    private func follow() {
+        guard isOn != listens else { return }
+        listens = isOn
+        if let onSwitch { return onSwitch(isOn) }
+        if tap == nil { install() }
+        if let tap { CGEvent.tapEnable(tap: tap, enable: isOn) }
     }
 
     private func install() {
@@ -50,8 +59,8 @@ public final class PressHold {
     }
 
     private func reenable() {
-        // `isOn` turning it off is told the same way.
-        if isOn, let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        // `follow` turning it off is told the same way.
+        if listens, let tap { CGEvent.tapEnable(tap: tap, enable: true) }
     }
 
     /// Off the main thread: returns once `body` has run on it, or at `due`, after which it does not start any more.

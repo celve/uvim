@@ -46,7 +46,7 @@ public final class Controller {
     private let tracker = FocusTracker()
     private var monitor = RawMonitor()
     private var state = VimState.initial {
-        // Listens to the mouse only while a block cursor shows in a web field.
+        // Holds a press only while a block cursor shows in a web field.
         didSet { pressHold.isOn = state.field.cursor != nil && clearsCursor }
     }
     private let executor = Executor()
@@ -70,7 +70,7 @@ public final class Controller {
     private var loop = CommandLoop<Host>()
 
     /// Clears the block cursor before a press that may take the focus.
-    private lazy var pressHold = PressHold { [weak self] due in AX.until(due) { self?.clearCursor() } }
+    private lazy var pressHold = PressHold { [weak self] due in AX.until(due) { self?.clearCursor(press: true) } }
 
     /// The last snapshot's, to convert the drawn cursor at unbind.
     private var fieldBreaks: ParagraphBreaks?
@@ -134,10 +134,10 @@ public final class Controller {
     private var clearsCursor: Bool { binding?.surface.engine.map { $0 != .appkit } == true }
 
     /// For a click or key that may take the focus out of the field.
-    public func clearCursor() {
+    public func clearCursor(press: Bool = false) {
         guard let binding, clearsCursor else { return }
         var host = Host(controller: self, binding: binding, seq: seq)
-        CommandLoop.clearCursor(paragraphs: fieldBreaks != nil, host: &host)
+        CommandLoop.clearCursor(paragraphs: fieldBreaks != nil, press: press, host: &host)
     }
 
     /// Insert mode, as `i` gives it from Normal mode; Replace mode types already, so only the mode changes.

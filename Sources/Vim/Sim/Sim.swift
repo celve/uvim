@@ -459,8 +459,8 @@ public struct Sim {
         loop.drawn?.clicks = nil
     }
 
-    /// `Controller.clearCursor`, before a label's click or ⇧⇥.
-    mutating func clearCursor() { CommandLoop.clearCursor(paragraphs: fieldBreaks != nil, host: &self) }
+    /// `Controller.clearCursor`, before a label's click, ⇧⇥ or a mouse `press`.
+    mutating func clearCursor(press: Bool = false) { CommandLoop.clearCursor(paragraphs: fieldBreaks != nil, press: press, host: &self) }
 
     /// A click in the bound field: the caret goes to `offset`, two button events are counted, and `Controller.pointerActed` runs.
     public mutating func click(at offset: Int) {

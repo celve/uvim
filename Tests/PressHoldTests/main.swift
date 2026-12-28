@@ -44,5 +44,16 @@ offMain {
     }
 }
 
+// A command that takes the cursor off and draws it again leaves the tap alone.
+MainActor.assumeIsolated {
+    var switches: [Bool] = []
+    let hold = PressHold(onSwitch: { switches.append($0) }) { _ in }
+    for states in [[true], [false, true], [false, true, false]] {
+        for state in states { hold.isOn = state }
+        offMain {}
+    }
+    precondition(switches == [true, false], "\(switches)")
+}
+
 precondition(PressHold.limit < 0.1)
 print("Press hold tests passed")
