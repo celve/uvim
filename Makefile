@@ -107,13 +107,13 @@ test-hub:
 	@swiftc -o $(DERIVED)/hub-test Sources/Core/KeyHandlers.swift Sources/Core/KeyEvent.swift Sources/Core/Mods.swift Sources/Core/InputSource.swift Tests/KeyHandlersTests/main.swift
 	@$(DERIVED)/hub-test
 
-# When the keyboard tap may be attempted, as a rule apart from the calls: no tap is created, no grant.
 # How long a mouse press is held for the main thread: posts nothing, no grant.
 test-press:
 	@mkdir -p $(DERIVED)
 	@swiftc -o $(DERIVED)/press-test Sources/Core/PressHold.swift Sources/Core/Synth.swift Sources/Core/Log.swift Tests/PressHoldTests/main.swift
 	@$(DERIVED)/press-test
 
+# When the keyboard tap may be attempted, as a rule apart from the calls: no tap is created, no grant.
 test-tap:
 	@mkdir -p $(DERIVED)
 	@swiftc -o $(DERIVED)/tap-test Sources/Core/TapStanding.swift Tests/TapStandingTests/main.swift
