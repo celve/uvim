@@ -534,7 +534,7 @@ private extension NSRunningApplication {
 private extension ScrollArea {
     /// Whether the pane is where the scan saw it, with nothing that scrolls inside it at its hit point; false too where the app does not say in time.
     func isClear(in pid: pid_t, pane: AXUIElement) -> Bool {
-        let reader = AXReader(deadline: .now + .milliseconds(8), messagingTimeout: 0.005)
+        let reader = AXReader(deadline: .now + .milliseconds(12), messagingTimeout: 0.005)
         let attrs = reader.attributes(["AXPosition", "AXSize", "AXRole", "AXChildren"], of: pane)
         guard attrs.frame(position: 0, size: 1) == frame else { return false }
         // Chromium answers a first hit test with what was there before, so it is asked for its frames.

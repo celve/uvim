@@ -24,8 +24,8 @@ struct ScrollSpot: Equatable {
 extension ScrollArea {
     var extent: CGRect { visible.reduce(.null) { $0.union($1) } }
 
-    /// Whether none of the frames inside it is at its hit point; one that is not known may be.
-    func isClear(of frames: [CGRect?]) -> Bool { frames.allSatisfy { $0.map { !$0.contains(hitPoint) } ?? false } }
+    /// Whether no frame inside it is at its hit point, or so near that one that moves could be there by now; a frame that is not known may be.
+    func isClear(of frames: [CGRect?]) -> Bool { frames.allSatisfy { $0.map { !$0.insetBy(dx: -60, dy: -60).contains(hitPoint) } ?? false } }
 
     // The scanner keeps the hit point clear of nested panes, even where their corners coincide.
     var label: CGRect { CGRect(x: hitPoint.x - 1, y: hitPoint.y - 1, width: 2, height: 2) }

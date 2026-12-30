@@ -342,7 +342,8 @@ precondition(partialScan.key("s") == enter)
 precondition(partialScan.scanned(1, targets: [], panes: 1, partial: true) == [.showPanes(["a"])])
 precondition(partialScan.key("a") == leave + [.choose(0)])
 
-precondition(outer.isClear(of: []) && outer.isClear(of: [CGRect(x: outer.hitPoint.x + 1, y: 0, width: 400, height: 900)]))
+precondition(outer.isClear(of: []) && outer.isClear(of: [CGRect(x: outer.hitPoint.x + 61, y: 0, width: 400, height: 900)]))
+precondition(!outer.isClear(of: [CGRect(x: outer.hitPoint.x + 20, y: 0, width: 400, height: 900)]), "a frame that moves may have come to the point")
 precondition(!outer.isClear(of: [CGRect(origin: outer.hitPoint, size: CGSize(width: 9, height: 9))]), "a frame has come to the point")
 precondition(!outer.isClear(of: [nil]), "a frame that did not answer may be at the point")
 
