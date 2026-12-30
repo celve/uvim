@@ -5,8 +5,8 @@ struct ScrollPace {
     private var last: (way: NavReducer.Scroll.Way, settles: ContinuousClock.Instant)?
 
     mutating func went(_ scroll: NavReducer.Scroll, at now: ContinuousClock.Instant) {
-        // Chromium tells some 50 ms late where a jump has put the frames.
-        last = (scroll.way, now + (scroll.way == .jump ? .milliseconds(100) : Self.pause))
+        // Chromium tells some 50 ms late where a jump has put the frames, and AppKit can drop a jump within 10 ms of a gesture.
+        last = (scroll.way, now + (scroll.way == .jump ? .milliseconds(100) : Self.pause + .milliseconds(40)))
     }
 
     /// Until when a key waits, nil for none. No gesture can take a jump, and AppKit and WebKit lock one to its axis.

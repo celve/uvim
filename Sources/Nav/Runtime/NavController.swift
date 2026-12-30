@@ -376,7 +376,7 @@ public final class NavController {
         if choice != nil {
             if let until = pace.wait(for: scroll, at: .now) {
                 return wait(with: scroll, in: pid) { [weak self] in
-                    try? await Task.sleep(until: until)
+                    try? await Task.sleep(until: until, tolerance: .zero)
                     guard !Task.isCancelled else { return }
                     self?.takePending().forEach { self?.scroll($0) }
                 }
@@ -466,7 +466,7 @@ public final class NavController {
             Pointer.scroll(at: spot.point, down: down - Int(first.y), right: right - Int(first.x), by: .pixel, as: .changed)
             burst?.end.cancel()
             burst = (spot, scroll.way, Task { [weak self] in
-                try? await Task.sleep(for: ScrollPace.pause)
+                try? await Task.sleep(for: ScrollPace.pause, tolerance: .zero)
                 if !Task.isCancelled { self?.endBurst() }
             })
         }
