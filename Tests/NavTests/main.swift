@@ -359,8 +359,8 @@ precondition(pace.wait(for: .bottom, at: after(30)) == after(240), "a jump in a 
 precondition(pace.wait(for: .top, at: after(240)) == nil)
 pace.went(.top, at: start)
 precondition(pace.wait(for: .bottom, at: start) == nil)
-precondition(pace.wait(for: .down, at: after(5)) == after(100), "a gesture right after a jump")
-precondition(pace.wait(for: .down, at: after(100)) == nil)
+precondition(pace.wait(for: .down, at: after(5)) == after(200), "a gesture right after a jump")
+precondition(pace.wait(for: .down, at: after(200)) == nil)
 var waiting: [NavReducer.Scroll] = [.bottom]
 for scroll in [.down, .right, .top, .halfDown] as [NavReducer.Scroll] { waiting.queue(scroll) }
 precondition(waiting == [.right, .top, .halfDown], "the last jump wins")
