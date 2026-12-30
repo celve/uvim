@@ -299,7 +299,7 @@ in the menu bar turns into a filled **f** for as long as it lasts.
   uvim beeps and keeps your choice until some of it shows again.
 - Keys on a chosen pane that follow one another quickly act as one trackpad gesture, so a frame that passes does not catch them.
   A page then bounces at its ends, and a `k` typed in the bounce can do little. `G`, `gg` and a turn from up or down to sideways
-  wait for the gesture to end, up to a quarter of a second. A gesture that begins on a frame that moves by itself can scroll
+  wait for the gesture to come to rest, up to a quarter of a second. A gesture that begins on a frame that moves by itself can scroll
   that frame, and your own wheel or trackpad, used while you hold a key, can scroll the wrong pane.
 - The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
 - In a web page with Vim in Normal mode, a page that moves the focus out of a text field by itself, on its own shortcut or

@@ -3,15 +3,19 @@ struct ScrollPace {
     /// A gesture ends this long after its last key: AppKit coasts on from one that ends sooner.
     static let pause = Duration.milliseconds(200)
     private var last: (way: NavReducer.Scroll.Way, settles: ContinuousClock.Instant)?
+    private var ended: ContinuousClock.Instant?
 
     mutating func went(_ scroll: NavReducer.Scroll, at now: ContinuousClock.Instant) {
-        // Chromium tells up to 155 ms late where a jump has put the frames, and AppKit can drop a jump within 10 ms of a gesture.
+        // Chromium tells up to 155 ms late where a jump has put the frames.
         last = (scroll.way, now + .milliseconds(scroll.way == .jump ? 200 : 240))
     }
 
-    /// Until when a key waits, nil for none. No gesture can take a jump, and AppKit and WebKit lock one to its axis.
+    mutating func ended(at now: ContinuousClock.Instant) { ended = now }
+
+    /// Until when a key waits, nil for none. AppKit and WebKit lock a gesture to its axis, and no gesture can take a jump, which AppKit drops for 100 ms after one.
     func wait(for scroll: NavReducer.Scroll, at now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
-        last.flatMap { $0.way != scroll.way && now < $0.settles ? $0.settles : nil }
+        let until = scroll.way == .jump ? ended.map { $0 + .milliseconds(130) } : last.flatMap { $0.way == scroll.way ? nil : $0.settles }
+        return until.flatMap { now < $0 ? $0 : nil }
     }
 }
 

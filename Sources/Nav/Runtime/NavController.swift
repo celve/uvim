@@ -374,6 +374,8 @@ public final class NavController {
             return
         }
         if choice != nil {
+            // Ended this early AppKit would coast on, but the jump overrides that.
+            if scroll.way == .jump { endBurst() }
             if let until = pace.wait(for: scroll, at: .now) {
                 return wait(with: scroll, in: pid) { [weak self] in
                     try? await Task.sleep(until: until, tolerance: .zero)
@@ -478,6 +480,7 @@ public final class NavController {
         guard let burst else { return }
         burst.end.cancel()
         self.burst = nil
+        pace.ended(at: .now)
         if posting { Pointer.scroll(at: burst.spot.point, by: .pixel, as: .ended) }
     }
 }
