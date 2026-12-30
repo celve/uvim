@@ -393,7 +393,8 @@ public final class NavController {
             for budget in Self.budgets {
                 scan = await scanner.scan(pid: pid, budget: budget)
                 guard !Task.isCancelled, let self else { return }
-                if let scan, !scan.lacksAreas, !scan.isCutShort || self.choice.map({ scan.area(of: $0.pane) != nil }) ?? true { break }
+                let missesChoice = self.choice.map { scan?.isCutShort == true && scan?.area(of: $0.pane) == nil } ?? false
+                if scan?.lacksAreas != true, !missesChoice { break }
             }
             guard let self else { return }
             self.keepAreas(of: scan, of: pid)
