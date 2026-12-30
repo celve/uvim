@@ -342,13 +342,23 @@ precondition(partialScan.key("s") == enter)
 precondition(partialScan.scanned(1, targets: [], panes: 1, partial: true) == [.showPanes(["a"])])
 precondition(partialScan.key("a") == leave + [.choose(0)])
 
-let arriving = CGRect(x: 120, y: 180, width: 300, height: 100)
-let exposed = ScrollSpot(among: [outer], pointer: inBox, chosen: outer, avoiding: [arriving])?.point
-precondition(exposed.map { outer.extent.contains($0) && !arriving.contains($0) } == true)
-precondition(ScrollSpot(among: [outer, inner], pointer: inBox, chosen: outer, avoiding: [outer.extent]) == nil)
-precondition(outer.point(avoiding: [inner.frame, CGRect(x: 120, y: 120, width: 300, height: 100)])?.x ?? 0 > inner.frame.maxX)
-precondition(document.point(avoiding: [document.extent]) == nil, "the rest of the document is off screen")
-let below = inner.frame.offsetBy(dx: 0, dy: outer.extent.height)
-let beside = ScrollSpot(among: [outer], pointer: nil, chosen: outer, avoiding: [below])
-precondition(beside.map { $0.point.x > below.maxX && outer.extent.contains($0.point) } == true, "stay beside a frame entering from below")
+precondition(outer.isClear(of: []) && outer.isClear(of: [CGRect(x: outer.hitPoint.x + 1, y: 0, width: 400, height: 900)]))
+precondition(!outer.isClear(of: [CGRect(origin: outer.hitPoint, size: CGSize(width: 9, height: 9))]), "a frame has come to the point")
+precondition(!outer.isClear(of: [nil]), "a frame that did not answer may be at the point")
+
+// A gesture keeps what it began on, a jump waits for its end, and a gesture for the frames that a jump has moved.
+let start = ContinuousClock.now
+var pace = ScrollPace()
+precondition(pace.wait(for: .bottom, at: start) == nil)
+pace.went(.halfDown, at: start)
+precondition(pace.wait(for: .down, at: start) == nil)
+precondition(pace.wait(for: .bottom, at: start + .milliseconds(30)) == start + .milliseconds(260), "a jump in a gesture")
+precondition(pace.wait(for: .top, at: start + .milliseconds(260)) == nil)
+pace.went(.top, at: start)
+precondition(pace.wait(for: .bottom, at: start) == nil)
+precondition(pace.wait(for: .down, at: start + .milliseconds(5)) == start + .milliseconds(200), "a gesture right after a jump")
+precondition(pace.wait(for: .down, at: start + .milliseconds(200)) == nil)
+var waiting: [NavReducer.Scroll] = [.bottom]
+for scroll in [.down, .right, .top, .halfDown] as [NavReducer.Scroll] { waiting.queue(scroll) }
+precondition(waiting == [.right, .top, .halfDown], "the last jump wins")
 print("Navigation tests passed")

@@ -88,13 +88,20 @@ public enum Pointer {
 
     public enum ScrollUnit: Sendable { case line, pixel }
 
+    /// A step of a trackpad's gesture: all of it goes to what it began on, wherever that has moved since.
+    public enum ScrollPhase: Int64, Sendable { case began = 1, changed = 2, ended = 4 }
+
     /// Scrolls whatever is at `point` and puts the pointer back: `down` and `right` show what is further that way, whatever natural scrolling is set to.
-    public static func scroll(at point: CGPoint, down: Int = 0, right: Int = 0, by unit: ScrollUnit) {
+    public static func scroll(at point: CGPoint, down: Int = 0, right: Int = 0, by unit: ScrollUnit, as phase: ScrollPhase? = nil) {
         post { source in
             let event = CGEvent(scrollWheelEvent2Source: source, units: unit == .line ? .line : .pixel, wheelCount: 2,
                                 wheel1: Int32(clamping: -down), wheel2: Int32(clamping: -right), wheel3: 0)
             event?.location = point
             event?.flags = []
+            if let phase {
+                event?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                event?.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase.rawValue)
+            }
             return [event].compactMap { $0 }
         }
     }

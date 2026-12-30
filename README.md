@@ -293,10 +293,14 @@ in the menu bar turns into a filled **f** for as long as it lasts.
 - Where uvim finds that another window, or a card or menu of the page itself, covers a target, it does not
   click the cover: `f` works there in Safari and most native apps, and does nothing in Chromium pages. It can miss a
   cover drawn inside a native window, or one that a slow page has only just drawn.
-- A pane completely covered by panes inside it has nowhere to scroll and gets no label.
-  If that happens after you choose it, uvim beeps and keeps your choice until the pane is exposed again.
-  Browsers can leave a scrolling box out of the list, especially as a page loads. It gets no label but can take
-  a scroll meant for the page. In that box `d` and `u` move by half the page. Try `s` again once the page loads.
+- `s` labels frames of a web page, not the sections that scroll without being one, as many sidebars do. Such a section
+  can take a scroll meant for the page around it, and there `d` and `u` move by half the page.
+- A pane that panes inside it cover completely gets no label. If they, or another app's window, come to cover the pane you chose,
+  uvim beeps and keeps your choice until some of it shows again.
+- Keys on a chosen pane that follow one another quickly act as one trackpad gesture, so a frame that passes does not catch them.
+  A page then bounces at its ends, and a `k` typed in the bounce can do little. `G` and `gg` wait for the gesture to end,
+  a quarter of a second. If it begins on a frame that moves by itself, that frame can take all of it; and your own wheel or
+  trackpad, used while you hold a key, can scroll the wrong pane.
 - The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
 - In a web page with Vim in Normal mode, a page that moves the focus out of a text field by itself, on its own shortcut or
   not, can lose it to that field again. Press `i` first. Your clicks, labels and ⇧Tab keep the focus. After a click that
