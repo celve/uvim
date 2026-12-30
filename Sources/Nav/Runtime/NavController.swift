@@ -463,16 +463,23 @@ private extension ScrollArea {
     func covers(in pid: pid_t, pane: AXUIElement, reader: AXReader) -> [CGRect]? {
         let attrs = reader.attributes(["AXPosition", "AXSize", "AXRole", "AXChildren"], of: pane)
         guard attrs.frame(position: 0, size: 1) == frame else { return nil }
-        // Chromium answers a hit test from the preceding request, but can list live frame bounds.
+        // Chromium can return the last hit, and a moving frame can cross a hit point in Safari between repeats.
         let page = attrs.string(2) == "AXWebArea" ? pane : attrs.elements(3)?.first
-        if let page, reader.attributes([AX.chromiumNodeIDAttribute], of: page).string(0) != nil {
+        if let page, reader.attributes([kAXRoleAttribute], of: page).string(0) == "AXWebArea" {
             let query = ["AXSearchKey": ["AXFrameSearchKey"], "AXVisibleOnly": true,
                          "AXDirection": "AXDirectionNext", "AXResultsLimit": -1] as CFDictionary
             guard let frames = reader.answer("AXUIElementsForSearchPredicate", to: query, of: page) as? [AXUIElement] else { return nil }
             var covers: [CGRect] = []
             for child in frames where !CFEqual(child, page) {
-                guard let rect = reader.attributes(["AXPosition", "AXSize"], of: child).frame(position: 0, size: 1) else { return nil }
-                covers.append(rect)
+                // WebKit reports the whole document, with the viewport one level up.
+                let row = reader.attributes(["AXPosition", "AXSize", "AXParent", AX.chromiumNodeIDAttribute], of: child)
+                if row.string(3) != nil, let rect = row.frame(position: 0, size: 1) {
+                    covers.append(rect)
+                } else {
+                    guard let parent = row.element(2),
+                          let rect = reader.attributes(["AXPosition", "AXSize"], of: parent).frame(position: 0, size: 1) else { return nil }
+                    covers.append(rect)
+                }
             }
             return covers
         }
