@@ -9,11 +9,11 @@ struct NavReducer {
     enum Click: Equatable { case left, command, right, double }
     enum Scroll: Equatable { case down, up, left, right, halfDown, halfUp, top, bottom }
     enum State: Equatable {
-        case idle, pendingG, waiting(Click), showing(Click, [Hint], String)
+        case idle, pendingG, waiting(Click?), showing(Click, [Hint], String), panes([String], String)
     }
     enum Effect: Equatable {
         case takeKeys, releaseKeys, scan(Int), show([Hint]), narrow(String), hide, navigating(Bool), insert, beep
-        case click(Clickable, Click), scroll(Scroll)
+        case click(Clickable, Click), scroll(Scroll), showPanes([String]), choose(Int)
     }
 
     private(set) var state = State.idle
@@ -33,7 +33,7 @@ struct NavReducer {
         switch state {
         case .idle, .pendingG: return []
         case .waiting: return isNavigating ? [.hide] : [.releaseKeys]
-        case .showing: return isNavigating ? [.hide] : [.hide, .releaseKeys]
+        case .showing, .panes: return isNavigating ? [.hide] : [.hide, .releaseKeys]
         }
     }
 
@@ -44,11 +44,22 @@ struct NavReducer {
         return cancel() + [.navigating(false), .releaseKeys]
     }
 
-    mutating func scanned(_ token: Int, targets: [Clickable]) -> [Effect] {
+    var pickingPane: Bool {
+        if case .waiting(nil) = state { return true }
+        return false
+    }
+
+    mutating func scanned(_ token: Int, targets: [Clickable], panes: Int = 0) -> [Effect] {
         guard token == invocation else { return [] }
         switch state {
-        case .idle, .pendingG: return []
-        case let .waiting(click):
+        case .idle, .pendingG, .panes: return []
+        case .waiting(nil):
+            if panes == 0 { return cancel() + [.beep] }
+            if panes == 1 { return cancel() + [.choose(0)] }
+            let names = Hint.labels(count: panes)
+            state = .panes(names, "")
+            return [.showPanes(names)]
+        case let .waiting(click?):
             guard !targets.isEmpty else { return cancel() }
             let hints = Hint.assign(targets)
             state = .showing(click, hints, "")
@@ -88,25 +99,28 @@ struct NavReducer {
         }
 
         switch state {
-        case .waiting, .showing:
+        case .waiting, .showing, .panes:
             if mods.isEmpty && text == "\u{1b}" { return cancel() }
             if isRepeat { return [] }
             if enters { return enter() }
             if isNavigating && mods.isEmpty && text == "i" { return leave() + [.insert] }
-            guard case let .showing(click, hints, prefix) = state else { return [] }
+            if case .waiting = state { return [] }
             if mods == .shift { return cancel() }
             // ⌫ is U+0008 as the event tap reads it, and U+007F as AppKit does.
-            if text == "\u{8}" || text == "\u{7f}" {
-                let shorter = String(prefix.dropLast())
-                state = .showing(click, hints, shorter)
-                return [.narrow(shorter)]
-            }
-            let next = prefix + text
-            guard text.count == 1, let first = hints.first(where: { $0.text.hasPrefix(next) }) else {
-                return cancel()
-            }
-            if first.text == next { return (first.target.kind == .field ? leave() : cancel()) + [.click(first.target, click)] }
-            state = .showing(click, hints, next)
+            let back = text == "\u{8}" || text == "\u{7f}"
+            guard text.count == 1 else { return cancel() }
+            let next: String
+            if case let .panes(names, prefix) = state {
+                next = back ? String(prefix.dropLast()) : prefix + text
+                guard let index = names.firstIndex(where: { $0.hasPrefix(next) }) else { return cancel() }
+                if names[index] == next { return cancel() + [.choose(index)] }
+                state = .panes(names, next)
+            } else if case let .showing(click, hints, prefix) = state {
+                next = back ? String(prefix.dropLast()) : prefix + text
+                guard let first = hints.first(where: { $0.text.hasPrefix(next) }) else { return cancel() }
+                if first.text == next { return (first.target.kind == .field ? leave() : cancel()) + [.click(first.target, click)] }
+                state = .showing(click, hints, next)
+            } else { return [] }
             return [.narrow(next)]
 
         case .idle, .pendingG:
@@ -114,6 +128,7 @@ struct NavReducer {
             let unknown: [Effect]? = !isNavigating ? nil : isRepeat ? [] : [.beep]
             guard isNavigating || !editable, mods.isEmpty || ["F", "D", "G"].contains(text) else { return unknown }
             switch text {
+            case "s": return start(nil, isRepeat)
             case "f": return start(.left, isRepeat)
             case "F": return start(.command, isRepeat)
             case "r": return start(.right, isRepeat)
@@ -137,7 +152,7 @@ struct NavReducer {
         }
     }
 
-    private mutating func start(_ click: Click, _ isRepeat: Bool) -> [Effect] {
+    private mutating func start(_ click: Click?, _ isRepeat: Bool) -> [Effect] {
         guard !isRepeat else { return [] }
         invocation += 1
         state = .waiting(click)

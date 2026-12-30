@@ -304,4 +304,37 @@ for frame in [line, lines] {
 }
 let moved = ClickPoints(on: link(line, isWeb: false), now: line.offsetBy(dx: 0, dy: 60))
 precondition(!moved.isCertain && moved.points == [CGPoint(x: line.midX, y: line.midY + 60)])
+
+let picked = ScrollSpot(among: [document, box], pointer: inBox, chosen: document)
+precondition(picked?.point == document.hitPoint && picked?.height == 750, "the chosen page takes precedence over its child")
+precondition(ScrollSpot(among: [sidebar, document], pointer: inPage, chosen: sidebar)?.point == sidebar.hitPoint)
+precondition(ScrollSpot(among: [sidebar, document], pointer: nil, chosen: sidebar) { _, _ in false } == nil)
+
+var picker = NavReducer()
+precondition(picker.key("s", editable: true) == nil)
+precondition(picker.key("s") == enter, "s must grab the keys and start scanning")
+precondition(picker.key(escape) == [.releaseKeys])
+precondition(picker.key("s", isRepeat: true) == [])
+precondition(picker.key("s") == [.takeKeys, .scan(2)])
+precondition(picker.scanned(1, targets: [], panes: 1) == [])
+precondition(picker.scanned(2, targets: one, panes: 0) == [.releaseKeys, .beep])
+precondition(picker.key("s") == [.takeKeys, .scan(3)])
+precondition(picker.scanned(3, targets: [], panes: 1) == [.releaseKeys, .choose(0)])
+precondition(picker.key("s") == [.takeKeys, .scan(4)])
+precondition(picker.scanned(4, targets: [], panes: 2) == [.showPanes(["a", "s"])])
+precondition(picker.key("s") == leave + [.choose(1)] && !picker.isActive)
+precondition(picker.key(backslash) == [.takeKeys, .navigating(true)])
+for (i, key) in [escape, "z", "l", "i"].enumerated() {
+    let token = 5 + i
+    precondition(picker.key("s", editable: true) == [.scan(token)] && picker.pickingPane)
+    precondition(picker.scanned(token, targets: [], panes: 10) == [.showPanes(Hint.labels(count: 10))])
+    precondition(picker.key("l") == [.narrow("l")] && picker.key(backspace) == [.narrow("")])
+    if key == "l" {
+        precondition(picker.key("l") == [.narrow("l")] && picker.key("s") == [.hide, .choose(9)])
+    } else if key == "i" {
+        precondition(picker.key(key) == [.hide, .navigating(false), .releaseKeys, .insert] && !picker.isActive)
+    } else {
+        precondition(picker.key(key) == [.hide] && picker.isNavigating)
+    }
+}
 print("Navigation tests passed")

@@ -65,9 +65,9 @@ public final class LabelOverlay {
     }
 
     /// Outlines the target that was clicked, for a moment, unless other labels came up since it was chosen.
-    public func flash(_ target: CGRect) {
+    public func flash(_ target: CGRect, standalone: Bool = false) {
         let frames = frames
-        guard canFlash, let index = LabelLayout.screen(showing: target, in: frames) else { return }
+        guard standalone ? !reducesMotion() : canFlash, let index = LabelLayout.screen(showing: target, in: frames) else { return }
         update { panels[index].flash(target, on: frames[index]) }
     }
 

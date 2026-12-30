@@ -248,14 +248,19 @@ Click and scroll with the keyboard. It is off until you choose **Keyboard Naviga
 | `F` | The same with a ⌘-click, which opens a link in a new tab |
 | `r` `D` | The same with a right click, or a double click |
 | ⌃\ | Starts [NAV](#nav), where all these keys work inside a text field too |
+| `s` | Labels the panes uvim can scroll. Type a label to choose one for all the scroll keys |
 | `j` `k` `h` `l` | Scroll down, up, left and right |
 | `d` `u` | Scroll half a page down and up |
 | `gg` `G` | Scroll to the top and to the bottom |
 | Esc, ⌫ | While labels are up: put them away, take back a letter |
 
 The letters are uvim's only while nothing you could type into has the focus; in a text field they type, or are
-Vim's. Scroll keys act on what is under the pointer, or else on the window's largest scrolling area. A click
-puts the pointer back where it was. uvim beeps when it finds nothing to click or scroll, or cannot reach a target.
+Vim's. A click puts the pointer back where it was. uvim beeps when it finds nothing to click or scroll, or cannot reach a target.
+
+Scroll keys act on the pane under the pointer, or else on the window's largest visible scrolling area.
+Press `s` to choose a pane instead. If there's only one, uvim chooses it at once. A yellow outline briefly shows
+your choice. Press `s` again to choose another, or `s` then Esc to go back to following the pointer when labels appear.
+Switching windows or apps, clicking the mouse or leaving NAV clears the choice. Scrolling by hand keeps it.
 
 ### NAV
 
@@ -280,7 +285,7 @@ in the menu bar turns into a filled **f** for as long as it lasts.
   caret is still in a text field; and for a quarter of a second after a click, an app switch or a key the app got.
 - Terminals and code editors start with navigation off, as do canvas apps such as Figma, whose letters pick tools.
 - Labels go away when you click or scroll, press a key they do not use, or when the window or the focus changes.
-- A yellow outline shows for a moment what a label clicked. With macOS's Reduce Motion on, or more than 200 labels up,
+- A yellow outline briefly shows what you clicked or chose. With macOS's Reduce Motion on, or more than 200 labels up,
   there is no outline and labels do not fade.
 - **partial** under the labels means that the app answered too slowly for uvim to find everything.
 - A clickable part of a page that does not tell Accessibility so gets no label, and while Chrome's find bar is
@@ -288,7 +293,9 @@ in the menu bar turns into a filled **f** for as long as it lasts.
 - Where uvim finds that another window, or a card or menu of the page itself, covers a target, it does not
   click the cover: `f` works there in Safari and most native apps, and does nothing in Chromium pages. It can miss a
   cover drawn inside a native window, or one that a slow page has only just drawn.
-- `d` and `u` move a small scrolling box inside a page by half the page where the browser does not list it.
+- A pane completely covered by panes inside it has nowhere to scroll and gets no label. Browsers can leave a scrolling
+  box out of the list, especially as a page loads. It gets no label but can take a scroll meant for the page
+  if it lies under the page's label. In that box `d` and `u` move by half the page. Try `s` again once the page loads.
 - The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
 - In a web page with Vim in Normal mode, a page that moves the focus out of a text field by itself, on its own shortcut or
   not, can lose it to that field again. Press `i` first. Your clicks, labels and ⇧Tab keep the focus. After a click that
