@@ -30,6 +30,13 @@ struct ScrollSpot: Equatable {
 extension ScrollArea {
     func point(avoiding covers: [CGRect]) -> CGPoint? {
         guard !covers.isEmpty else { return hitPoint }
+        // Prefer a column that stays clear as frames scroll up or down between key repeats.
+        let bounds = extent
+        let columns = covers.map { CGRect(x: $0.minX, y: bounds.minY, width: $0.width, height: bounds.height) }
+        return middle(outside: columns) ?? middle(outside: covers)
+    }
+
+    private func middle(outside covers: [CGRect]) -> CGPoint? {
         var pieces = visible
         for cover in covers {
             pieces = pieces.flatMap { piece -> [CGRect] in

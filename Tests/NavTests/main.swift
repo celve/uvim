@@ -348,4 +348,7 @@ precondition(exposed.map { outer.extent.contains($0) && !arriving.contains($0) }
 precondition(ScrollSpot(among: [outer, inner], pointer: inBox, chosen: outer, avoiding: [outer.extent]) == nil)
 precondition(outer.point(avoiding: [inner.frame, CGRect(x: 120, y: 120, width: 300, height: 100)])?.x ?? 0 > inner.frame.maxX)
 precondition(document.point(avoiding: [document.extent]) == nil, "the rest of the document is off screen")
+let below = inner.frame.offsetBy(dx: 0, dy: outer.extent.height)
+let beside = ScrollSpot(among: [outer], pointer: nil, chosen: outer, avoiding: [below])
+precondition(beside.map { $0.point.x > below.maxX && outer.extent.contains($0.point) } == true, "stay beside a frame entering from below")
 print("Navigation tests passed")
