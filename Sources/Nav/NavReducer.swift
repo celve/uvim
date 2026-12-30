@@ -49,13 +49,13 @@ struct NavReducer {
         return false
     }
 
-    mutating func scanned(_ token: Int, targets: [Clickable], panes: Int = 0) -> [Effect] {
+    mutating func scanned(_ token: Int, targets: [Clickable], panes: Int = 0, partial: Bool = false) -> [Effect] {
         guard token == invocation else { return [] }
         switch state {
         case .idle, .pendingG, .panes: return []
         case .waiting(nil):
             if panes == 0 { return cancel() + [.beep] }
-            if panes == 1 { return cancel() + [.choose(0)] }
+            if panes == 1, !partial { return cancel() + [.choose(0)] }
             let names = Hint.labels(count: panes)
             state = .panes(names, "")
             return [.showPanes(names)]

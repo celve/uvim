@@ -263,7 +263,11 @@ public final class NavController {
         guard let app = NSWorkspace.shared.frontmostApplication else { return end("no app") }
         let pid = app.processIdentifier
         let panes = reducer.pickingPane
-        if panes { clearChoice() }
+        if panes {
+            pending?.scan.cancel()
+            pending = nil
+            clearChoice()
+        }
         scanning = Task { [weak self, scanner] in
             for (index, budget) in Self.budgets.enumerated() {
                 let scan = await scanner.scan(pid: pid, budget: budget)
@@ -271,7 +275,7 @@ public final class NavController {
                 let scansAgain = scan?.isCutShort == true && index + 1 < Self.budgets.count
                 if panes {
                     // A first Chromium scan can list just the page and still report completion.
-                    if scansAgain || index == 0 && scan?.scrollAreas.count == 1 { continue }
+                    if scansAgain && scan?.scrollAreas.isEmpty == true || index == 0 && scan?.scrollAreas.count == 1 { continue }
                     self.show(scan, of: pid, for: invocation)
                     return
                 }
@@ -296,7 +300,7 @@ public final class NavController {
         keepAreas(of: scan, of: pid)
         let panes = reducer.pickingPane
         let count = panes ? scan?.scrollAreas.count ?? 0 : targets.count
-        _ = perform(reducer.scanned(invocation, targets: targets, panes: isPartial && count == 1 ? 0 : count), isPartial: isPartial)
+        _ = perform(reducer.scanned(invocation, targets: targets, panes: count, partial: isPartial), isPartial: isPartial)
         if !panes && targets.isEmpty { NSSound.beep() }
         if scanning != nil, reducer.isActive, let window = scan?.root?.element { hearClosing(of: window, in: pid) }
         Self.log.debug("""
@@ -354,36 +358,21 @@ public final class NavController {
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(windowObserver), .commonModes)
     }
 
-    // A page can move or replace the pane without moving its window or changing the focus.
-    private func canReuse(_ scan: Scan<ElementHandle>) -> Bool {
-        guard let choice else { return scan.isUndisturbed() }
-        guard let area = scan.scrollAreas.first(where: { scan.node($0.id) == choice.pane }) else { return false }
-        let reader = AXReader(deadline: .now + .milliseconds(5), messagingTimeout: 0.005)
-        for other in scan.scrollAreas where area.extent.intersects(other.extent) {
-            guard let element = scan.node(other.id)?.element,
-                  reader.attributes([kAXPositionAttribute, kAXSizeAttribute], of: element).frame(position: 0, size: 1) == other.frame else { return false }
-        }
-        return true
-    }
-
     private func scroll(_ scroll: NavReducer.Scroll) {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
         if pending?.pid == pid {
             pending?.scrolls.append(scroll)
             return
         }
-        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, canReuse(areas.scan) {
-            if let spot = scrollSpot() { return post(scroll, at: spot) }
-            if choice == nil { return NSSound.beep() }
+        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, choice != nil || areas.scan.isUndisturbed() {
+            if route(scroll, refreshing: false) { return }
         }
         pending?.scan.cancel()
-        let needsPane = choice != nil
         pending = (pid, [scroll], Task { [weak self, scanner] in
             var scan: Scan<ElementHandle>?
             for budget in Self.budgets {
                 scan = await scanner.scan(pid: pid, budget: budget)
                 guard !Task.isCancelled else { return }
-                if needsPane && scan?.isCutShort == true { continue }
                 if scan?.lacksAreas != true { break }
             }
             guard let self else { return }
@@ -391,7 +380,7 @@ public final class NavController {
             self.pending = nil
             self.keepAreas(of: scan, of: pid)
             for scroll in scrolls {
-                if let spot = self.scrollSpot() { self.post(scroll, at: spot) } else { NSSound.beep() }
+                _ = self.route(scroll, refreshing: true)
             }
         })
     }
@@ -400,21 +389,35 @@ public final class NavController {
         areas = scan.flatMap { $0.lacksAreas && !$0.scrollAreas.isEmpty ? nil : (pid, $0, .now) }
     }
 
-    private func scrollSpot() -> ScrollSpot? {
-        guard let areas else { return nil }
+    // Only a failed check of cached geometry needs another scan.
+    private func route(_ scroll: NavReducer.Scroll, refreshing: Bool) -> Bool {
+        guard let areas else { NSSound.beep(); return true }
         self.areas?.usedAt = .now
-        let chosen = choice.flatMap { choice in
-            areas.scan.root == choice.window ? areas.scan.scrollAreas.first { areas.scan.node($0.id) == choice.pane } : nil
-        }
-        if choice != nil && chosen == nil {
-            guard areas.scan.stats.stop == .complete, !areas.scan.stats.lacksPage else { return nil }
-            clearChoice()
+        var chosen: ScrollArea?, covers: [CGRect] = []
+        if let choice {
+            let reader = AXReader(deadline: .now + .milliseconds(8), messagingTimeout: 0.005)
+            if areas.scan.root == choice.window, let area = areas.scan.scrollAreas.first(where: { areas.scan.node($0.id) == choice.pane }) {
+                guard let children = area.covers(in: areas.pid, pane: choice.pane.element, reader: reader) else {
+                    if refreshing { NSSound.beep() }
+                    return refreshing
+                }
+                chosen = area
+                covers = children
+            } else {
+                guard refreshing else { return false }
+                // A live pane can disappear from the list when its children fill it.
+                let role = reader.attributes([kAXRoleAttribute], of: choice.pane.element)
+                guard areas.scan.root != choice.window || (areas.scan.stats.stop == .complete && !areas.scan.stats.lacksPage
+                        && role.error(0) == .invalidUIElement) else { NSSound.beep(); return true }
+                clearChoice()
+            }
         }
         let pointer = chosen == nil ? CGEvent(source: nil)?.location : nil
-        // For a chosen pane, check its window at the exact point instead of listing every window on each key.
-        return ScrollSpot(among: areas.scan.scrollAreas, pointer: pointer, chosen: chosen) { area, point in
+        let spot = ScrollSpot(among: areas.scan.scrollAreas, pointer: pointer, chosen: chosen, avoiding: covers) { area, point in
             Pointer.windowOwner(at: point, among: areas.scan.windows(of: area.id)) == areas.pid
         }
+        if let spot { post(scroll, at: spot) } else { NSSound.beep() }
+        return true
     }
 
     private func post(_ scroll: NavReducer.Scroll, at spot: ScrollSpot) {
@@ -453,5 +456,42 @@ private extension NavReducer.Click {
 private extension NSRunningApplication {
     var isElectron: Bool {
         bundleURL.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path) } ?? false
+    }
+}
+
+private extension ScrollArea {
+    func covers(in pid: pid_t, pane: AXUIElement, reader: AXReader) -> [CGRect]? {
+        let attrs = reader.attributes(["AXPosition", "AXSize", "AXRole", "AXChildren"], of: pane)
+        guard attrs.frame(position: 0, size: 1) == frame else { return nil }
+        // Chromium answers a hit test from the preceding request, but can list live frame bounds.
+        let page = attrs.string(2) == "AXWebArea" ? pane : attrs.elements(3)?.first
+        if let page, reader.attributes([AX.chromiumNodeIDAttribute], of: page).string(0) != nil {
+            let query = ["AXSearchKey": ["AXFrameSearchKey"], "AXVisibleOnly": true,
+                         "AXDirection": "AXDirectionNext", "AXResultsLimit": -1] as CFDictionary
+            guard let frames = reader.answer("AXUIElementsForSearchPredicate", to: query, of: page) as? [AXUIElement] else { return nil }
+            var covers: [CGRect] = []
+            for child in frames where !CFEqual(child, page) {
+                guard let rect = reader.attributes(["AXPosition", "AXSize"], of: child).frame(position: 0, size: 1) else { return nil }
+                covers.append(rect)
+            }
+            return covers
+        }
+
+        let app = AXUIElementCreateApplication(pid)
+        var covers: [CGRect] = []
+        while let target = point(avoiding: covers), !reader.pastDeadline {
+            var hit = reader.element(at: target, of: app)
+            while let node = hit {
+                if CFEqual(node, pane) { return covers }
+                let row = reader.attributes(["AXRole", "AXParent", "AXPosition", "AXSize"], of: node)
+                if row.string(0) == "AXScrollArea", let rect = row.frame(position: 2, size: 3), rect.contains(target) {
+                    covers.append(rect)
+                    break
+                }
+                hit = row.element(1)
+            }
+            if hit == nil { return nil }
+        }
+        return reader.pastDeadline ? nil : covers
     }
 }

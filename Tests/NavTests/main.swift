@@ -337,4 +337,15 @@ for (i, key) in [escape, "z", "l", "i"].enumerated() {
         precondition(picker.key(key) == [.hide] && picker.isNavigating)
     }
 }
+var partialScan = NavReducer()
+precondition(partialScan.key("s") == enter)
+precondition(partialScan.scanned(1, targets: [], panes: 1, partial: true) == [.showPanes(["a"])])
+precondition(partialScan.key("a") == leave + [.choose(0)])
+
+let arriving = CGRect(x: 120, y: 180, width: 300, height: 100)
+let exposed = ScrollSpot(among: [outer], pointer: inBox, chosen: outer, avoiding: [arriving])?.point
+precondition(exposed.map { outer.extent.contains($0) && !arriving.contains($0) } == true)
+precondition(ScrollSpot(among: [outer, inner], pointer: inBox, chosen: outer, avoiding: [outer.extent]) == nil)
+precondition(outer.point(avoiding: [inner.frame, CGRect(x: 120, y: 120, width: 300, height: 100)])?.x ?? 0 > inner.frame.maxX)
+precondition(document.point(avoiding: [document.extent]) == nil, "the rest of the document is off screen")
 print("Navigation tests passed")

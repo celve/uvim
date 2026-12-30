@@ -258,7 +258,7 @@ The letters are uvim's only while nothing you could type into has the focus; in 
 Vim's. A click puts the pointer back where it was. uvim beeps when it finds nothing to click or scroll, or cannot reach a target.
 
 Scroll keys act on the pane under the pointer, or else on the window's largest visible scrolling area.
-Press `s` to choose a pane instead. If there's only one, uvim chooses it at once. A yellow outline briefly shows
+Press `s` to choose a pane instead. If a complete scan finds just one, uvim chooses it at once. A yellow outline briefly shows
 your choice. Press `s` again to choose another, or `s` then Esc to go back to following the pointer when labels appear.
 Switching windows or apps, clicking the mouse or leaving NAV clears the choice. Scrolling by hand keeps it.
 
@@ -293,9 +293,10 @@ in the menu bar turns into a filled **f** for as long as it lasts.
 - Where uvim finds that another window, or a card or menu of the page itself, covers a target, it does not
   click the cover: `f` works there in Safari and most native apps, and does nothing in Chromium pages. It can miss a
   cover drawn inside a native window, or one that a slow page has only just drawn.
-- A pane completely covered by panes inside it has nowhere to scroll and gets no label. Browsers can leave a scrolling
-  box out of the list, especially as a page loads. It gets no label but can take a scroll meant for the page
-  if it lies under the page's label. In that box `d` and `u` move by half the page. Try `s` again once the page loads.
+- A pane completely covered by panes inside it has nowhere to scroll and gets no label.
+  If that happens after you choose it, uvim beeps and keeps your choice until the pane is exposed again.
+  Browsers can leave a scrolling box out of the list, especially as a page loads. It gets no label but can take
+  a scroll meant for the page. In that box `d` and `u` move by half the page. Try `s` again once the page loads.
 - The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
 - In a web page with Vim in Normal mode, a page that moves the focus out of a text field by itself, on its own shortcut or
   not, can lose it to that field again. Press `i` first. Your clicks, labels and ⇧Tab keep the focus. After a click that
