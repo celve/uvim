@@ -355,11 +355,11 @@ public final class NavController {
     }
 
     // A page can move or replace the pane without moving its window or changing the focus.
-    private func stillInPlace(_ scan: Scan<ElementHandle>) -> Bool {
-        guard let choice else { return true }
+    private func canReuse(_ scan: Scan<ElementHandle>) -> Bool {
+        guard let choice else { return scan.isUndisturbed() }
         guard let area = scan.scrollAreas.first(where: { scan.node($0.id) == choice.pane }) else { return false }
         let reader = AXReader(deadline: .now + .milliseconds(5), messagingTimeout: 0.005)
-        for other in scan.scrollAreas where other.id == area.id || area.extent.contains(other.extent) {
+        for other in scan.scrollAreas where area.extent.intersects(other.extent) {
             guard let element = scan.node(other.id)?.element,
                   reader.attributes([kAXPositionAttribute, kAXSizeAttribute], of: element).frame(position: 0, size: 1) == other.frame else { return false }
         }
@@ -372,8 +372,10 @@ public final class NavController {
             pending?.scrolls.append(scroll)
             return
         }
-        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, areas.scan.isUndisturbed(),
-           stillInPlace(areas.scan) { return post(scroll) }
+        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, canReuse(areas.scan) {
+            if let spot = scrollSpot() { return post(scroll, at: spot) }
+            if choice == nil { return NSSound.beep() }
+        }
         pending?.scan.cancel()
         let needsPane = choice != nil
         pending = (pid, [scroll], Task { [weak self, scanner] in
@@ -388,7 +390,9 @@ public final class NavController {
             let scrolls = self.pending?.scrolls ?? []
             self.pending = nil
             self.keepAreas(of: scan, of: pid)
-            scrolls.forEach(self.post)
+            for scroll in scrolls {
+                if let spot = self.scrollSpot() { self.post(scroll, at: spot) } else { NSSound.beep() }
+            }
         })
     }
 
@@ -396,20 +400,24 @@ public final class NavController {
         areas = scan.flatMap { $0.lacksAreas && !$0.scrollAreas.isEmpty ? nil : (pid, $0, .now) }
     }
 
-    private func post(_ scroll: NavReducer.Scroll) {
-        guard let areas else { return NSSound.beep() }
+    private func scrollSpot() -> ScrollSpot? {
+        guard let areas else { return nil }
         self.areas?.usedAt = .now
         let chosen = choice.flatMap { choice in
             areas.scan.root == choice.window ? areas.scan.scrollAreas.first { areas.scan.node($0.id) == choice.pane } : nil
         }
         if choice != nil && chosen == nil {
-            guard areas.scan.stats.stop == .complete, !areas.scan.stats.lacksPage else { return NSSound.beep() }
+            guard areas.scan.stats.stop == .complete, !areas.scan.stats.lacksPage else { return nil }
             clearChoice()
         }
         let pointer = chosen == nil ? CGEvent(source: nil)?.location : nil
-        guard let spot = ScrollSpot(among: areas.scan.scrollAreas, pointer: pointer, chosen: chosen, reaches: { area, point in
+        // For a chosen pane, check its window at the exact point instead of listing every window on each key.
+        return ScrollSpot(among: areas.scan.scrollAreas, pointer: pointer, chosen: chosen) { area, point in
             Pointer.windowOwner(at: point, among: areas.scan.windows(of: area.id)) == areas.pid
-        }) else { return NSSound.beep() }
+        }
+    }
+
+    private func post(_ scroll: NavReducer.Scroll, at spot: ScrollSpot) {
         let half = Int(spot.height / 2)
         switch scroll {
         case .down: Pointer.scroll(at: spot.point, down: Self.step, by: .pixel)
