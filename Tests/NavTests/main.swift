@@ -347,18 +347,22 @@ precondition(!outer.isClear(of: [CGRect(x: outer.hitPoint.x + 20, y: 0, width: 4
 precondition(!outer.isClear(of: [CGRect(origin: outer.hitPoint, size: CGSize(width: 9, height: 9))]), "a frame has come to the point")
 precondition(!outer.isClear(of: [nil]), "a frame that did not answer may be at the point")
 
-// A gesture keeps what it began on, a jump waits for its end, and a gesture for the frames that a jump has moved.
+// A gesture keeps what it began on, and all that it cannot take waits for its end; a gesture waits for the frames that a jump has moved.
 let start = ContinuousClock.now
+func after(_ ms: Int) -> ContinuousClock.Instant { start + .milliseconds(ms) }
 var pace = ScrollPace()
 precondition(pace.wait(for: .bottom, at: start) == nil)
 pace.went(.halfDown, at: start)
-precondition(pace.wait(for: .down, at: start) == nil)
-precondition(pace.wait(for: .bottom, at: start + .milliseconds(30)) == start + .milliseconds(260), "a jump in a gesture")
-precondition(pace.wait(for: .top, at: start + .milliseconds(260)) == nil)
+precondition(pace.wait(for: .up, at: after(30)) == nil && pace.wait(for: .down, at: after(230)) == nil, "keys of one gesture")
+precondition(pace.wait(for: .right, at: after(30)) == after(250), "a gesture keeps to its axis")
+precondition(pace.wait(for: .bottom, at: after(30)) == after(250), "a jump in a gesture")
+pace.ended(at: after(210))
+precondition(pace.wait(for: .down, at: after(215)) == after(260), "a gesture right after another")
+precondition(pace.wait(for: .top, at: after(215)) == after(260) && pace.wait(for: .down, at: after(260)) == nil)
 pace.went(.top, at: start)
 precondition(pace.wait(for: .bottom, at: start) == nil)
-precondition(pace.wait(for: .down, at: start + .milliseconds(5)) == start + .milliseconds(200), "a gesture right after a jump")
-precondition(pace.wait(for: .down, at: start + .milliseconds(200)) == nil)
+precondition(pace.wait(for: .down, at: after(5)) == after(200), "a gesture right after a jump")
+precondition(pace.wait(for: .down, at: after(200)) == nil)
 var waiting: [NavReducer.Scroll] = [.bottom]
 for scroll in [.down, .right, .top, .halfDown] as [NavReducer.Scroll] { waiting.queue(scroll) }
 precondition(waiting == [.right, .top, .halfDown], "the last jump wins")

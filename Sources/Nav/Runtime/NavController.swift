@@ -381,7 +381,7 @@ public final class NavController {
                     self?.takePending().forEach { self?.scroll($0) }
                 }
             }
-            if let burst, !scroll.isJump { return post(scroll, at: burst.spot) }
+            if let burst, scroll.way != .jump { return post(scroll, at: burst.spot) }
         }
         if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, choice != nil || areas.scan.isUndisturbed() {
             if route(scroll) { return }
@@ -454,7 +454,7 @@ public final class NavController {
         case .halfUp: (-half, 0)
         case .top, .bottom: (0, 0)
         }
-        if scroll.isJump {
+        if scroll.way == .jump {
             // The empty scroll after a gesture does not count for AppKit while the page swings back from its end.
             if choice != nil { Pointer.scroll(at: spot.point, by: .pixel) }
             Pointer.scroll(at: spot.point, to: scroll == .top ? .top : .bottom)
@@ -478,6 +478,7 @@ public final class NavController {
         guard let burst else { return }
         burst.end.cancel()
         self.burst = nil
+        pace.ended(at: .now)
         guard posting else { return }
         Pointer.scroll(at: burst.spot.point, by: .pixel, as: .ended)
         // AppKit drops the first plain scroll after a gesture, so an empty one goes ahead of the user's own.
