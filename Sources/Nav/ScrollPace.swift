@@ -1,26 +1,17 @@
 /// When scroll keys on the chosen pane go, so that none meets what the last one still moves.
 struct ScrollPace {
-    typealias Instant = ContinuousClock.Instant
     /// A gesture ends this long after its last key: AppKit coasts on from one that ends sooner.
     static let pause = Duration.milliseconds(200)
-    /// AppKit swallows a gesture that begins some 20 ms after another's end.
-    static let rest = Duration.milliseconds(50)
-    private var last: (way: NavReducer.Scroll.Way, isHeld: Bool, settles: Instant)?
+    private var last: (way: NavReducer.Scroll.Way, settles: ContinuousClock.Instant)?
 
-    mutating func went(_ scroll: NavReducer.Scroll, at now: Instant) {
-        // Soon after a gesture, Chromium holds a jump back for 100 ms, and tells some 20 later where it has put the frames.
-        last = (scroll.way, scroll.way != .jump, now + Self.pause + (scroll.way == .jump ? .zero : Self.rest))
-    }
-
-    mutating func ended(at now: Instant) {
-        last?.isHeld = false
-        last?.settles = now + Self.rest
+    mutating func went(_ scroll: NavReducer.Scroll, at now: ContinuousClock.Instant) {
+        // Chromium tells some 50 ms late where a jump has put the frames.
+        last = (scroll.way, now + (scroll.way == .jump ? .milliseconds(100) : Self.pause))
     }
 
     /// Until when a key waits, nil for none. No gesture can take a jump, and AppKit and WebKit lock one to its axis.
-    func wait(for scroll: NavReducer.Scroll, at now: Instant) -> Instant? {
-        guard let last, now < last.settles, last.way != scroll.way || !last.isHeld && scroll.way != .jump else { return nil }
-        return last.settles
+    func wait(for scroll: NavReducer.Scroll, at now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
+        last.flatMap { $0.way != scroll.way && now < $0.settles ? $0.settles : nil }
     }
 }
 

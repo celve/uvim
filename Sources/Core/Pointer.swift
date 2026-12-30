@@ -93,16 +93,20 @@ public enum Pointer {
 
     /// Scrolls whatever is at `point` and puts the pointer back: `down` and `right` show what is further that way, whatever natural scrolling is set to.
     public static func scroll(at point: CGPoint, down: Int = 0, right: Int = 0, by unit: ScrollUnit, as phase: ScrollPhase? = nil) {
+        // After its end, AppKit and Chromium wait for a gesture to coast and misread what comes instead, so a coast (1) that is over (3) follows.
+        let coasts: [Int64] = phase == .ended ? [0, 1, 3] : [0]
         post { source in
-            let event = CGEvent(scrollWheelEvent2Source: source, units: unit == .line ? .line : .pixel, wheelCount: 2,
-                                wheel1: Int32(clamping: -down), wheel2: Int32(clamping: -right), wheel3: 0)
-            event?.location = point
-            event?.flags = []
-            if let phase {
+            coasts.compactMap { coast in
+                let event = CGEvent(scrollWheelEvent2Source: source, units: unit == .line ? .line : .pixel, wheelCount: 2,
+                                    wheel1: Int32(clamping: -down), wheel2: Int32(clamping: -right), wheel3: 0)
+                event?.location = point
+                event?.flags = []
+                guard let phase else { return event }
                 event?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-                event?.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase.rawValue)
+                event?.setIntegerValueField(.scrollWheelEventScrollPhase, value: coast == 0 ? phase.rawValue : 0)
+                event?.setIntegerValueField(.scrollWheelEventMomentumPhase, value: coast)
+                return event
             }
-            return [event].compactMap { $0 }
         }
     }
 

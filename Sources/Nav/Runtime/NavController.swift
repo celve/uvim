@@ -49,7 +49,7 @@ public final class NavController {
     private var choice: (window: ElementHandle, pane: ElementHandle)?
     private var windowObserver: AXObserver?
     /// The gesture that scroll keys on the chosen pane share while they come one soon after another, and what ends it.
-    private var burst: (spot: ScrollSpot, end: Task<Void, Never>)?
+    private var burst: (spot: ScrollSpot, way: NavReducer.Scroll.Way, end: Task<Void, Never>)?
     private var pace = ScrollPace()
     /// Scroll keys waiting for a scan of their app to find its areas, or for the last ones to come to rest.
     private var pending: (pid: pid_t, scrolls: [NavReducer.Scroll], task: Task<Void, Never>)?
@@ -381,7 +381,8 @@ public final class NavController {
                     self?.takePending().forEach { self?.scroll($0) }
                 }
             }
-            if let burst, scroll.way != .jump { return post(scroll, at: burst.spot) }
+            if let burst, burst.way == scroll.way { return post(scroll, at: burst.spot) }
+            endBurst()
         }
         if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, choice != nil || areas.scan.isUndisturbed() {
             if route(scroll) { return }
@@ -455,8 +456,6 @@ public final class NavController {
         case .top, .bottom: (0, 0)
         }
         if scroll.way == .jump {
-            // The empty scroll after a gesture does not count for AppKit while the page swings back from its end.
-            if choice != nil { Pointer.scroll(at: spot.point, by: .pixel) }
             Pointer.scroll(at: spot.point, to: scroll == .top ? .top : .bottom)
         } else if choice == nil {
             Pointer.scroll(at: spot.point, down: down, right: right, by: .pixel)
@@ -466,7 +465,7 @@ public final class NavController {
             if burst == nil { Pointer.scroll(at: spot.point, down: Int(first.y), right: Int(first.x), by: .pixel, as: .began) }
             Pointer.scroll(at: spot.point, down: down - Int(first.y), right: right - Int(first.x), by: .pixel, as: .changed)
             burst?.end.cancel()
-            burst = (spot, Task { [weak self] in
+            burst = (spot, scroll.way, Task { [weak self] in
                 try? await Task.sleep(for: ScrollPace.pause)
                 if !Task.isCancelled { self?.endBurst() }
             })
@@ -478,14 +477,7 @@ public final class NavController {
         guard let burst else { return }
         burst.end.cancel()
         self.burst = nil
-        pace.ended(at: .now)
-        guard posting else { return }
-        Pointer.scroll(at: burst.spot.point, by: .pixel, as: .ended)
-        // AppKit drops the first plain scroll after a gesture, so an empty one goes ahead of the user's own.
-        Task {
-            try? await Task.sleep(for: .milliseconds(20))
-            if self.burst == nil { Pointer.scroll(at: burst.spot.point, by: .pixel) }
-        }
+        if posting { Pointer.scroll(at: burst.spot.point, by: .pixel, as: .ended) }
     }
 }
 
