@@ -55,6 +55,8 @@ public struct Scan<Node> {
         public internal(set) var lacksPage = false
         /// Targets and scroll areas listed though a window above may cover them, since tests ran out.
         public internal(set) var unchecked = 0
+        /// The section that was to be kept is out of view, and another pane is where it was last hit.
+        public internal(set) var isKeptBlocked = false
         public internal(set) var stages = Stages()
     }
 

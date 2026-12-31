@@ -36,9 +36,11 @@ struct FixtureScan {
 
     /// The deadline passes during the call numbered `stopAfter`.
     init(_ name: String, limits: ScanLimits = ScanLimits(), stopAfter: Int? = nil, occluders: [Occluder]? = nil, page: Page? = nil,
-         findsSections: Bool = false, keeping kept: String? = nil, hitAt point: CGPoint = .zero) {
+         findsSections: Bool = false, keeping kept: String? = nil, hitAt point: CGPoint = .zero, changed: (inout [String: Fixture.Element]) -> Void = { _ in }) {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/\(name).json")
-        let whole = try! Fixture(json: Data(contentsOf: file)), fixture = page.map(whole.showing) ?? whole
+        var whole = try! Fixture(json: Data(contentsOf: file))
+        changed(&whole.elements)
+        let fixture = page.map(whole.showing) ?? whole
         let calls = Calls()
         var source = NodeSource<String>(
             read: {

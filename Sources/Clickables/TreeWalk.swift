@@ -154,7 +154,9 @@ public enum TreeWalk {
         var panes: [Candidate<Node>] = []
         // After all else, so that a stop costs no target.
         if findsSections {
-            let sections = Sections(in: areas, seen: inPages, keeping: kept, source: source, expired: { now() >= deadline }).found.map { found in
+            let inside = Sections(in: areas, seen: inPages, keeping: kept, source: source, expired: { now() >= deadline })
+            stats.isKeptBlocked = inside.isKeptBlocked
+            let sections = inside.found.map { found in
                 var section = found
                 section.region = Region(section.frame.intersection(section.visit.clip), within: screens)
                 for cover in occluders[..<section.front].flatMap(\.drawn) { section.region.subtract(cover) }

@@ -445,7 +445,8 @@ public final class NavController {
                 guard isWhole || chosen.isClear(in: areas.pid, pane: choice.pane.element, isWeb: choice.isWeb) else { return false }
                 if chosen.isSection { self.choice?.section = chosen.hitPoint }
             } else {
-                guard isFresh, let root = scan.root, root != choice.window || isWhole && !scan.isCovered(choice.pane.element, in: areas.pid) else { return false }
+                let mayBeThere = !isWhole || scan.stats.isKeptBlocked || scan.isCovered(choice.pane.element, in: areas.pid)
+                guard isFresh, let root = scan.root, root != choice.window || !mayBeThere else { return false }
                 clearChoice()
             }
         }

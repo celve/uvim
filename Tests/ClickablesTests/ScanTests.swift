@@ -139,6 +139,32 @@ func testSections() {
     precondition(kept("reply scrolled away", hitAt: CGPoint(x: 1000, y: 400)) == nil, "but nowhere outside that pane")
     precondition(kept("folded list", hitAt: inThread) == nil, "and not one that was folded where it stood")
     for gone in ["frame table", "reply scrolled away"] { precondition(kept(gone, hitAt: inThread, only: ["rooms box"]) == nil, "nor one of a page that is gone") }
+
+    /// The thread box is squeezed out of view where it was hit, and `other` has grown over its place.
+    func squeezed(role: String, under other: String, in box: String = "dock") -> FixtureScan {
+        FixtureScan("sections", page: .init(), findsSections: true, keeping: "thread box", hitAt: CGPoint(x: 1020, y: 190)) {
+            $0["thread box"]!.role = role
+            $0["thread box"]!.focusable = role == "AXGroup"
+            $0["thread box"]!.children = []
+            $0["thread box"]!.frame = CGRect(x: 840, y: 40, width: 360, height: 1)
+            for name in [other, "lines"] { $0[name]!.frame = CGRect(x: 840, y: 41, width: 360, height: 459) }
+            $0["dock"]!.focusable = box != "dock"
+        }
+    }
+    for scan in [squeezed(role: "AXGroup", under: "code"), squeezed(role: "AXList", under: "code"), squeezed(role: "AXList", under: "frame")] {
+        precondition(scan.panes["thread box"] == nil && scan.scan.stats.isKeptBlocked, "no box stands for one whose place another pane has taken")
+    }
+    let group = FixtureScan("sections", page: .init(), findsSections: true, keeping: "thread box", hitAt: CGPoint(x: 1020, y: 190)) {
+        $0["thread box"]!.children = []
+        $0["thread box"]!.frame = CGRect(x: 840, y: 40, width: 360, height: 1)
+    }
+    precondition(group.panes["thread box"] == nil && !group.scan.stats.isKeptBlocked, "and none for anything but a list")
+    let hidden = squeezed(role: "AXList", under: "code", in: "a dock that takes the focus")
+    precondition(hidden.panes["code"] != nil && hidden.scan.stats.isKeptBlocked, "also where that box would be a section itself")
+    let beside = FixtureScan("sections", page: .init(), findsSections: true, keeping: "reply scrolled away", hitAt: inThread)
+    precondition(beside.panes["thread"] != nil && !beside.scan.stats.isKeptBlocked, "a plain list beside it is of the same pane, and keeps its label")
+    let focusable = FixtureScan("sections", page: .init(), findsSections: true, keeping: "reply scrolled away", hitAt: inThread) { $0["thread"]!.focusable = true }
+    precondition(focusable.panes["reply scrolled away"] == nil && focusable.scan.stats.isKeptBlocked, "one that takes the focus is a pane of its own")
 }
 
 func testMissingPage() {
