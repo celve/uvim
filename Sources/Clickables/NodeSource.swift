@@ -31,6 +31,9 @@ public struct NodeSource<Node: Hashable> {
     let read: (Node) -> Reading<Node>
     let actions: (Node) -> [String]
     let isFocusable: (Node) -> Bool
+    /// For `Sections`: the element around one, and the lists that a Chromium page and its frames show.
+    var parent: (Node) -> Node? = { _ in nil }
+    var lists: (Node) -> [Node] = { _ in [] }
 
     /// `actions` and `isFocusable` cost a call each, so the walk makes them only for a visible element its role leaves open.
     public init(

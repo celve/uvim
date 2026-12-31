@@ -46,8 +46,8 @@ public final class NavController {
 
     /// The scan whose scroll areas are in use, and when a key last used them.
     private var areas: (pid: pid_t, scan: Scan<ElementHandle>, usedAt: ContinuousClock.Instant)?
-    /// `page`: what a web pane shows, nil for one of AppKit's, which gestures move by the wrong distance while the pointer is elsewhere.
-    private var choice: (window: ElementHandle, pane: ElementHandle, page: AXUIElement?)?
+    /// `page`: what a web pane shows, a section itself, nil for one of AppKit's, which gestures move by the wrong distance while the pointer is elsewhere.
+    private var choice: (window: ElementHandle, pane: ElementHandle, page: AXUIElement?, isSection: Bool)?
     private var windowObserver: AXObserver?
     /// The gesture that scroll keys on the chosen pane share while they come one soon after another, and what ends it.
     private var burst: (spot: ScrollSpot, way: NavReducer.Scroll.Way, end: Task<Void, Never>)?
@@ -195,14 +195,14 @@ public final class NavController {
                 return true
             case .showPanes(let names):
                 guard let shown else { return false }
-                overlay.show(zip(names, shown.scan.scrollAreas).map { OverlayLabel(text: $0, target: $1.label) }, isPartial: isPartial)
+                overlay.show(zip(names, shown.scan.panes).map { OverlayLabel(text: $0, target: $1.label) }, isPartial: isPartial)
             case .choose(let index): choose(index)
             case .narrow(let typed): overlay.narrow(to: typed)
             case .hide:
                 stopScanning()
                 var chosen: CGRect?
                 if case .click(let target, _)? = effects.last { chosen = target.frame }
-                if case .choose(let index)? = effects.last { chosen = shown?.scan.scrollAreas[index].label }
+                if case .choose(let index)? = effects.last { chosen = shown?.scan.panes[index].label }
                 overlay.hide(choosing: chosen)
             case .navigating(let isOn):
                 hasClicked = false
@@ -275,12 +275,12 @@ public final class NavController {
         if panes { clearChoice() }
         scanning = Task { [weak self, scanner] in
             for (index, budget) in Self.budgets.enumerated() {
-                let scan = await scanner.scan(pid: pid, budget: budget)
+                let scan = await scanner.scan(pid: pid, budget: budget, findsSections: panes)
                 guard !Task.isCancelled, let self else { return }
                 let scansAgain = scan?.isCutShort == true && index + 1 < Self.budgets.count
                 if panes {
                     // A first Chromium scan can list just the page and still report completion.
-                    if scansAgain && scan?.scrollAreas.isEmpty == true || index == 0 && scan?.scrollAreas.count == 1 { continue }
+                    if scansAgain && scan?.panes.isEmpty == true || index == 0 && scan?.panes.count == 1 { continue }
                     self.show(scan, of: pid, for: invocation)
                     return
                 }
@@ -304,7 +304,7 @@ public final class NavController {
         shown = scan.map { ($0, pid) }
         keepAreas(of: scan, of: pid)
         let panes = reducer.pickingPane
-        let count = panes ? scan?.scrollAreas.count ?? 0 : targets.count
+        let count = panes ? scan?.panes.count ?? 0 : targets.count
         _ = perform(reducer.scanned(invocation, targets: targets, panes: count, partial: isPartial), isPartial: isPartial)
         if !panes && targets.isEmpty { NSSound.beep() }
         if scanning != nil, reducer.isActive, let window = scan?.root?.element { hearClosing(of: window, in: pid) }
@@ -356,13 +356,14 @@ public final class NavController {
 
     private func choose(_ index: Int) {
         guard let shown, let window = shown.scan.root else { return }
-        let area = shown.scan.scrollAreas[index]
+        let area = shown.scan.panes[index]
         guard let pane = shown.scan.node(area.id) else { return }
         let reader = AXReader(deadline: .now + .milliseconds(50), messagingTimeout: 0.05)
         func page(_ element: AXUIElement) -> AXUIElement? { reader.attributes([kAXRoleAttribute], of: element).string(0) == "AXWebArea" ? element : nil }
-        choice = (window, pane, page(pane.element) ?? reader.attributes([kAXChildrenAttribute], of: pane.element).elements(0)?.first.flatMap(page))
+        let shows = area.isSection ? pane.element : page(pane.element) ?? reader.attributes([kAXChildrenAttribute], of: pane.element).elements(0)?.first.flatMap(page)
+        choice = (window, pane, shows, area.isSection)
         monitorMouse()
-        overlay.flash(area.extent, standalone: shown.scan.scrollAreas.count == 1)
+        overlay.flash(area.extent, standalone: shown.scan.panes.count == 1)
         // A window switch and back can happen without a single scroll key between them.
         guard AXObserverCreate(shown.pid, { _, _, _, controller in
             guard let controller else { return }
@@ -399,7 +400,8 @@ public final class NavController {
         wait(with: scroll, in: pid) { [weak self, scanner] in
             var scan: Scan<ElementHandle>?
             for budget in Self.budgets {
-                scan = await scanner.scan(pid: pid, budget: budget)
+                let choice = self?.choice, kept = choice?.isSection == true ? choice?.pane : nil
+                scan = await scanner.scan(pid: pid, budget: budget, findsSections: choice != nil, keeping: kept)
                 guard !Task.isCancelled, let self else { return }
                 let missesChoice = self.choice.map { scan?.isCutShort == true && scan?.area(of: $0.pane) == nil } ?? false
                 if scan?.lacksAreas != true, !missesChoice { break }
@@ -442,7 +444,8 @@ public final class NavController {
             if let chosen {
                 guard isWhole || showsPage() && chosen.isClear(in: areas.pid, pane: choice.pane.element, isWeb: choice.page != nil) else { return false }
             } else {
-                guard isFresh, let root = scan.root, root != choice.window || isWhole && !scan.isCovered(choice.pane.element, in: areas.pid) else { return false }
+                let mayBeThere = !isWhole || scan.stats.isKeptAway || scan.isCovered(choice.pane.element, in: areas.pid)
+                guard isFresh, let root = scan.root, root != choice.window || !mayBeThere else { return false }
                 clearChoice()
             }
         }
@@ -506,7 +509,7 @@ private extension Scan {
 }
 
 private extension Scan<ElementHandle> {
-    func area(of pane: ElementHandle) -> ScrollArea? { scrollAreas.first { node($0.id) == pane } }
+    func area(of pane: ElementHandle) -> ScrollArea? { panes.first { node($0.id) == pane } }
 
     /// Whether a pane that is not listed is still in the window, under panes inside it or another app's window, though a browser's last page may answer yet.
     @MainActor func isCovered(_ pane: AXUIElement, in pid: pid_t) -> Bool {
@@ -546,9 +549,10 @@ private extension ScrollArea {
     func isClear(in pid: pid_t, pane: AXUIElement, isWeb: Bool) -> Bool {
         let reader = AXReader(deadline: .now + .milliseconds(12), messagingTimeout: 0.005)
         let attrs = reader.attributes(["AXPosition", "AXSize", "AXRole", "AXChildren"], of: pane)
-        guard attrs.frame(position: 0, size: 1) == frame else { return false }
+        // A list moves in the pane that scrolls it, so of a section only the point must still be on it.
+        guard let now = attrs.frame(position: 0, size: 1), isSection ? now.contains(hitPoint) : now == frame else { return false }
         // Chromium answers a first hit test with what was there before, so it is asked for its frames.
-        let page = attrs.string(2) == "AXWebArea" ? pane : attrs.elements(3)?.first
+        let page = isSection || attrs.string(2) == "AXWebArea" ? pane : attrs.elements(3)?.first
         if let page, reader.attributes([AX.chromiumNodeIDAttribute], of: page).string(0) != nil {
             let query = ["AXSearchKey": ["AXFrameSearchKey"], "AXVisibleOnly": true, "AXDirection": "AXDirectionNext", "AXResultsLimit": -1] as CFDictionary
             guard let frames = reader.answer("AXUIElementsForSearchPredicate", to: query, of: page) as? [AXUIElement] else { return false }
