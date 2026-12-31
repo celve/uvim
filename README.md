@@ -302,6 +302,8 @@ in the menu bar turns into a filled **f** for as long as it lasts.
   down and sideways wait for the gesture to come to rest, and a key after `G` or `gg` for the page, up to a quarter of a second. A gesture
   that begins on a frame that moves by itself can scroll that frame, and your own wheel or trackpad, used while you hold a key,
   can scroll the wrong pane.
+- In native apps, the first scroll key after a trackpad swipe can do nothing if nothing glided on when your fingers lifted, and a
+  second key soon after it too. Press it again. We have seen this with simulated swipes only.
 - The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
 - In a web page with Vim in Normal mode, a page that moves the focus out of a text field by itself, on its own shortcut or
   not, can lose it to that field again. Press `i` first. Your clicks, labels and ⇧Tab keep the focus. After a click that
