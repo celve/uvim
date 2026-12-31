@@ -548,7 +548,7 @@ private extension ScrollArea {
             return isClear(of: frames.filter { !CFEqual($0, page) }.map { reader.attributes(["AXPosition", "AXSize"], of: $0).frame(position: 0, size: 1) })
         }
         // AppKit has the same room as above, asked for point by point; Safari's gestures need none.
-        let app = AXUIElementCreateApplication(pid), steps = isWeb ? [(0, 0)] : [(0, 0), (0, -60), (0, 60), (-60, 0), (60, 0)]
+        let app = AXUIElementCreateApplication(pid), steps: [(CGFloat, CGFloat)] = isWeb ? [(0, 0)] : [(0, 0), (0, -60), (0, 60), (-60, 0), (60, 0)]
         let points = steps.map { CGPoint(x: hitPoint.x + $0.0, y: hitPoint.y + $0.1) }
         return points.filter { point in visible.contains { $0.contains(point) } }.allSatisfy { point in
             var hit = reader.element(at: point, of: app)
