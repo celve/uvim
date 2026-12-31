@@ -347,7 +347,7 @@ precondition(!outer.isClear(of: [CGRect(x: outer.hitPoint.x + 20, y: 0, width: 4
 precondition(!outer.isClear(of: [CGRect(origin: outer.hitPoint, size: CGSize(width: 9, height: 9))]), "a frame has come to the point")
 precondition(!outer.isClear(of: [nil]), "a frame that did not answer may be at the point")
 
-// A gesture keeps what it began on, and the other axis waits for its end; a gesture waits for the frames that a jump has moved.
+// A gesture keeps what it began on, and all that it cannot take waits for its end; a gesture waits for the frames that a jump has moved.
 let start = ContinuousClock.now
 func after(_ ms: Int) -> ContinuousClock.Instant { start + .milliseconds(ms) }
 var pace = ScrollPace()
@@ -356,9 +356,14 @@ pace.went(.halfDown, at: start)
 precondition(pace.wait(for: .up, at: after(30)) == nil, "keys of one gesture")
 precondition(pace.wait(for: .right, at: after(30)) == after(240), "a gesture keeps to its axis")
 precondition(pace.wait(for: .left, at: after(240)) == nil)
-precondition(pace.wait(for: .bottom, at: after(30)) == nil, "a jump ends the gesture itself")
+pace.ended(at: after(30))
+precondition(pace.wait(for: .bottom, at: after(30)) == after(160), "a jump right after a gesture")
+precondition(pace.wait(for: .bottom, at: after(160)) == nil)
 pace.went(.bottom, at: after(160))
 precondition(pace.wait(for: .top, at: after(165)) == nil)
 precondition(pace.wait(for: .down, at: after(165)) == after(360), "a gesture right after a jump")
 precondition(pace.wait(for: .down, at: after(360)) == nil)
+var waiting: [NavReducer.Scroll] = [.bottom]
+for scroll in [.down, .right, .top, .halfDown] as [NavReducer.Scroll] { waiting.queue(scroll) }
+precondition(waiting == [.right, .top, .halfDown], "the last jump wins")
 print("Navigation tests passed")
