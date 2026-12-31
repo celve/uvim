@@ -47,7 +47,8 @@ public final class NavController {
     /// The scan whose scroll areas are in use, and when a key last used them.
     private var areas: (pid: pid_t, scan: Scan<ElementHandle>, usedAt: ContinuousClock.Instant)?
     /// `isWeb`: a pane of AppKit's takes no gestures, which move it by the wrong distance while the pointer is elsewhere.
-    private var choice: (window: ElementHandle, pane: ElementHandle, isWeb: Bool)?
+    /// `section`: where a pane that is a section of a page was last hit.
+    private var choice: (window: ElementHandle, pane: ElementHandle, isWeb: Bool, section: CGPoint?)?
     private var windowObserver: AXObserver?
     /// The gesture that scroll keys on the chosen pane share while they come one soon after another, and what ends it.
     private var burst: (spot: ScrollSpot, way: NavReducer.Scroll.Way, end: Task<Void, Never>)?
@@ -360,7 +361,7 @@ public final class NavController {
         guard let pane = shown.scan.node(area.id) else { return }
         let reader = AXReader(deadline: .now + .milliseconds(50), messagingTimeout: 0.05), row = reader.attributes([kAXRoleAttribute, kAXChildrenAttribute], of: pane.element)
         let page = row.elements(1)?.first.map { reader.attributes([kAXRoleAttribute], of: $0).string(0) }
-        choice = (window, pane, area.isSection || row.string(0) == "AXWebArea" || page == "AXWebArea")
+        choice = (window, pane, area.isSection || row.string(0) == "AXWebArea" || page == "AXWebArea", area.isSection ? area.hitPoint : nil)
         monitorMouse()
         overlay.flash(area.extent, standalone: shown.scan.panes.count == 1)
         // A window switch and back can happen without a single scroll key between them.
@@ -399,7 +400,8 @@ public final class NavController {
         wait(with: scroll, in: pid) { [weak self, scanner] in
             var scan: Scan<ElementHandle>?
             for budget in Self.budgets {
-                scan = await scanner.scan(pid: pid, budget: budget, findsSections: self?.choice != nil, keeping: self?.choice?.pane)
+                let choice = self?.choice, kept = choice?.section.map { (node: choice!.pane, point: $0) }
+                scan = await scanner.scan(pid: pid, budget: budget, findsSections: choice != nil, keeping: kept)
                 guard !Task.isCancelled, let self else { return }
                 let missesChoice = self.choice.map { scan?.isCutShort == true && scan?.area(of: $0.pane) == nil } ?? false
                 if scan?.lacksAreas != true, !missesChoice { break }
@@ -441,6 +443,7 @@ public final class NavController {
             chosen = scan.root == choice.window ? scan.area(of: choice.pane) : nil
             if let chosen {
                 guard isWhole || chosen.isClear(in: areas.pid, pane: choice.pane.element, isWeb: choice.isWeb) else { return false }
+                if chosen.isSection { self.choice?.section = chosen.hitPoint }
             } else {
                 guard isFresh, let root = scan.root, root != choice.window || isWhole && !scan.isCovered(choice.pane.element, in: areas.pid) else { return false }
                 clearChoice()

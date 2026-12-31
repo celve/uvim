@@ -32,7 +32,7 @@ public enum TreeWalk {
     static let overlayMargin: CGFloat = 80
 
     /// `occluders` are the windows above this one, front to back. Its own sheets and popovers may be among them.
-    /// `findsSections` adds those of its pages to `Scan.panes`, and the one that is `kept` whatever it is now.
+    /// `findsSections` adds those of its pages to `Scan.panes`, and the one that is `kept`, last hit at that point.
     public static func scan<Node: Hashable>(
         from window: Node,
         source: NodeSource<Node>,
@@ -41,7 +41,7 @@ public enum TreeWalk {
         epoch: UInt64 = 0,
         limits: ScanLimits = ScanLimits(),
         findsSections: Bool = false,
-        keeping kept: Node? = nil,
+        keeping kept: (node: Node, point: CGPoint)? = nil,
         deadline: ContinuousClock.Instant,
         now: @escaping () -> ContinuousClock.Instant = { .now }
     ) -> Scan<Node> {
@@ -134,18 +134,6 @@ public enum TreeWalk {
             }
         }
 
-        // After the walk, so that a stop costs no target.
-        let sections: [Candidate<Node>] = !findsSections ? [] : Sections(
-            in: areas, seen: inPages, keeping: kept, source: source, expired: { now() >= deadline }
-        ).found.map { found in
-            var section = found
-            section.region = Region(section.frame.intersection(section.visit.clip), within: screens)
-            for cover in occluders[..<section.front].flatMap(\.drawn) { section.region.subtract(cover) }
-            section.cover(with: overlays)
-            section.visible = section.region.pieces
-            return section
-        }.filter { $0.isVisible || $0.visit.node == kept }
-
         // A call the deadline cut short looks like an element with nothing to say, even on the last one.
         if now() >= deadline { stats.stop = .budget }
         // Chromium calls every window that holds a page standard, and none of its dialogs and bubbles.
@@ -163,7 +151,21 @@ public enum TreeWalk {
         }
         let targets = Deduplication.targets(among: found)
         let scrollers = Deduplication.scrollers(among: areas)
-        let panes = findsSections ? Deduplication.panes(scrollers, sections) : []
+        var panes: [Candidate<Node>] = []
+        // After all else, so that a stop costs no target.
+        if findsSections {
+            let sections = Sections(in: areas, seen: inPages, keeping: kept, source: source, expired: { now() >= deadline }).found.map { found in
+                var section = found
+                section.region = Region(section.frame.intersection(section.visit.clip), within: screens)
+                for cover in occluders[..<section.front].flatMap(\.drawn) { section.region.subtract(cover) }
+                section.cover(with: overlays)
+                section.visible = section.region.pieces
+                if let point = section.point { section.region.keep(CGRect(origin: point, size: .zero).insetBy(dx: -4, dy: -4)) }
+                return section
+            }
+            panes = Deduplication.panes(scrollers, sections.filter { $0.isVisible || $0.visit.node == kept?.node })
+            if now() >= deadline { stats.stop = .budget }
+        }
         stats.elapsed = start.duration(to: now())
         return Scan(window: windowFrame, epoch: epoch, targets: targets, areas: scrollers, panes: panes, stats: stats)
     }
@@ -273,6 +275,8 @@ struct Candidate<Node> {
     var winner: Int?
     /// How many occluders are in front of the window that draws it.
     var front = 0
+    /// Where alone a section is hit that has scrolled out of its pane.
+    var point: CGPoint?
 
     /// Measured against what the clip has room for, since a document can be far taller than its viewport.
     var isVisible: Bool {

@@ -5,12 +5,15 @@
   "elements": {
     "window": {"role": "AXWindow", "frame": [[0, 0], [1200, 800]], "children": ["view"], "subrole": "AXStandardWindow"},
     "view": {"role": "AXScrollArea", "frame": [[0, 40], [1200, 760]], "children": ["page"]},
-    "page": {"role": "AXWebArea", "frame": [[0, 40], [1200, 3000]], "children": ["sidebar", "messages", "plain", "last lines"]},
-    "sidebar": {"role": "AXGroup", "frame": [[0, 40], [240, 760]], "children": ["rooms"], "focusable": true},
+    "page": {"role": "AXWebArea", "frame": [[0, 40], [1200, 3000]], "children": ["sidebar", "messages", "plain", "last lines", "filled"]},
+    "sidebar": {"role": "AXGroup", "frame": [[0, 40], [240, 760]], "children": ["wrapper"], "focusable": true},
+    "wrapper": {"role": "AXGroup", "frame": [[0, 40], [240, 760]], "children": ["rooms"]},
     "rooms": {"role": "AXList", "frame": [[0, 40], [900, 3000]], "children": ["room"]},
     "room": {"role": "AXGroup", "frame": [[0, 40], [900, 100]], "focusable": true},
     "messages": {"role": "AXList", "frame": [[300, 700], [1, 1]], "children": ["message"]},
     "message": {"role": "AXGroup", "frame": [[300, 400], [500, 300]], "focusable": true},
+    "filled": {"role": "AXGroup", "frame": [[620, 40], [200, 200]], "children": ["filling frame"], "focusable": true},
+    "filling frame": {"role": "AXWebArea", "frame": [[620, 40], [200, 200]]},
     "last lines": {"role": "AXList", "frame": [[300, -400], [300, 480]]},
     "plain": {"role": "AXList", "frame": [[850, 40], [300, 3000]], "children": ["row"]},
     "row": {"role": "AXGroup", "frame": [[850, -60], [300, 120]], "focusable": true}

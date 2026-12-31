@@ -32,10 +32,10 @@ public actor ClickableScanner {
     /// Nil when the app has no focused window, or when the task was cancelled before its turn; an app that never answered gets an empty scan that stopped on its budget.
     /// Its first scan makes a Chromium or Electron app build its pages' trees. A scan waits within its budget for a page that is not there yet,
     /// and `lacksPage` says it ended without one. An Electron app takes 2 s more to tell what only a script makes clickable.
-    /// `findsSections` fills `Scan.panes`, with the pane that is `kept` among them for as long as it shows.
+    /// `findsSections` fills `Scan.panes`, with the section that is `kept`, last hit at that point, among them.
     public func scan(
         pid: pid_t? = nil, budget: Duration = .milliseconds(120), limits: ScanLimits = ScanLimits(),
-        findsSections: Bool = false, keeping kept: ElementHandle? = nil
+        findsSections: Bool = false, keeping kept: (node: ElementHandle, point: CGPoint)? = nil
     ) -> Scan<ElementHandle>? {
         guard !Task.isCancelled else { return nil }
         let start = ContinuousClock.now

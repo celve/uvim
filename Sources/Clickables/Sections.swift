@@ -9,9 +9,9 @@ struct Sections<Node: Hashable> {
     private let expired: () -> Bool
     private var known: [Node: Reading<Node>] = [:]
 
-    /// `seen` is what the walk read in the pages among `areas`, and `kept` a section to list for as long as it shows, whatever it is now.
+    /// `seen` is what the walk read in the pages among `areas`, and `kept` a section to list whatever it is now, with the point it was last hit at.
     init(
-        in areas: [Candidate<Node>], seen: [(place: Int, visit: Visit<Node>, reading: Reading<Node>)], keeping kept: Node?,
+        in areas: [Candidate<Node>], seen: [(place: Int, visit: Visit<Node>, reading: Reading<Node>)], keeping kept: (node: Node, point: CGPoint)?,
         source: NodeSource<Node>, expired: @escaping () -> Bool
     ) {
         self.source = source
@@ -19,23 +19,16 @@ struct Sections<Node: Hashable> {
         pages = areas.filter { $0.reading.role == "AXWebArea" }
         for (_, visit, reading) in seen { known[visit.node] = reading }
 
-        if let kept, !areas.contains(where: { $0.visit.node == kept }), var reading = read(kept) {
-            // One of several lists in a pane can scroll out of it: the box around it that shows then stands for it.
-            var node = kept
-            while !fits(reading.frame), let next = outer(node), next.reading.role != "AXWebArea" {
-                if fits(next.reading.frame) { reading.frame = next.reading.frame }
-                node = next.node
-            }
-            add(kept, reading, isKept: true)
-        }
+        if let kept { keep(kept.node, hitAt: kept.point) }
         // A search of a page finds what its frames show too.
         for list in pages.filter({ $0.reading.isChromium && !$0.visit.inWebContent }).flatMap({ source.lists($0.visit.node) }) {
             if let reading = read(list) { add(list, reading) }
         }
         // The places of what is in a section, parents first: WebKit gives a list the frame of all it holds, larger than the pane it scrolls in.
         var within: Set<Int> = []
-        for (place, visit, reading) in seen where !expired() && !isInside(reading) {
+        for (place, visit, reading) in seen where !expired() {
             if within.contains(visit.parent) { within.insert(place); continue }
+            if isInside(reading) { continue }
             switch reading.role {
             case "AXList", "AXOutline", "AXTable", "AXGrid": add(visit.node, reading)
             case "AXRow" where reading.subrole == "AXOutlineRow": climb(from: visit.node) { $0.role == "AXOutline" }
@@ -56,16 +49,36 @@ struct Sections<Node: Hashable> {
         }
         found.sort { $0.shown.area > $1.shown.area }
         found = found.enumerated().filter { index, section in
-            section.visit.node == kept || !found[..<index].contains { holds($0.shown, section.shown) }
+            section.visit.node == kept?.node || !found[..<index].contains { holds($0.shown, section.shown) }
         }.map(\.element).sorted { ($0.shown.minX, $0.shown.minY) < ($1.shown.minX, $1.shown.minY) }
     }
 
-    private mutating func add(_ node: Node, _ reading: Reading<Node>, isKept: Bool = false) {
-        guard isKept || fits(reading.frame), let frame = reading.frame, let page = page(of: frame), !found.contains(where: { $0.visit.node == node }) else { return }
+    /// Lists a section again if it is still in one of the pages.
+    private mutating func keep(_ node: Node, hitAt point: CGPoint) {
+        guard let reading = read(node), var frame = reading.frame else { return }
+        var around: [CGRect] = [], next = outer(node)
+        while let box = next, box.reading.role != "AXWebArea" { (around, next) = (around + [box.reading.frame ?? .null], outer(box.node)) }
+        guard let page = pages.first(where: { $0.visit.node == next?.node }) else { return }
+        let shown = frame.intersection(page.shown), hasRoom = min(shown.width, shown.height) >= Region.minimumSide
+        if !hasRoom {
+            // One of several lists can scroll out of their pane. Chromium squeezes it to the pane's edge, and the point is still in the pane.
+            func isAtEdge(_ box: CGRect) -> Bool { [box.minY, box.maxY].contains { ($0 - frame.midY).magnitude <= 1 } }
+            guard frame.height <= 1, let box = around.first(where: { fits($0) && isAtEdge($0) }) else { return }
+            frame = box
+        }
+        list(node, reading, frame, in: page, hitAt: hasRoom ? nil : point)
+    }
+
+    private mutating func add(_ node: Node, _ reading: Reading<Node>) {
+        guard fits(reading.frame), let frame = reading.frame, let page = page(of: frame), !found.contains(where: { $0.visit.node == node }) else { return }
+        list(node, reading, frame, in: page)
+    }
+
+    private mutating func list(_ node: Node, _ reading: Reading<Node>, _ frame: CGRect, in page: Candidate<Node>, hitAt point: CGPoint? = nil) {
         var visit = page.visit
         (visit.node, visit.clip, visit.inWebContent) = (node, page.shown, true)
         var section = Candidate(visit: visit, reading: reading, frame: frame, region: Region(.null, within: []))
-        section.front = page.front
+        (section.front, section.point) = (page.front, point)
         found.append(section)
     }
 

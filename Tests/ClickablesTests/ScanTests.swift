@@ -112,9 +112,10 @@ func testSections() {
     precondition(Set(walked.panes.keys).isSuperset(of: all.subtracting(["messages box"])), "a walk finds them too: \(walked.panes.keys.sorted())")
 
     let webKit = FixtureScan("webkit-sections", findsSections: true)
-    precondition(Set(webKit.panes.keys) == ["view", "sidebar", "plain"], "a pane before the larger list in it, and no row: \(webKit.panes.keys.sorted())")
+    precondition(Set(webKit.panes.keys) == ["view", "sidebar", "plain", "filling frame"], "a pane before the larger list in it, no row, and no section that a frame fills: \(webKit.panes.keys.sorted())")
     let lines = FixtureScan("webkit-sections", findsSections: true, keeping: "last lines").panes["last lines"]
     precondition(lines?.visible == [CGRect(x: 300, y: 40, width: 300, height: 40)], "a chosen one with no box to stand for it, while some of it shows")
+    precondition(FixtureScan("webkit-sections", findsSections: true, keeping: "filled").panes["filled"] == nil, "nor one that is chosen")
     precondition(webKit.calls.searches.isEmpty && webKit.panes["plain"]!.visible == [CGRect(x: 850, y: 40, width: 300, height: 760)])
 
     let slack = FixtureScan("../Corpus/slack", findsSections: true).scan.panes.filter(\.isSection).map(\.frame)
@@ -126,9 +127,18 @@ func testSections() {
     }
     let cover = Occluder(number: 1, window: CGRect(x: 0, y: 0, width: 240, height: 800), drawn: [CGRect(x: 0, y: 0, width: 240, height: 800)], unknown: [], isSameApp: false)
     precondition(FixtureScan("sections", occluders: [cover], page: .init(), findsSections: true).panes["rooms"] == nil, "a covered one is not listed")
-    precondition(FixtureScan("sections", page: .init(), findsSections: true, keeping: "card").panes["card"]?.isSection == true, "a chosen one is, by the box around it")
-    let away = FixtureScan("sections", page: .init(), findsSections: true, keeping: "reply scrolled away").panes["reply scrolled away"]!
-    precondition(away.visible == [CGRect(x: 840, y: 40, width: 360, height: 300)], "or else by the box it was scrolled out of: \(away.visible)")
+
+    func kept(_ name: String, hitAt point: CGPoint, only: [String]? = nil) -> ScrollArea? {
+        FixtureScan("sections", page: .init(only: only), findsSections: true, keeping: name, hitAt: point).panes[name]
+    }
+    precondition(kept("card", hitAt: .zero)?.hitPoint == CGPoint(x: 1020, y: 530), "a chosen one that has shrunk is hit where it is, not beside it")
+    precondition(kept("thread", hitAt: .zero) != nil, "and stays when a larger one has come around it")
+    let inThread = CGPoint(x: 1000, y: 150)
+    let away = kept("reply scrolled away", hitAt: inThread)
+    precondition(away?.hitPoint == inThread && away?.visible == [CGRect(x: 840, y: 40, width: 360, height: 300)], "one scrolled out of its pane, where it was hit")
+    precondition(kept("reply scrolled away", hitAt: CGPoint(x: 1000, y: 400)) == nil, "but nowhere outside that pane")
+    precondition(kept("folded list", hitAt: inThread) == nil, "and not one that was folded where it stood")
+    for gone in ["frame table", "reply scrolled away"] { precondition(kept(gone, hitAt: inThread, only: ["rooms box"]) == nil, "nor one of a page that is gone") }
 }
 
 func testMissingPage() {

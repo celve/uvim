@@ -64,16 +64,14 @@ enum Deduplication {
     /// The scroll areas and then the sections, each hit where no section or frame inside it is, or as before where that leaves no room.
     static func panes<Node>(_ areas: [Candidate<Node>], _ sections: [Candidate<Node>]) -> [Candidate<Node>] {
         func extent(_ pane: Candidate<Node>) -> CGRect { pane.visible.reduce(.null) { $0.union($1) } }
-        func isInside(_ inner: Candidate<Node>, _ outer: Candidate<Node>) -> Bool {
-            extent(outer).insetBy(dx: -1, dy: -1).contains(extent(inner)) && extent(inner).area < extent(outer).area
-        }
+        func holds(_ outer: Candidate<Node>, _ inner: Candidate<Node>) -> Bool { extent(outer).insetBy(dx: -1, dy: -1).contains(extent(inner)) }
         return areas.map { area in
             var clear = area
-            for section in sections where isInside(section, area) { clear.region.subtract(extent(section)) }
+            for section in sections where holds(area, section) { clear.region.subtract(extent(section)) }
             return clear.region.isTargetable ? clear : area
         } + sections.compactMap { section in
             var clear = section
-            for area in areas where isInside(area, section) { clear.region.subtract(extent(area)) }
+            for area in areas where holds(section, area) { clear.region.subtract(extent(area)) }
             return clear.region.isTargetable ? clear : nil
         }
     }
