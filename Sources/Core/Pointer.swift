@@ -55,7 +55,8 @@ public enum Pointer {
                 event.post(tap: tapLocation)
             }
             let deadline = ContinuousClock.now + .milliseconds(100)
-            while CGEvent(source: nil)?.location != end, ContinuousClock.now < deadline { usleep(500) }
+            // The window server keeps coordinates as `Float`, so a fraction does not come back as it was sent.
+            while let now = CGEvent(source: nil)?.location, max(abs(now.x - end.x), abs(now.y - end.y)) > 0.1, ContinuousClock.now < deadline { usleep(500) }
             // A warp posts no event, so what a click opened or lit up does not see the pointer leave.
             CGWarpMouseCursorPosition(home)
             // Ends the quarter second a warp holds the user's own mouse still.
