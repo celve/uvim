@@ -19,7 +19,15 @@ struct Sections<Node: Hashable> {
         pages = areas.filter { $0.reading.role == "AXWebArea" }
         for (_, visit, reading) in seen { known[visit.node] = reading }
 
-        if let kept, !areas.contains(where: { $0.visit.node == kept }), let reading = read(kept) { add(kept, reading, isKept: true) }
+        if let kept, !areas.contains(where: { $0.visit.node == kept }), var reading = read(kept) {
+            // One of several lists in a pane can scroll out of it: the box around it that shows then stands for it.
+            var node = kept
+            while !fits(reading.frame), let next = outer(node), next.reading.role != "AXWebArea" {
+                if fits(next.reading.frame) { reading.frame = next.reading.frame }
+                node = next.node
+            }
+            add(kept, reading, isKept: true)
+        }
         // A search of a page finds what its frames show too.
         for list in pages.filter({ $0.reading.isChromium && !$0.visit.inWebContent }).flatMap({ source.lists($0.visit.node) }) {
             if let reading = read(list) { add(list, reading) }
@@ -53,14 +61,23 @@ struct Sections<Node: Hashable> {
     }
 
     private mutating func add(_ node: Node, _ reading: Reading<Node>, isKept: Bool = false) {
-        // The page that shows most of it, and of a page and its frame the frame.
-        func room(_ page: Candidate<Node>) -> (CGFloat, CGFloat) { (page.shown.intersection(reading.frame ?? .null).area, -page.shown.area) }
-        guard let frame = reading.frame, let page = pages.max(by: { room($0) < room($1) }), !found.contains(where: { $0.visit.node == node }) else { return }
+        guard isKept || fits(reading.frame), let frame = reading.frame, let page = page(of: frame), !found.contains(where: { $0.visit.node == node }) else { return }
         var visit = page.visit
         (visit.node, visit.clip, visit.inWebContent) = (node, page.shown, true)
         var section = Candidate(visit: visit, reading: reading, frame: frame, region: Region(.null, within: []))
         section.front = page.front
-        if isKept || isLarge(section.shown) && section.shown.width < page.shown.width * 0.95 { found.append(section) }
+        found.append(section)
+    }
+
+    /// The page that shows most of a frame, and of a page and one inside it the inner one.
+    private func page(of frame: CGRect) -> Candidate<Node>? {
+        func room(_ page: Candidate<Node>) -> (CGFloat, CGFloat) { (page.shown.intersection(frame).area, -page.shown.area) }
+        return pages.max { room($0) < room($1) }
+    }
+
+    private func fits(_ frame: CGRect?) -> Bool {
+        guard let frame, let page = page(of: frame)?.shown else { return false }
+        return isLarge(frame.intersection(page)) && frame.intersection(page).width < page.width * 0.95
     }
 
     private mutating func climb(from node: Node, to isWanted: (Reading<Node>) -> Bool) {

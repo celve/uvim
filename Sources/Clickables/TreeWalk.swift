@@ -144,7 +144,7 @@ public enum TreeWalk {
             section.cover(with: overlays)
             section.visible = section.region.pieces
             return section
-        }
+        }.filter { $0.isVisible || $0.visit.node == kept }
 
         // A call the deadline cut short looks like an element with nothing to say, even on the last one.
         if now() >= deadline { stats.stop = .budget }

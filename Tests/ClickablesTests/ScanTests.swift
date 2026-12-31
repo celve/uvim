@@ -113,6 +113,8 @@ func testSections() {
 
     let webKit = FixtureScan("webkit-sections", findsSections: true)
     precondition(Set(webKit.panes.keys) == ["view", "sidebar", "plain"], "a pane before the larger list in it, and no row: \(webKit.panes.keys.sorted())")
+    let lines = FixtureScan("webkit-sections", findsSections: true, keeping: "last lines").panes["last lines"]
+    precondition(lines?.visible == [CGRect(x: 300, y: 40, width: 300, height: 40)], "a chosen one with no box to stand for it, while some of it shows")
     precondition(webKit.calls.searches.isEmpty && webKit.panes["plain"]!.visible == [CGRect(x: 850, y: 40, width: 300, height: 760)])
 
     let slack = FixtureScan("../Corpus/slack", findsSections: true).scan.panes.filter(\.isSection).map(\.frame)
@@ -124,7 +126,9 @@ func testSections() {
     }
     let cover = Occluder(number: 1, window: CGRect(x: 0, y: 0, width: 240, height: 800), drawn: [CGRect(x: 0, y: 0, width: 240, height: 800)], unknown: [], isSameApp: false)
     precondition(FixtureScan("sections", occluders: [cover], page: .init(), findsSections: true).panes["rooms"] == nil, "a covered one is not listed")
-    precondition(FixtureScan("sections", page: .init(), findsSections: true, keeping: "card").panes["card"]?.isSection == true, "a chosen one is, whatever its size")
+    precondition(FixtureScan("sections", page: .init(), findsSections: true, keeping: "card").panes["card"]?.isSection == true, "a chosen one is, by the box around it")
+    let away = FixtureScan("sections", page: .init(), findsSections: true, keeping: "reply scrolled away").panes["reply scrolled away"]!
+    precondition(away.visible == [CGRect(x: 840, y: 40, width: 360, height: 300)], "or else by the box it was scrolled out of: \(away.visible)")
 }
 
 func testMissingPage() {
