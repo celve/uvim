@@ -92,7 +92,9 @@ public enum FieldProber {
         public let engine: Surface.Engine
         /// Read from the same round trip's DOM classes, once per bind.
         public let editor: String?
-        public var engageable: Bool { isTextual && !isSecure && isEnabled }
+        /// False in uvim's own windows, but for the practice field.
+        public let isAllowed: Bool
+        public var engageable: Bool { isTextual && !isSecure && isEnabled && isAllowed }
     }
 
     /// Whether uvim should engage at all. Conservative on purpose: only
@@ -113,7 +115,10 @@ public enum FieldProber {
             identifier: attributes.identifier,
             isWebElement: attributes.isWebElement,
             engine: attributes.isChromium ? .chromium : attributes.isWebElement ? .webkit : .appkit,
-            editor: Surface.editor(classes: attributes.classes)
+            editor: Surface.editor(classes: attributes.classes),
+            isAllowed: OwnWindow.engages(
+                pid: AX.ownerPID(of: element), own: ProcessInfo.processInfo.processIdentifier, identifier: attributes.identifier
+            )
         )
     }
 }

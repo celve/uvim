@@ -230,9 +230,10 @@ The menu is uvim's whole interface:
   on or off, and **Receive Beta Updates** offers betas as well as releases. A Debug build has none of
   these rows ([Updates](#updates)).
 - **uvim Help…** opens the Help window: **Get Started** checks off Accessibility and your
-  first command, **Keys** and **Icons** are a cheat sheet, and each links the [tutorial](docs/tutorial.md). It
-  opens by itself only at a launch without Accessibility, and on Get Started until setup is done. Opening uvim
-  while it runs, from Finder, Spotlight or Launchpad, shows it too, in case the menu bar hides uvim's icon.
+  first command, with a practice text to try it in, **Keys** and **Icons** are a cheat sheet, and each links the
+  [tutorial](docs/tutorial.md). It opens by itself only at a launch without Accessibility, and on Get Started until
+  setup is done. Opening uvim while it runs, from Finder, Spotlight or Launchpad, shows it too, in case the menu
+  bar hides uvim's icon. The practice text is the only field of uvim's own windows that uvim works in.
 
 uvim also stands aside while macOS has Secure Event Input on, as it does in a password field.
 
@@ -309,6 +310,8 @@ in the menu bar turns into a filled **f** for as long as it lasts.
   down and sideways wait for the gesture to come to rest, and a key after `G` or `gg` for the page, up to a quarter of a second. A gesture
   that begins on a frame that moves by itself can scroll that frame, and your own wheel or trackpad, used while you hold a key,
   can scroll the wrong pane.
+- When the pane you chose is a frame of a web page and is at its end, as after `G`, another `j` scrolls the page around it, as a
+  trackpad does there.
 - In native apps, the first scroll key after a trackpad swipe can do nothing if nothing glided on when your fingers lifted, and a
   second key soon after it too. Press it again. We have seen this with simulated swipes only.
 - The menu that `r` opens in some Electron apps, such as VS Code, appears at the pointer instead of the target.
@@ -586,12 +589,13 @@ uvim/
 │   │   │   Utils               #   share, simulated host, the learner's beliefs, the
 │   │   │                       #   field's reads, snapshot and capabilities, and what no
 │   │   │                       #   folder fits: an input method's pending letters, where
-│   │   │                       #   a command's keys go, the field typing reaches
+│   │   │                       #   a command's keys go, the field typing reaches, uvim's
+│   │   │                       #   own windows
 │   │   └── Runtime/            #   tap routing, AX execution, Controller, Diag, PasteboardLoan,
 │   │                           #   Beliefs (the beliefs file)
 │   └── App/                    # uvim app — composition root: UvimApp (the menu-bar
-│                               #   menu), HelpWindow (Get Started, Keys, Icons), its
-│                               #   AppModel, and Updater (Sparkle)
+│                               #   menu), HelpWindow (Get Started, Keys, Icons) and its
+│                               #   PracticeField, AppModel, and Updater (Sparkle)
 ├── Tests/
 │   ├── VimEngineTests/         # `make test`: the engine driven through Sim, as preconditions
 │   ├── ClickablesTests/        # `make test-clickables`: the walk and its rules on made-up windows (Fixtures/)

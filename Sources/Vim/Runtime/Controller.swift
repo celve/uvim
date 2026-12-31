@@ -105,6 +105,11 @@ public final class Controller {
         publishMode()
     }
 
+    /// uvim's own practice field was clicked, or gained or lost the focus.
+    public func practiceFieldActed() {
+        tracker.practiceFieldActed()
+    }
+
     /// The disable list changed (menu toggle): re-evaluate the binding now.
     public func refreshPolicy() {
         tracker.refreshPolicy()
@@ -165,6 +170,9 @@ public final class Controller {
 
     /// What the menu configures and names; its bundle ID keeps rows to their own app, since overlays bind across apps.
     public var boundSurface: Surface? { binding?.surface }
+
+    /// Whether the bound field is Help's practice text, the only one of uvim's own it may bind.
+    public var practiceFieldBound: Bool { binding?.pid == getpid() }
 
     /// A capability override changed (menu): rebuild the binding's profile
     /// now. Deliberately not `refreshPolicy` — its same-element

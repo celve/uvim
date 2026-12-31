@@ -11,15 +11,18 @@ final class HelpWindow: ObservableObject {
     @Published var tab = HelpTab.getStarted
     @Published private(set) var step = SetupStep.accessibility(.notGranted)
     @Published private(set) var normalKey = "Esc"
-    @Published private(set) var vimOn = true
+    /// The practice text's own mode as an icon: idle while the menu bar shows another app's field.
+    @Published private(set) var icon = MenuBarIcon.idle
+    /// Set at launch, so the practice field can tell the engine what nothing else reports of uvim's own window.
+    var practiceFieldActed: () -> Void = {}
     private var window: NSWindow?
 
     private init() {}
 
-    func update(step: SetupStep, normalKey: String, vimOn: Bool) {
+    func update(step: SetupStep, normalKey: String, icon: MenuBarIcon) {
         if step != self.step { self.step = step }
         if normalKey != self.normalKey { self.normalKey = normalKey }
-        if vimOn != self.vimOn { self.vimOn = vimOn }
+        if icon != self.icon { self.icon = icon }
     }
 
     /// Opens on Keys once setup is done, otherwise on Get Started, unless the caller names a tab.
@@ -52,6 +55,7 @@ final class HelpWindow: ObservableObject {
             },
             openInputMonitoring: { Self.openPrivacyPane("Privacy_ListenEvent") },
             openTutorial: { NSWorkspace.shared.open(Self.tutorialURL) },
+            practiceFieldActed: { [weak self] in self?.practiceFieldActed() },
             quit: { NSApplication.shared.terminate(nil) },
             close: { [weak self] in self?.window?.close() }
         )
@@ -67,6 +71,7 @@ struct HelpActions {
     var allowAccessibility: () -> Void
     var openInputMonitoring: () -> Void
     var openTutorial: () -> Void
+    var practiceFieldActed: () -> Void
     var quit: () -> Void
     var close: () -> Void
 }
@@ -75,14 +80,14 @@ private struct HelpRoot: View {
     @ObservedObject var help: HelpWindow
 
     var body: some View {
-        HelpView(step: help.step, normalKey: help.normalKey, vimOn: help.vimOn, tab: $help.tab, actions: help.actions)
+        HelpView(step: help.step, normalKey: help.normalKey, icon: help.icon, tab: $help.tab, actions: help.actions)
     }
 }
 
 struct HelpView: View {
     let step: SetupStep
     let normalKey: String
-    var vimOn = true
+    let icon: MenuBarIcon
     @Binding var tab: HelpTab
     let actions: HelpActions
 
@@ -99,11 +104,7 @@ struct HelpView: View {
 
             switch tab {
             case .getStarted:
-                if step == .done {
-                    SetUpView(normalKey: normalKey, openTutorial: actions.openTutorial, showKeys: { tab = .keys })
-                } else {
-                    ChecklistView(step: step, normalKey: normalKey, vimOn: vimOn, actions: actions)
-                }
+                ChecklistView(step: step, normalKey: normalKey, icon: icon, actions: actions, showKeys: { tab = .keys })
             case .keys: KeysView(normalKey: normalKey)
             case .icons: IconsView()
             }
@@ -129,16 +130,18 @@ struct HelpView: View {
 private struct ChecklistView: View {
     let step: SetupStep
     let normalKey: String
-    let vimOn: Bool
+    let icon: MenuBarIcon
     let actions: HelpActions
+    let showKeys: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Set up uvim").font(.headline)
-                    Text("Three steps, about a minute.").foregroundStyle(.secondary)
+                    Text(step == .done ? "You're set" : "Set up uvim").font(.headline)
+                    Text(step == .done ? "uvim works like this in other apps' text fields too." : "Three steps, about a minute.")
+                        .foregroundStyle(.secondary)
                 }
             }
             StepRow(number: 1, state: .done, title: "Install uvim") {}
@@ -147,36 +150,61 @@ private struct ChecklistView: View {
                     AccessibilityStep(standing: standing, actions: actions)
                 }
                 StepRow(number: 3, state: .todo, title: "Try your first command") {
-                    Text("Click in a text field and press \(normalKey).").foregroundStyle(.secondary)
+                    Text("Right here, in a practice field.").foregroundStyle(.secondary)
                 }
             } else {
                 StepRow(number: 2, state: .done, title: "Accessibility allowed") {}
-                StepRow(number: 3, state: .current, title: "Try your first command") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Click in a text field, such as a new TextEdit document, and press \(keyText(normalKey)). The menu-bar icon turns to **n** and keys become commands. \(keyText("i")) types again.")
-                            .foregroundStyle(.secondary)
-                        HStack(spacing: 8) {
-                            Image(systemName: MenuBarIcon.insert.symbolName)
-                            KeyCap(normalKey)
-                            Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                            Image(systemName: MenuBarIcon.normal.symbolName)
-                        }
-                        .font(.title3)
-                        .frame(maxWidth: .infinity)
-                        .padding(8)
-                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-                        if vimOn {
-                            Waiting("Waiting for Normal mode…")
-                        } else {
-                            Label {
-                                Text("Vim Mode is switched off, so keys only type. Switch on **Vim Mode** in uvim's menu first.")
-                            } icon: {
-                                Image(systemName: MenuBarIcon.off.symbolName).foregroundStyle(.orange)
-                            }
-                        }
-                    }
+                // One row before and after the first command, so the field keeps its text and caret as the step ticks.
+                StepRow(number: 3, state: step == .done ? .doneOpen : .current, title: "Try your first command") {
+                    PracticeStep(normalKey: normalKey, icon: icon, acted: actions.practiceFieldActed)
+                }
+                if step == .done {
+                    Card(symbol: "play.fill", title: "Next: the tutorial",
+                         detail: "Eleven short lessons in TextEdit, about 20 minutes.", go: "Open ↗", prominent: true,
+                         action: actions.openTutorial)
+                    Card(symbol: "command", title: "Or keep a cheat sheet",
+                         detail: "The essentials on one screen.", go: "Keys ›", prominent: false, action: showKeys)
                 }
             }
+        }
+    }
+}
+
+private struct PracticeStep: View {
+    let normalKey: String
+    let icon: MenuBarIcon
+    let acted: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            instruction.foregroundStyle(.secondary)
+            PracticeField(acted: acted)
+                .frame(height: 84)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.tertiary))
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: icon.symbolName).foregroundStyle(icon == .off ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
+                prompt
+            }
+            // Two lines always, so the window keeps its size as the mode changes.
+            .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
+        }
+    }
+
+    private var instruction: Text {
+        icon == .off
+            ? Text("First switch on **Vim Mode** in uvim's menu. Then click in the text below to try your first command.")
+            : Text("Click in the text below and press \(keyText(normalKey)). Keys become commands, and the menu-bar icon turns to **n**.")
+    }
+
+    private var prompt: Text {
+        switch icon {
+        case .off: Text("Vim Mode is switched off, so keys only type.")
+        case .permissionMissing, .idle, .navigation: Text("Waiting for a click in the text.")
+        case .insert: Text("Insert mode: keys type. Press \(keyText(normalKey)) for Normal mode.")
+        case .normal: Text("Normal mode: try \(keyText("w")) to move, \(keyText("x")) or \(keyText("dd")) to delete, \(keyText("u")) to undo. \(keyText("i")) types again.")
+        case .visual: Text("Visual mode: move to select, then \(keyText("d")) deletes. \(keyText(normalKey)) goes back.")
+        case .replace: Text("Replace mode: keys type over the text. \(keyText(normalKey)) goes back.")
         }
     }
 }
@@ -234,27 +262,6 @@ private struct SettingsPicture: View {
     }
 }
 
-private struct SetUpView: View {
-    let normalKey: String
-    let openTutorial: () -> Void
-    let showKeys: () -> Void
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 34)).foregroundStyle(.green)
-            Text("You're set").font(.headline)
-            Text("That **n** in the menu bar is Normal mode. \(keyText("i")) types again, \(keyText(normalKey)) comes back.")
-                .foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Card(symbol: "play.fill", title: "Next: the tutorial",
-                 detail: "Eleven short lessons in TextEdit, about 20 minutes.", go: "Open ↗", prominent: true,
-                 action: openTutorial)
-            Card(symbol: "command", title: "Or keep a cheat sheet",
-                 detail: "The essentials on one screen.", go: "Keys ›", prominent: false, action: showKeys)
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
 private struct Card: View {
     let symbol: String
     let title: String
@@ -284,7 +291,8 @@ private struct Card: View {
     }
 }
 
-private enum StepState { case done, current, todo }
+/// `doneOpen` is ticked with its detail still shown.
+private enum StepState { case done, doneOpen, current, todo }
 
 private struct StepRow<Detail: View>: View {
     let number: Int
@@ -295,7 +303,7 @@ private struct StepRow<Detail: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Group {
-                if state == .done {
+                if state == .done || state == .doneOpen {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                 } else {
                     Image(systemName: "\(number).circle").foregroundStyle(state == .current ? Color.accentColor : .secondary)
@@ -309,10 +317,10 @@ private struct StepRow<Detail: View>: View {
             Spacer(minLength: 0)
         }
         .padding(10)
-        .background(state == .current ? AnyShapeStyle(.background) : AnyShapeStyle(.clear),
+        .background(state == .current || state == .doneOpen ? AnyShapeStyle(.background) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: 10))
         .overlay {
-            if state == .current { RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary) }
+            if state == .current || state == .doneOpen { RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary) }
         }
         .opacity(state == .todo ? 0.55 : 1)
     }

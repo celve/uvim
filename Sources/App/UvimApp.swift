@@ -319,7 +319,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var navigatesFrontApp = false
     @Published private(set) var navigating = false
 
-    var icon: Icon {
+    var icon: Icon { icon(mode: mode) }
+
+    private func icon(mode: VimState.Mode?) -> Icon {
         Icon(
             navigating: navigating, vimEnabled: vimEnabled, permitted: accessibilityTrusted && tap == .installed,
             secureInput: secureInput, mode: mode
@@ -358,8 +360,8 @@ final class AppModel: ObservableObject {
             self?.mode = mode
             if mode == .normal && !Prefs.firstCommandDone {
                 Prefs.firstCommandDone = true
-                self?.syncHelp()
             }
+            self?.syncHelp()
         }
         // Its own channel, deliberately: mode changes do NOT ride every rebind
         // — publishMode early-returns when the indicator is unchanged, so
@@ -367,7 +369,9 @@ final class AppModel: ObservableObject {
         // describing the surface focus had left.
         controller.onBindingChange = { [weak self] in
             self?.refreshCapabilityRows()
+            self?.syncHelp()
         }
+        HelpWindow.shared.practiceFieldActed = { controller.practiceFieldActed() }
         controller.onModelGapsChange = { [weak self] in
             self?.refreshCapabilityRows()
         }
@@ -441,7 +445,7 @@ final class AppModel: ObservableObject {
                 handoverFailed: handoverFailed, firstCommandDone: Prefs.firstCommandDone
             ),
             normalKey: normalModeKey == .escape ? "Esc" : "⌃[",
-            vimOn: vimEnabled
+            icon: icon(mode: controller.practiceFieldBound ? mode : nil)
         )
     }
 
