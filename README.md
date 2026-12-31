@@ -298,6 +298,8 @@ in the menu bar turns into a filled **f** for as long as it lasts.
   does not scroll the page around it, or nothing. A section of another kind, VS Code's terminal among them, gets no label.
 - Without a choice, a section can take a scroll meant for the page around it, and there `d` and `u` move by half the page. The same goes
   for the page chosen by its label where sections fill it.
+- Safari gives a list the size of all it holds and leaves plain boxes out. There a label can stand beside a list that is wider than its
+  pane, a message list drawn as Slack's is moved by the page's label, and a chosen list that scrolls out of its pane gives up the choice.
 - A pane that panes inside it cover completely gets no label. If they, or another app's window, come to cover the pane you chose,
   uvim beeps and keeps your choice until some of it shows again.
 - In a web page, keys on a chosen pane that follow one another quickly act as one trackpad gesture, so a frame that passes does
