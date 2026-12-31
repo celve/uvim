@@ -32,6 +32,7 @@ public enum TreeWalk {
     static let overlayMargin: CGFloat = 80
 
     /// `occluders` are the windows above this one, front to back. Its own sheets and popovers may be among them.
+    /// `findsSections` adds those of its pages to `Scan.panes`, and the one that is `kept` whatever it is now.
     public static func scan<Node: Hashable>(
         from window: Node,
         source: NodeSource<Node>,
@@ -39,8 +40,10 @@ public enum TreeWalk {
         occluders: [Occluder] = [],
         epoch: UInt64 = 0,
         limits: ScanLimits = ScanLimits(),
+        findsSections: Bool = false,
+        keeping kept: Node? = nil,
         deadline: ContinuousClock.Instant,
-        now: () -> ContinuousClock.Instant = { .now }
+        now: @escaping () -> ContinuousClock.Instant = { .now }
     ) -> Scan<Node> {
         let start = now()
         var stats = Scan<Node>.Stats()
@@ -50,6 +53,7 @@ public enum TreeWalk {
         var overlays: [Overlay] = []
         var rows: [OutlineRow] = []
         var seen: Set<Node> = [window]
+        var inPages: [(visit: Visit<Node>, reading: Reading<Node>)] = []
         var isStandard = false, isChromium = false, hasPage = false
         let display = screens.reduce(CGRect.null) { $0.union($1) }
         var pending: ArraySlice = [Visit(node: window, depth: 0, clip: display)]
@@ -117,6 +121,7 @@ public enum TreeWalk {
                     }
                 }
             }
+            if findsSections, visit.inWebContent { inPages.append((visit, reading)) }
             // A scroll bar's buttons page and nudge it; the scroll area is the target.
             if reading.role == "AXScrollBar" { continue }
             if below.depth > limits.depth {
@@ -127,6 +132,16 @@ public enum TreeWalk {
                 below.node = child
                 if below.overlay == nil { pending.append(below) } else { pendingInOverlays.append(below) }
             }
+        }
+
+        // After the walk, so that a stop costs no target.
+        let sections: [Candidate<Node>] = !findsSections ? [] : Sections(in: areas, seen: inPages, keeping: kept, source: source, expired: { now() >= deadline }).found.map { found in
+            var section = found
+            section.region = Region(section.frame.intersection(section.visit.clip), within: screens)
+            for cover in occluders[..<section.front].flatMap(\.drawn) { section.region.subtract(cover) }
+            section.cover(with: overlays)
+            section.visible = section.region.pieces
+            return section
         }
 
         // A call the deadline cut short looks like an element with nothing to say, even on the last one.
@@ -146,8 +161,9 @@ public enum TreeWalk {
         }
         let targets = Deduplication.targets(among: found)
         let scrollers = Deduplication.scrollers(among: areas)
+        let panes = findsSections ? Deduplication.panes(scrollers, sections) : []
         stats.elapsed = start.duration(to: now())
-        return Scan(window: windowFrame, epoch: epoch, targets: targets, areas: scrollers, stats: stats)
+        return Scan(window: windowFrame, epoch: epoch, targets: targets, areas: scrollers, panes: panes, stats: stats)
     }
 
     /// Repeats a `walk` until it finds the page a Chromium window holds, or `pause` says that time is up.
@@ -277,7 +293,7 @@ struct Candidate<Node> {
 }
 
 extension Scan {
-    init(window: CGRect, epoch: UInt64, targets: [Candidate<Node>], areas: [Candidate<Node>], stats: Stats) {
+    init(window: CGRect, epoch: UInt64, targets: [Candidate<Node>], areas: [Candidate<Node>], panes: [Candidate<Node>] = [], stats: Stats) {
         func clickable(_ target: Candidate<Node>, at index: Int) -> Clickable {
             Clickable(
                 id: ClickableID(epoch: epoch, index: index), frame: target.frame, hitPoint: target.region.hitPoint, kind: target.kind,
@@ -285,15 +301,17 @@ extension Scan {
                 inWebContent: target.visit.inWebContent
             )
         }
-        let places = targets.indices, all = targets + areas
+        func scroller(_ area: Candidate<Node>, at index: Int, isSection: Bool = false) -> ScrollArea {
+            ScrollArea(
+                id: ClickableID(epoch: epoch, index: index), frame: area.frame, visible: area.visible, hitPoint: area.region.hitPoint, isSection: isSection
+            )
+        }
+        let places = targets.indices, sections = panes.dropFirst(areas.count), all = targets + areas + sections
         self.init(
             window: window, epoch: epoch,
             clickables: places.filter { targets[$0].winner == nil }.map { clickable(targets[$0], at: $0) },
-            scrollAreas: areas.enumerated().map { index, area in
-                ScrollArea(
-                    id: ClickableID(epoch: epoch, index: targets.count + index), frame: area.frame, visible: area.visible, hitPoint: area.region.hitPoint
-                )
-            },
+            scrollAreas: areas.enumerated().map { scroller($1, at: targets.count + $0) },
+            panes: panes.enumerated().map { scroller($1, at: targets.count + $0, isSection: $0 >= areas.count) },
             standIns: Dictionary(uniqueKeysWithValues: places.compactMap { place in
                 targets[place].winner.map { ($0, clickable(targets[place], at: place)) }
             }),

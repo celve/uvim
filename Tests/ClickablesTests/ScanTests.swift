@@ -98,6 +98,28 @@ func testPageSearch() {
     precondition(webKit.calls.searches.isEmpty && webKit.targets == FixtureScan("wrapped-pages").targets, "only Chromium's pages are searched")
 }
 
+/// A chat like Slack's: rooms, a message list drawn as nothing below the page with its rows above it, a thread, code and a frame.
+func testSections() {
+    let sections: Set = ["rooms", "messages box", "people", "thread box", "code", "frame table"], all = sections.union(["view", "frame"])
+    let plain = FixtureScan("sections", page: .init()), chat = FixtureScan("sections", page: .init(), findsSections: true)
+    precondition(Set(chat.panes.keys) == all, "each part of a page once, no row and no message: \(chat.panes.keys.sorted())")
+    precondition(chat.scan.panes.map(\.isSection) == [false, false] + sections.map { _ in true }, "the pages first")
+    precondition(plain.panes.isEmpty && plain.calls.searches == ["page"], "nothing is asked for a scan that wants none")
+    precondition(chat.targets == plain.targets && chat.scrollAreas == plain.scrollAreas && chat.scan.clickables == plain.scan.clickables, "and the rest is the same")
+    precondition(Array(chat.calls.read.prefix(plain.calls.read.count)) == plain.calls.read, "sections come after all else")
+    precondition(chat.scrollAreas["view"]!.hitPoint == CGPoint(x: 600, y: 420) && chat.panes["view"]!.hitPoint == CGPoint(x: 540, y: 650), "the page is hit beside them: \(chat.scrollAreas["view"]!.hitPoint) \(chat.panes["view"]!.hitPoint)")
+    let walked = FixtureScan("sections", page: .init(isSearched: false), findsSections: true)
+    precondition(Set(walked.panes.keys).isSuperset(of: all.subtracting(["messages box"])), "a walk finds them too: \(walked.panes.keys.sorted())")
+
+    for stop in plain.calls.count...chat.calls.count {
+        let cut = FixtureScan("sections", stopAfter: stop, page: .init(), findsSections: true)
+        precondition(cut.scan.stats.stop == .budget && cut.targets == plain.targets && Set(cut.panes.keys).isSubset(of: all.union(["tall message", "next message", "thread"])), "a stop loses sections only")
+    }
+    let cover = Occluder(number: 1, window: CGRect(x: 0, y: 0, width: 240, height: 800), drawn: [CGRect(x: 0, y: 0, width: 240, height: 800)], unknown: [], isSameApp: false)
+    precondition(FixtureScan("sections", occluders: [cover], page: .init(), findsSections: true).panes["rooms"] == nil, "a covered one is not listed")
+    precondition(FixtureScan("sections", page: .init(), findsSections: true, keeping: "card").panes["card"]?.isSection == true, "a chosen one is, whatever its size")
+}
+
 func testMissingPage() {
     let page = FixtureScan("chromium-page").scan, building = FixtureScan("chromium-page", page: .init(isBuilding: true)).scan
     let dialog = FixtureScan("chromium-dialog").scan
@@ -215,6 +237,8 @@ func testOverlays() {
     precondition(windows([11, 12, 13, nil], confirmed: 15) == (true, [[11], [12], [15]]), "a window without one has the one that is confirmed")
     precondition(windows([11, 12, 13, nil], confirmed: nil) == (false, [[11], [12], []]), "and none when none is")
     precondition(behind.scan.windows(of: behind.targets["far button"]!.id) == nil, "a scan without a list of windows says so")
+    var scrolls = FixtureScan("panes").scan
+    precondition(scrolls.clickables.isEmpty && !scrolls.identify([nil, nil]) { _, _ in nil }, "a scroll area's window is asked for too")
     let inFront = FixtureScan("popover", occluders: [panel, menu, popover])
     inFront.reject(["popover button", "beside the popover"], "a window in front of a popover covers it")
     precondition(inFront.scrollAreas["popover scroll"] == nil, "and its scroll areas")

@@ -51,7 +51,8 @@ extension Fixture {
     }
 
     public var source: NodeSource<String> {
-        NodeSource(
+        let parents = Dictionary(elements.flatMap { name, element in (element.children ?? []).map { ($0, name) } }) { first, _ in first }
+        var source = NodeSource<String>(
             read: { name in
                 let element = elements[name]
                 return Reading(
@@ -62,5 +63,7 @@ extension Fixture {
             actions: { elements[$0]?.actions ?? [] },
             isFocusable: { elements[$0]?.focusable ?? false }
         )
+        source.parent = { parents[$0] }
+        return source
     }
 }

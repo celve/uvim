@@ -115,7 +115,7 @@ extension Scan {
     /// Keeps the number of each window above, front to back, and of the scanned one. Where that is nil, `confirm` tells it from an element there and its point.
     /// False when that left something found in a window without a number.
     mutating func identify(_ numbers: [Int?], confirm: (Node, CGPoint) -> Int?) -> Bool {
-        let points = clickables.map { ($0.id.index, $0.hitPoint) } + scrollAreas.map { ($0.id.index, $0.hitPoint) }
+        let points = clickables.map { ($0.id.index, $0.hitPoint) } + (scrollAreas + panes).map { ($0.id.index, $0.hitPoint) }
         let told = numbers.enumerated().map { front, number in
             number ?? points.first { fronts[$0.0] == front }.flatMap { confirm(nodes[$0.0], $0.1) }
         }
@@ -138,6 +138,7 @@ extension Scan {
             return standIns[target.id.index].flatMap { isCovered($0.id, $0.hitPoint) ? nil : $0 }
         }.sorted { $0.id.index < $1.id.index }
         scrollAreas.removeAll { isCovered($0.id, $0.hitPoint) }
+        panes.removeAll { isCovered($0.id, $0.hitPoint) }
         stats.unchecked = unchecked
         if stats.stop == .complete, let shortage = hits.shortage { stats.stop = shortage == .budget ? .budget : .hitCap }
     }

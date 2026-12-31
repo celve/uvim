@@ -30,6 +30,8 @@ public struct ScrollArea: Identifiable, Equatable, Sendable {
     /// What shows of it, scroll areas inside it included, as rectangles that do not overlap.
     public let visible: [CGRect]
     public let hitPoint: CGPoint
+    /// Whether it is a part of a page that is no frame, so that nothing says it scrolls.
+    public var isSection = false
 }
 
 public struct Scan<Node> {
@@ -75,6 +77,8 @@ public struct Scan<Node> {
     /// In the order the walk met them.
     public internal(set) var clickables: [Clickable]
     public internal(set) var scrollAreas: [ScrollArea]
+    /// What the user can choose among: the scroll areas, and after them the sections of pages; none unless the scan looks for those.
+    public internal(set) var panes: [ScrollArea]
     /// What gave way to a target, by the target's index.
     let standIns: [Int: Clickable]
     public internal(set) var stats: Stats

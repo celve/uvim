@@ -61,6 +61,24 @@ enum Deduplication {
         return separate(found, kept: kept, by: \.scroller).compactMap { $0 }
     }
 
+    /// The scroll areas and then the sections, each hit where no section or frame inside it is, or as before where that leaves no room.
+    static func panes<Node>(_ areas: [Candidate<Node>], _ sections: [Candidate<Node>]) -> [Candidate<Node>] {
+        let shown = sections.filter(\.isVisible)
+        func extent(_ pane: Candidate<Node>) -> CGRect { pane.visible.reduce(.null) { $0.union($1) } }
+        func isInside(_ inner: Candidate<Node>, _ outer: Candidate<Node>) -> Bool {
+            extent(outer).insetBy(dx: -1, dy: -1).contains(extent(inner)) && extent(inner).area < extent(outer).area
+        }
+        return areas.map { area in
+            var clear = area
+            for section in shown where isInside(section, area) { clear.region.subtract(extent(section)) }
+            return clear.region.isTargetable ? clear : area
+        } + shown.compactMap { section in
+            var clear = section
+            for area in areas where isInside(area, section) { clear.region.subtract(extent(area)) }
+            return clear.region.isTargetable ? clear : nil
+        }
+    }
+
     /// Moves each hit point off what is kept inside its element; nil for one that is not kept or has no room left.
     private static func separate<Node>(
         _ found: [Candidate<Node>], kept: [Bool], by ancestor: KeyPath<Visit<Node>, Int?>

@@ -6,6 +6,7 @@ struct FixtureScan {
     let scan: Scan<String>
     private(set) var targets: [String: Clickable] = [:]
     private(set) var scrollAreas: [String: ScrollArea] = [:]
+    private(set) var panes: [String: ScrollArea] = [:]
     let calls: Calls
 
     final class Calls {
@@ -34,7 +35,8 @@ struct FixtureScan {
     }
 
     /// The deadline passes during the call numbered `stopAfter`.
-    init(_ name: String, limits: ScanLimits = ScanLimits(), stopAfter: Int? = nil, occluders: [Occluder]? = nil, page: Page? = nil) {
+    init(_ name: String, limits: ScanLimits = ScanLimits(), stopAfter: Int? = nil, occluders: [Occluder]? = nil, page: Page? = nil,
+         findsSections: Bool = false, keeping kept: String? = nil) {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/\(name).json")
         let whole = try! Fixture(json: Data(contentsOf: file)), fixture = page.map(whole.showing) ?? whole
         let calls = Calls()
@@ -52,15 +54,18 @@ struct FixtureScan {
                 count: { calls.counted.append($0); return page.count($0, fixture.search(from: $0).count) }
             )
         }
+        source.parent = { calls.count += 1; return fixture.source.parent($0) }
+        source.lists = { calls.searches.append("lists in \($0)"); return fixture.search(from: $0, for: ["AXList"]) }
         let start = ContinuousClock.now
         scan = TreeWalk.scan(
             from: fixture.root, source: source, screens: fixture.screens, occluders: occluders ?? fixture.occluders, epoch: 7,
-            limits: limits, deadline: start + .seconds(1),
+            limits: limits, findsSections: findsSections, keeping: kept, deadline: start + .seconds(1),
             now: { stopAfter.map { calls.count >= $0 } == true ? start + .seconds(1) : start }
         )
         self.calls = calls
         for target in scan.clickables { targets[scan.node(target.id)!] = target }
         for area in scan.scrollAreas { scrollAreas[scan.node(area.id)!] = area }
+        for pane in scan.panes { panes[scan.node(pane.id)!] = pane }
     }
 
     func expect(_ names: Set<String>, _ rule: String) {
@@ -90,11 +95,13 @@ private extension Fixture {
         return fixture
     }
 
-    /// What Chromium's search finds from an element down, itself included when it matches: what takes focus or has one of these roles, if it shows.
-    func search(from name: String, within page: CGRect? = nil) -> [String] {
+    static let targetRoles = ["AXLink", "AXButton", "AXPopUpButton", "AXTextField", "AXTextArea", "AXWebArea", "AXImage", "AXHeading", "AXTable"]
+
+    /// What Chromium's search finds from an element down, itself included when it matches, if it shows: one of these roles, or for all targets what takes focus too.
+    func search(from name: String, for roles: [String] = Self.targetRoles, within page: CGRect? = nil) -> [String] {
         let element = elements[name]!, page = page ?? elements["page"]!.frame!
-        let roles = ["AXLink", "AXButton", "AXPopUpButton", "AXTextField", "AXOutline", "AXWebArea", "AXImage", "AXHeading", "AXTable"]
-        let matches = roles.contains(element.role ?? "") || element.focusable == true
-        return (matches && element.frame!.intersects(page) ? [name] : []) + (element.children ?? []).flatMap { search(from: $0, within: page) }
+        let takesFocus = element.focusable == true || element.subrole == "AXOutlineRow"
+        let matches = roles.contains(element.role ?? "") || roles == Self.targetRoles && takesFocus
+        return (matches && element.frame!.intersects(page) ? [name] : []) + (element.children ?? []).flatMap { search(from: $0, for: roles, within: page) }
     }
 }

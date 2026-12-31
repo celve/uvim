@@ -248,7 +248,7 @@ Click and scroll with the keyboard. It is off until you choose **Keyboard Naviga
 | `F` | The same with a ⌘-click, which opens a link in a new tab |
 | `r` `D` | The same with a right click, or a double click |
 | ⌃\ | Starts [NAV](#nav), where all these keys work inside a text field too |
-| `s` | Labels the panes uvim can scroll. Type a label to choose one for all the scroll keys |
+| `s` | Labels the panes uvim can scroll, a web page's lists, editors and sidebars too. Type a label to choose one for all the scroll keys |
 | `j` `k` `h` `l` | Scroll down, up, left and right |
 | `d` `u` | Scroll half a page down and up |
 | `gg` `G` | Scroll to the top and to the bottom |
@@ -293,8 +293,11 @@ in the menu bar turns into a filled **f** for as long as it lasts.
 - Where uvim finds that another window, or a card or menu of the page itself, covers a target, it does not
   click the cover: `f` works there in Safari and most native apps, and does nothing in Chromium pages. It can miss a
   cover drawn inside a native window, or one that a slow page has only just drawn.
-- `s` labels frames of a web page, not the sections that scroll without being one, as many sidebars do. Such a section
-  can take a scroll meant for the page around it, and there `d` and `u` move by half the page.
+- In a web page or web app, `s` labels frames, and also the lists, trees, tables, code editors and focusable groups that are
+  at least 120 by 90 points and narrower than the page, the outer one of two. No attribute says which of these scroll: keys on one that
+  does not scroll the page around it, or nothing. A section of another kind, VS Code's terminal among them, gets no label.
+- Without a choice, a section can take a scroll meant for the page around it, and there `d` and `u` move by half the page. The same goes
+  for the page chosen by its label where sections fill it.
 - A pane that panes inside it cover completely gets no label. If they, or another app's window, come to cover the pane you chose,
   uvim beeps and keeps your choice until some of it shows again.
 - In a web page, keys on a chosen pane that follow one another quickly act as one trackpad gesture, so a frame that passes does
@@ -563,7 +566,7 @@ uvim/
 │   │                           #   CapabilitySeeds), SecureInput, LoginItem, Log.
 │   │                           #   NO Keychain in uvim's copy.
 │   ├── Clickables/             # Clickables framework (→ Core) — a window's visible click
-│   │                           #   targets and scroll areas, from a tree of AX nodes (pure)
+│   │                           #   targets, scroll areas and pages' sections, from a tree of AX nodes (pure)
 │   │   └── Runtime/            #   ClickableScanner: scans an app's focused window off the main thread
 │   ├── Overlay/                # Overlay framework (AppKit only) — short labels over every app's
 │   │                           #   windows; LabelLayout and LabelMotion say where and how (pure)

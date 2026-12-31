@@ -32,7 +32,11 @@ public actor ClickableScanner {
     /// Nil when the app has no focused window, or when the task was cancelled before its turn; an app that never answered gets an empty scan that stopped on its budget.
     /// Its first scan makes a Chromium or Electron app build its pages' trees. A scan waits within its budget for a page that is not there yet,
     /// and `lacksPage` says it ended without one. An Electron app takes 2 s more to tell what only a script makes clickable.
-    public func scan(pid: pid_t? = nil, budget: Duration = .milliseconds(120), limits: ScanLimits = ScanLimits()) -> Scan<ElementHandle>? {
+    /// `findsSections` fills `Scan.panes`, with the pane that is `kept` among them for as long as it shows.
+    public func scan(
+        pid: pid_t? = nil, budget: Duration = .milliseconds(120), limits: ScanLimits = ScanLimits(),
+        findsSections: Bool = false, keeping kept: ElementHandle? = nil
+    ) -> Scan<ElementHandle>? {
         guard !Task.isCancelled else { return nil }
         let start = ContinuousClock.now
         let epoch = epoch.withLock { $0 += 1; return $0 }
@@ -67,7 +71,8 @@ public actor ClickableScanner {
             scan = TreeWalk.untilPage {
                 TreeWalk.scan(
                     from: ElementHandle(element: window.element), source: source.nodes, screens: screens,
-                    occluders: occluders ?? [], epoch: epoch, limits: limits, deadline: reader.deadline
+                    occluders: occluders ?? [], epoch: epoch, limits: limits,
+                    findsSections: findsSections, keeping: kept, deadline: reader.deadline
                 )
             } pause: {
                 if reader.pastDeadline { return false }

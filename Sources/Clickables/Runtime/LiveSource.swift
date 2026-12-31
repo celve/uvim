@@ -27,6 +27,11 @@ final class LiveSource {
         "AXVisibleOnly": true, "AXDirection": "AXDirectionNext", "AXResultsLimit": -1,
     ] as CFDictionary
 
+    /// Lists alone, and only when the user picks a pane, so that what `f` labels stays as it is.
+    private static let listSearch = [
+        "AXSearchKey": ["AXListSearchKey"], "AXVisibleOnly": true, "AXDirection": "AXDirectionNext", "AXResultsLimit": -1,
+    ] as CFDictionary
+
     /// More children than this are worth a call to learn which show.
     private static let longList = 64
 
@@ -41,7 +46,7 @@ final class LiveSource {
     init(reader: AXReader) { self.reader = reader }
 
     var nodes: NodeSource<ElementHandle> {
-        NodeSource(
+        var source = NodeSource<ElementHandle>(
             read: { [self] node in
                 timed(\.readTime) {
                     let batch = batch(Self.attributes, of: node.element)
@@ -58,10 +63,15 @@ final class LiveSource {
             { [self] page in (search("AXUIElementsForSearchPredicate", of: page) as? [AXUIElement])?.map(ElementHandle.init) },
             count: { [self] result in search("AXUIElementCountForSearchPredicate", of: result) as? Int }
         )
+        source.parent = { [self] node in timed(\.readTime) { batch([kAXParentAttribute], of: node.element).element(0) }.map(ElementHandle.init) }
+        source.lists = { [self] page in
+            (search("AXUIElementsForSearchPredicate", Self.listSearch, of: page) as? [AXUIElement] ?? []).map(ElementHandle.init)
+        }
+        return source
     }
 
-    private func search(_ attribute: String, of node: ElementHandle) -> AnyObject? {
-        call(\.readTime) { reader.answer(attribute, to: Self.pageSearch, of: node.element) }
+    private func search(_ attribute: String, _ query: CFDictionary = LiveSource.pageSearch, of node: ElementHandle) -> AnyObject? {
+        call(\.readTime) { reader.answer(attribute, to: query, of: node.element) }
     }
 
     /// Asks an Electron app to say which elements of its pages react to a click; no other app has the attribute.
