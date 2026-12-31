@@ -21,8 +21,6 @@ struct Region {
         return pieces.max { $0.area < $1.area }?.middle ?? middle
     }
 
-    mutating func keep(_ part: CGRect) { pieces = pieces.map { $0.intersection(part) }.filter { !$0.isEmpty } }
-
     mutating func subtract(_ cover: CGRect) {
         pieces = pieces.flatMap { piece -> [CGRect] in
             let hole = piece.intersection(cover)

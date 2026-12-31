@@ -128,43 +128,31 @@ func testSections() {
     let cover = Occluder(number: 1, window: CGRect(x: 0, y: 0, width: 240, height: 800), drawn: [CGRect(x: 0, y: 0, width: 240, height: 800)], unknown: [], isSameApp: false)
     precondition(FixtureScan("sections", occluders: [cover], page: .init(), findsSections: true).panes["rooms"] == nil, "a covered one is not listed")
 
-    func kept(_ name: String, hitAt point: CGPoint, only: [String]? = nil) -> ScrollArea? {
-        FixtureScan("sections", page: .init(only: only), findsSections: true, keeping: name, hitAt: point).panes[name]
+    func keeping(_ name: String, only: [String]? = nil, changed: (inout [String: Fixture.Element]) -> Void = { _ in }) -> (pane: ScrollArea?, isAway: Bool) {
+        let kept = FixtureScan("sections", page: .init(only: only), findsSections: true, keeping: name, changed: changed)
+        return (kept.panes[name], kept.scan.stats.isKeptAway)
     }
-    precondition(kept("card", hitAt: .zero)?.hitPoint == CGPoint(x: 1020, y: 530), "a chosen one that has shrunk is hit where it is, not beside it")
-    precondition(kept("thread", hitAt: .zero) != nil, "and stays when a larger one has come around it")
-    let inThread = CGPoint(x: 1000, y: 150)
-    let away = kept("reply scrolled away", hitAt: inThread)
-    precondition(away?.hitPoint == inThread && away?.visible == [CGRect(x: 840, y: 40, width: 360, height: 300)], "one scrolled out of its pane, where it was hit")
-    precondition(kept("reply scrolled away", hitAt: CGPoint(x: 1000, y: 400)) == nil, "but nowhere outside that pane")
-    precondition(kept("folded list", hitAt: inThread) == nil, "and not one that was folded where it stood")
-    for gone in ["frame table", "reply scrolled away"] { precondition(kept(gone, hitAt: inThread, only: ["rooms box"]) == nil, "nor one of a page that is gone") }
-
-    /// The thread box is squeezed out of view where it was hit, and `other` has grown over its place.
-    func squeezed(role: String, under other: String, in box: String = "dock") -> FixtureScan {
-        FixtureScan("sections", page: .init(), findsSections: true, keeping: "thread box", hitAt: CGPoint(x: 1020, y: 190)) {
+    precondition(keeping("card").pane?.hitPoint == CGPoint(x: 1020, y: 530), "a chosen one that has shrunk is hit where it is, not beside it")
+    precondition(keeping("thread").pane != nil && !keeping("thread").isAway, "and stays when a larger one has come around it")
+    for name in ["reply scrolled away", "folded list"] {
+        precondition(keeping(name) == (nil, true), "one out of view is hit nowhere, and is not gone")
+    }
+    for gone in ["frame table", "reply scrolled away"] { precondition(keeping(gone, only: ["rooms box"]) == (nil, false), "one of a page that is gone is") }
+    for (role, other, frame) in [
+        ("AXGroup", "code", CGRect(x: 840, y: 41, width: 360, height: 459)), ("AXList", "code", CGRect(x: 840, y: 41, width: 360, height: 459)),
+        ("AXList", "frame", CGRect(x: 840, y: 41, width: 360, height: 459)), ("AXList", "frame", CGRect(x: 0, y: 40, width: 1200, height: 760)),
+    ] {
+        let squeezed = keeping("thread box") {
             $0["thread box"]!.role = role
             $0["thread box"]!.focusable = role == "AXGroup"
             $0["thread box"]!.children = []
             $0["thread box"]!.frame = CGRect(x: 840, y: 40, width: 360, height: 1)
-            for name in [other, "lines"] { $0[name]!.frame = CGRect(x: 840, y: 41, width: 360, height: 459) }
-            $0["dock"]!.focusable = box != "dock"
+            for name in [other, "lines"] { $0[name]!.frame = frame }
         }
+        precondition(squeezed == (nil, true), "nothing stands for one whose place another pane has taken")
     }
-    for scan in [squeezed(role: "AXGroup", under: "code"), squeezed(role: "AXList", under: "code"), squeezed(role: "AXList", under: "frame")] {
-        precondition(scan.panes["thread box"] == nil && scan.scan.stats.isKeptBlocked, "no box stands for one whose place another pane has taken")
-    }
-    let group = FixtureScan("sections", page: .init(), findsSections: true, keeping: "thread box", hitAt: CGPoint(x: 1020, y: 190)) {
-        $0["thread box"]!.children = []
-        $0["thread box"]!.frame = CGRect(x: 840, y: 40, width: 360, height: 1)
-    }
-    precondition(group.panes["thread box"] == nil && !group.scan.stats.isKeptBlocked, "and none for anything but a list")
-    let hidden = squeezed(role: "AXList", under: "code", in: "a dock that takes the focus")
-    precondition(hidden.panes["code"] != nil && hidden.scan.stats.isKeptBlocked, "also where that box would be a section itself")
-    let beside = FixtureScan("sections", page: .init(), findsSections: true, keeping: "reply scrolled away", hitAt: inThread)
-    precondition(beside.panes["thread"] != nil && !beside.scan.stats.isKeptBlocked, "a plain list beside it is of the same pane, and keeps its label")
-    let focusable = FixtureScan("sections", page: .init(), findsSections: true, keeping: "reply scrolled away", hitAt: inThread) { $0["thread"]!.focusable = true }
-    precondition(focusable.panes["reply scrolled away"] == nil && focusable.scan.stats.isKeptBlocked, "one that takes the focus is a pane of its own")
+    let above = FixtureScan("webkit-sections", findsSections: true, keeping: "last lines") { $0["last lines"]!.frame!.origin.y = -500 }
+    precondition(above.panes["last lines"] == nil && !above.scan.stats.isKeptAway, "WebKit's gives up the choice")
 }
 
 func testMissingPage() {

@@ -36,7 +36,7 @@ struct FixtureScan {
 
     /// The deadline passes during the call numbered `stopAfter`.
     init(_ name: String, limits: ScanLimits = ScanLimits(), stopAfter: Int? = nil, occluders: [Occluder]? = nil, page: Page? = nil,
-         findsSections: Bool = false, keeping kept: String? = nil, hitAt point: CGPoint = .zero, changed: (inout [String: Fixture.Element]) -> Void = { _ in }) {
+         findsSections: Bool = false, keeping kept: String? = nil, changed: (inout [String: Fixture.Element]) -> Void = { _ in }) {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/\(name).json")
         var whole = try! Fixture(json: Data(contentsOf: file))
         changed(&whole.elements)
@@ -61,7 +61,7 @@ struct FixtureScan {
         let start = ContinuousClock.now
         scan = TreeWalk.scan(
             from: fixture.root, source: source, screens: fixture.screens, occluders: occluders ?? fixture.occluders, epoch: 7,
-            limits: limits, findsSections: findsSections, keeping: kept.map { ($0, point) }, deadline: start + .seconds(1),
+            limits: limits, findsSections: findsSections, keeping: kept, deadline: start + .seconds(1),
             now: { stopAfter.map { calls.count >= $0 } == true ? start + .seconds(1) : start }
         )
         self.calls = calls

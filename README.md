@@ -300,9 +300,10 @@ in the menu bar turns into a filled **f** for as long as it lasts.
   for the page chosen by its label where sections fill it.
 - Safari gives a list the size of all it holds and leaves plain boxes out. There a label can stand beside a list that is wider than its
   pane, a message list drawn as Slack's is moved by the page's label, and a chosen list that scrolls out of its pane gives up the choice.
+- In Chrome and Electron, a chosen list can scroll out of view with the pane around it, as the first of a sidebar's lists does at `G`.
+  The scroll keys then only beep, `gg` too, until it shows again or you choose with `s`.
 - A pane that panes inside it cover completely gets no label. If they, or another app's window, come to cover the pane you chose,
   uvim beeps and keeps your choice until some of it shows again.
-  It cannot tell when something that gets no label itself has grown over the chosen pane; that then takes the scroll.
 - In a web page, keys on a chosen pane that follow one another quickly act as one trackpad gesture, so a frame that passes does
   not catch them. A page can then bounce at its ends, and a `k` typed in the bounce can do little. `G`, `gg` and a turn between up or
   down and sideways wait for the gesture to come to rest, and a key after `G` or `gg` for the page, up to a quarter of a second. A gesture
