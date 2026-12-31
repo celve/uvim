@@ -302,6 +302,7 @@ in the menu bar turns into a filled **f** for as long as it lasts.
   pane, a message list drawn as Slack's is moved by the page's label, and a chosen list that scrolls out of its pane gives up the choice.
 - A pane that panes inside it cover completely gets no label. If they, or another app's window, come to cover the pane you chose,
   uvim beeps and keeps your choice until some of it shows again.
+  It cannot tell when something that gets no label itself has grown over the chosen pane; that then takes the scroll.
 - In a web page, keys on a chosen pane that follow one another quickly act as one trackpad gesture, so a frame that passes does
   not catch them. A page can then bounce at its ends, and a `k` typed in the bounce can do little. `G`, `gg` and a turn between up or
   down and sideways wait for the gesture to come to rest, and a key after `G` or `gg` for the page, up to a quarter of a second. A gesture
