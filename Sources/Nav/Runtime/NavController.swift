@@ -46,8 +46,8 @@ public final class NavController {
 
     /// The scan whose scroll areas are in use, and when a key last used them.
     private var areas: (pid: pid_t, scan: Scan<ElementHandle>, usedAt: ContinuousClock.Instant)?
-    /// `isWeb`: a pane of AppKit's takes no gestures, which move it by the wrong distance while the pointer is elsewhere.
-    private var choice: (window: ElementHandle, pane: ElementHandle, isWeb: Bool, isSection: Bool)?
+    /// `page`: what a web pane shows, a section itself, nil for one of AppKit's, which gestures move by the wrong distance while the pointer is elsewhere.
+    private var choice: (window: ElementHandle, pane: ElementHandle, page: AXUIElement?, isSection: Bool)?
     private var windowObserver: AXObserver?
     /// The gesture that scroll keys on the chosen pane share while they come one soon after another, and what ends it.
     private var burst: (spot: ScrollSpot, way: NavReducer.Scroll.Way, end: Task<Void, Never>)?
@@ -358,9 +358,10 @@ public final class NavController {
         guard let shown, let window = shown.scan.root else { return }
         let area = shown.scan.panes[index]
         guard let pane = shown.scan.node(area.id) else { return }
-        let reader = AXReader(deadline: .now + .milliseconds(50), messagingTimeout: 0.05), row = reader.attributes([kAXRoleAttribute, kAXChildrenAttribute], of: pane.element)
-        let page = row.elements(1)?.first.map { reader.attributes([kAXRoleAttribute], of: $0).string(0) }
-        choice = (window, pane, area.isSection || row.string(0) == "AXWebArea" || page == "AXWebArea", area.isSection)
+        let reader = AXReader(deadline: .now + .milliseconds(50), messagingTimeout: 0.05)
+        func page(_ element: AXUIElement) -> AXUIElement? { reader.attributes([kAXRoleAttribute], of: element).string(0) == "AXWebArea" ? element : nil }
+        let shows = area.isSection ? pane.element : page(pane.element) ?? reader.attributes([kAXChildrenAttribute], of: pane.element).elements(0)?.first.flatMap(page)
+        choice = (window, pane, shows, area.isSection)
         monitorMouse()
         overlay.flash(area.extent, standalone: shown.scan.panes.count == 1)
         // A window switch and back can happen without a single scroll key between them.
@@ -379,7 +380,7 @@ public final class NavController {
             choice == nil ? pending?.scrolls.append(scroll) : pending?.scrolls.queue(scroll)
             return
         }
-        if choice?.isWeb == true {
+        if choice?.page != nil {
             // Ended this early it can coast on, but the jump overrides that.
             if scroll.way == .jump { endBurst() }
             if let until = pace.wait(for: scroll, at: .now) {
@@ -389,7 +390,7 @@ public final class NavController {
                     self?.takePending().forEach { self?.scroll($0) }
                 }
             }
-            if let burst, burst.way == scroll.way { return post(scroll, at: burst.spot) }
+            if let burst, burst.way == scroll.way, showsPage() { return post(scroll, at: burst.spot) }
             endBurst()
         }
         if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, choice != nil || areas.scan.isUndisturbed() {
@@ -441,7 +442,7 @@ public final class NavController {
         if let choice {
             chosen = scan.root == choice.window ? scan.area(of: choice.pane) : nil
             if let chosen {
-                guard isWhole || chosen.isClear(in: areas.pid, pane: choice.pane.element, isWeb: choice.isWeb) else { return false }
+                guard isWhole || showsPage() && chosen.isClear(in: areas.pid, pane: choice.pane.element, isWeb: choice.page != nil) else { return false }
             } else {
                 let mayBeThere = !isWhole || scan.stats.isKeptAway || scan.isCovered(choice.pane.element, in: areas.pid)
                 guard isFresh, let root = scan.root, root != choice.window || !mayBeThere else { return false }
@@ -468,7 +469,7 @@ public final class NavController {
         }
         if scroll.way == .jump {
             Pointer.scroll(at: spot.point, to: scroll == .top ? .top : .bottom)
-        } else if choice?.isWeb != true {
+        } else if choice?.page == nil {
             Pointer.scroll(at: spot.point, down: down, right: right, by: .pixel)
         } else {
             // WebKit keeps to a gesture only if its first event scrolls, and can drop what that one scrolls.
@@ -481,7 +482,14 @@ public final class NavController {
                 if !Task.isCancelled { self?.endBurst() }
             })
         }
-        if choice?.isWeb == true { pace.went(scroll, at: .now) }
+        if choice?.page != nil { pace.went(scroll, at: .now) }
+    }
+
+    /// False once another page has replaced the chosen one: that one then names no window, though Chromium still tells its place and Safari sends no focus notice.
+    private func showsPage() -> Bool {
+        guard let choice, let page = choice.page else { return true }
+        let reader = AXReader(deadline: .now + .milliseconds(12), messagingTimeout: 0.012)
+        return reader.attributes([kAXWindowAttribute], of: page).element(0).map { CFEqual($0, choice.window.element) } ?? false
     }
 
     private func endBurst(posting: Bool = true) {
