@@ -1,0 +1,11 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [
+    {"frame": [[400, 200], [448, 144]], "isTarget": true}
+  ],
+  "root": "dialog",
+  "elements": {
+    "dialog": {"role": "AXWindow", "subrole": "AXUnknown", "frame": [[400, 200], [448, 144]], "children": ["ok"]},
+    "ok": {"role": "AXButton", "frame": [[760, 300], [70, 30]], "isChromium": true}
+  }
+}

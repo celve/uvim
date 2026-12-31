@@ -1,0 +1,35 @@
+{
+  "screens": [[[0, 0], [1440, 650]]],
+  "windows": [
+    {"frame": [[100, 100], [800, 600]], "isTarget": true}
+  ],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[100, 100], [800, 600]], "children": ["scroll", "split", "edge button", "empty group", "frameless group", "off-screen button", "off-window group", "group"]},
+    "scroll": {"role": "AXScrollArea", "frame": [[120, 120], [300, 200]], "children": ["document"]},
+    "document": {"role": "AXTextArea", "frame": [[120, -5000], [300, 20000]], "children": ["inner scroll", "above"]},
+    "above": {"role": "AXGroup", "frame": [[120, -400], [300, 400]], "children": ["above button"]},
+    "above button": {"role": "AXButton", "frame": [[130, -300], [80, 30]]},
+    "inner scroll": {"role": "AXScrollArea", "frame": [[140, 220], [200, 200]], "children": ["peeking", "sliver", "clipped by the outer", "clipped by the inner"]},
+    "peeking": {"role": "AXCheckBox", "frame": [[150, 300], [100, 40]]},
+    "sliver": {"role": "AXCheckBox", "frame": [[260, 315], [40, 40]]},
+    "clipped by the outer": {"role": "AXCheckBox", "frame": [[150, 350], [60, 30]]},
+    "clipped by the inner": {"role": "AXCheckBox", "frame": [[350, 240], [60, 30]]},
+    "split": {"role": "AXSplitGroup", "frame": [[440, 120], [440, 200]], "children": ["left pane", "right pane"]},
+    "left pane": {"role": "AXGroup", "frame": [[440, 120], [200, 200]], "children": ["pane button", "overflowing"]},
+    "pane button": {"role": "AXButton", "frame": [[450, 130], [80, 30]]},
+    "overflowing": {"role": "AXButton", "frame": [[660, 130], [80, 30]]},
+    "right pane": {"role": "AXGroup", "frame": [[640, 120], [240, 200]]},
+    "edge button": {"role": "AXButton", "frame": [[860, 400], [80, 30]]},
+    "empty group": {"role": "AXGroup", "frame": [[0, 0], [0, 0]], "children": ["in empty group", "empty button"]},
+    "in empty group": {"role": "AXButton", "frame": [[120, 500], [80, 30]]},
+    "empty button": {"role": "AXButton", "frame": [[220, 500], [80, 0]]},
+    "frameless group": {"role": "AXGroup", "children": ["in frameless group"]},
+    "in frameless group": {"role": "AXButton", "frame": [[320, 500], [80, 30]]},
+    "off-screen button": {"role": "AXButton", "frame": [[420, 660], [80, 30]]},
+    "off-window group": {"role": "AXGroup", "frame": [[1000, 120], [200, 200]], "children": ["in off-window group"]},
+    "in off-window group": {"role": "AXButton", "frame": [[600, 500], [80, 30]]},
+    "group": {"role": "AXGroup", "frame": [[700, 500], [20, 20]], "children": ["beyond its group"]},
+    "beyond its group": {"role": "AXButton", "frame": [[740, 500], [80, 30]]}
+  }
+}

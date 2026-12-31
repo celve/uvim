@@ -1,0 +1,13 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [{"frame": [[0, 0], [1000, 800]], "isTarget": true}],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[0, 0], [1000, 800]], "children": ["button", "row"]},
+    "button": {"role": "AXButton", "frame": [[360, 300], [50, 30]]},
+    "row": {"role": "AXRow", "frame": [[100, 210], [600, 60]], "children": ["popover"]},
+    "popover": {"role": "AXPopover", "frame": [[200, 200], [240, 200]], "children": ["same button in the popover", "button in the row's popover"]},
+    "same button in the popover": {"role": "AXButton", "frame": [[360, 300], [50, 30]]},
+    "button in the row's popover": {"role": "AXButton", "frame": [[370, 220], [60, 40]]}
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [
+    {"frame": [[450, 300], [200, 100]], "isSameApp": true},
+    {"frame": [[300, 150], [400, 300]], "isSameApp": true},
+    {"frame": [[850, 200], [200, 100]], "isSameApp": true},
+    {"frame": [[100, 100], [800, 600]], "isTarget": true}
+  ],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[100, 100], [800, 600]], "children": ["minimize", "zoom", "beside the sheet", "scroll beside the sheet", "popover", "sheet"]},
+    "minimize": {"role": "AXButton", "subrole": "AXMinimizeButton", "frame": [[130, 110], [16, 16]]},
+    "zoom": {"role": "AXButton", "subrole": "AXZoomButton", "frame": [[155, 110], [16, 16]]},
+    "beside the sheet": {"role": "AXButton", "frame": [[120, 640], [80, 30]]},
+    "scroll beside the sheet": {"role": "AXScrollArea", "frame": [[100, 150], [150, 400]]},
+    "popover": {"role": "AXPopover", "frame": [[850, 200], [200, 100]], "children": ["popover button"]},
+    "popover button": {"role": "AXButton", "frame": [[950, 250], [80, 30]]},
+    "sheet": {"role": "AXSheet", "frame": [[300, 150], [400, 300]], "children": ["sheet button", "inner sheet"]},
+    "sheet button": {"role": "AXButton", "frame": [[600, 410], [80, 30]]},
+    "inner sheet": {"role": "AXSheet", "frame": [[450, 300], [200, 100]], "children": ["inner button"]},
+    "inner button": {"role": "AXButton", "frame": [[550, 360], [80, 30]]}
+  }
+}

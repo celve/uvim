@@ -1,0 +1,14 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [
+    {"frame": [[100, 100], [800, 600]], "isTarget": true}
+  ],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[100, 100], [800, 600]], "children": ["group", "button"]},
+    "group": {"role": "AXGroup", "frame": [[120, 120], [300, 300]], "children": ["window", "group", "button", "deep group"]},
+    "button": {"role": "AXButton", "frame": [[120, 120], [80, 30]], "children": ["group"]},
+    "deep group": {"role": "AXGroup", "frame": [[120, 200], [200, 200]], "children": ["deep button"]},
+    "deep button": {"role": "AXButton", "frame": [[120, 200], [80, 30]]}
+  }
+}

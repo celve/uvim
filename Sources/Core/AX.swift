@@ -187,8 +187,13 @@ public enum AX {
     /// `!= nil` stays a valid capability test.
     public struct AttributeBatch {
         private let slots: [AnyObject]
+        /// Calls made to the app for this batch: one, or one more for each serial read.
+        public let calls: Int
 
-        fileprivate init(slots: [AnyObject]) { self.slots = slots }
+        public init(slots: [AnyObject], calls: Int = 0) {
+            self.slots = slots
+            self.calls = calls
+        }
 
         public func string(_ index: Int) -> String? { slot(index) as? String }
 
@@ -260,21 +265,35 @@ public enum AX {
     /// drivable field to the blind lane for as long as the binding lives. One
     /// recovery policy here keeps every call site free of its own.
     public static func attributes(_ names: [String], of element: AXUIElement) -> AttributeBatch {
+        attributes(names, of: element, expired: { pastDeadline })
+    }
+
+    fileprivate static func attributes(_ names: [String], of element: AXUIElement, expired: () -> Bool) -> AttributeBatch {
         var values: CFArray?
-        if !pastDeadline, AXUIElementCopyMultipleAttributeValues(
+        var calls = 0
+        func mayCall() -> Bool {
+            if expired() { return false }
+            calls += 1
+            return true
+        }
+        if mayCall(), AXUIElementCopyMultipleAttributeValues(
             element, names as CFArray, AXCopyMultipleAttributeOptions(), &values
         ) == .success, let list = values as? [AnyObject], list.count == names.count {
-            return AttributeBatch(slots: list)
+            return AttributeBatch(slots: list, calls: calls)
         }
-        return AttributeBatch(slots: names.map { name -> AnyObject in
+        let slots = names.map { name -> AnyObject in
             var ref: CFTypeRef?
-            var error = pastDeadline ? AXError.cannotComplete : AXUIElementCopyAttributeValue(element, name as CFString, &ref)
+            let error = mayCall() ? AXUIElementCopyAttributeValue(element, name as CFString, &ref) : AXError.cannotComplete
             // Keep the batch's error marker, so `error(_:)` works on this path too.
-            guard error == .success else {
-                return AXValueCreate(.axError, &error).map { $0 as AnyObject } ?? NSNull()
-            }
+            guard error == .success else { return errorMarker(error) }
             return ref ?? NSNull()
-        })
+        }
+        return AttributeBatch(slots: slots, calls: calls)
+    }
+
+    fileprivate static func errorMarker(_ error: AXError) -> AnyObject {
+        var error = error
+        return AXValueCreate(.axError, &error).map { $0 as AnyObject } ?? NSNull()
     }
 
     /// Walks up from `element` to the page that names its site, one batched read per hop.
@@ -570,6 +589,12 @@ public enum AX {
 
     // MARK: - Writes
 
+    @MainActor @discardableResult
+    public static func perform(_ action: String, on element: AXUIElement) -> AXError {
+        guard !pastDeadline else { return .cannotComplete }
+        return AXUIElementPerformAction(element, action as CFString)
+    }
+
     /// Target a span (move caret / select). Returns AXError so callers can
     /// detect rejection.
     @discardableResult
@@ -687,5 +712,52 @@ public enum AX {
             return ownerPid
         }
         return nil
+    }
+}
+
+extension AXReader {
+    /// Use handles owned by this scan, since the timeout belongs to the exact handle, including each child.
+    public func attributes(_ names: [String], of element: AXUIElement) -> AX.AttributeBatch {
+        var batch: AX.AttributeBatch?
+        let error = bounded(element) { batch = AX.attributes(names, of: element, expired: { pastDeadline }) }
+        return batch ?? AX.AttributeBatch(slots: Array(repeating: AX.errorMarker(error), count: names.count))
+    }
+
+    /// The names of the element's actions; empty when it does not answer.
+    public func actions(of element: AXUIElement) -> [String] {
+        var names: CFArray?
+        _ = bounded(element) { AXUIElementCopyActionNames(element, &names) }
+        return names as? [String] ?? []
+    }
+
+    public func isSettable(_ name: String, of element: AXUIElement) -> Bool {
+        var settable: DarwinBoolean = false
+        _ = bounded(element) { AXUIElementIsAttributeSettable(element, name as CFString, &settable) }
+        return settable.boolValue
+    }
+
+    /// The answer to a parameterized attribute; nil when the element gives none.
+    public func answer(_ name: String, to parameter: CFTypeRef, of element: AXUIElement) -> AnyObject? {
+        var answer: CFTypeRef?
+        _ = bounded(element) { AXUIElementCopyParameterizedAttributeValue(element, name as CFString, parameter, &answer) }
+        return answer
+    }
+
+    public func turnOn(_ name: String, of element: AXUIElement) -> AXError {
+        var error = AXError.cannotComplete
+        let made = bounded(element) { error = AXUIElementSetAttributeValue(element, name as CFString, kCFBooleanTrue) }
+        return made == .success ? error : made
+    }
+
+    /// Makes one call under this reader's deadline and timeout, or says why it was not made.
+    private func bounded(_ element: AXUIElement, _ call: () -> Void) -> AXError {
+        guard !pastDeadline else { return .cannotComplete }
+        // The system-wide element has no PID, but a sheet can have a different one from its window.
+        guard AX.ownerPID(of: element) != nil, messagingTimeout > 0 else { return .illegalArgument }
+        let result = AXUIElementSetMessagingTimeout(element, messagingTimeout)
+        guard result == .success else { return result }
+        defer { AXUIElementSetMessagingTimeout(element, 0) }
+        call()
+        return .success
     }
 }

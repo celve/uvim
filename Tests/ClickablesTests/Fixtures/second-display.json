@@ -1,0 +1,11 @@
+{
+  "screens": [[[0, 0], [1440, 900]], [[1440, 400], [1440, 900]]],
+  "windows": [{"frame": [[1440, 400], [800, 600]], "isTarget": true}],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[1440, 400], [800, 600]], "children": ["button", "scroll", "far button"]},
+    "button": {"role": "AXButton", "frame": [[1460, 450], [50, 30]]},
+    "scroll": {"role": "AXScrollArea", "frame": [[1450, 500], [80, 80]]},
+    "far button": {"role": "AXButton", "frame": [[1600, 450], [50, 30]]}
+  }
+}

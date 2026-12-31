@@ -1,0 +1,13 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [
+    {"frame": [[100, 100], [800, 600]], "isTarget": true}
+  ],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[100, 100], [800, 600]], "children": ["page"]},
+    "page": {"role": "AXWebArea", "frame": [[100, 100], [800, 600]], "children": ["link", "card"]},
+    "link": {"role": "AXLink", "frame": [[120, 120], [80, 20]]},
+    "card": {"role": "AXGroup", "frame": [[120, 200], [200, 100]], "focusable": true, "actions": ["AXPress", "AXShowMenu"]}
+  }
+}
