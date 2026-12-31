@@ -55,7 +55,8 @@ public enum Pointer {
                 event.post(tap: tapLocation)
             }
             let deadline = ContinuousClock.now + .milliseconds(100)
-            while CGEvent(source: nil)?.location != end, ContinuousClock.now < deadline { usleep(500) }
+            // The window server keeps coordinates as `Float`, so a fraction does not come back as it was sent.
+            while let now = CGEvent(source: nil)?.location, max(abs(now.x - end.x), abs(now.y - end.y)) > 0.1, ContinuousClock.now < deadline { usleep(500) }
             // A warp posts no event, so what a click opened or lit up does not see the pointer leave.
             CGWarpMouseCursorPosition(home)
             // Ends the quarter second a warp holds the user's own mouse still.
@@ -88,14 +89,25 @@ public enum Pointer {
 
     public enum ScrollUnit: Sendable { case line, pixel }
 
+    /// A step of a trackpad's gesture: all of it goes to what it began on, wherever that has moved since.
+    public enum ScrollPhase: Int64, Sendable { case began = 1, changed = 2, ended = 4 }
+
     /// Scrolls whatever is at `point` and puts the pointer back: `down` and `right` show what is further that way, whatever natural scrolling is set to.
-    public static func scroll(at point: CGPoint, down: Int = 0, right: Int = 0, by unit: ScrollUnit) {
+    public static func scroll(at point: CGPoint, down: Int = 0, right: Int = 0, by unit: ScrollUnit, as phase: ScrollPhase? = nil) {
+        // After its end, AppKit and Chromium wait for a gesture to coast and misread what comes instead, so a coast (1) that is over (3) follows.
+        let coasts: [Int64] = phase == .ended ? [0, 1, 3] : [0]
         post { source in
-            let event = CGEvent(scrollWheelEvent2Source: source, units: unit == .line ? .line : .pixel, wheelCount: 2,
-                                wheel1: Int32(clamping: -down), wheel2: Int32(clamping: -right), wheel3: 0)
-            event?.location = point
-            event?.flags = []
-            return [event].compactMap { $0 }
+            coasts.compactMap { coast in
+                let event = CGEvent(scrollWheelEvent2Source: source, units: unit == .line ? .line : .pixel, wheelCount: 2,
+                                    wheel1: Int32(clamping: -down), wheel2: Int32(clamping: -right), wheel3: 0)
+                event?.location = point
+                event?.flags = []
+                guard let phase else { return event }
+                event?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                event?.setIntegerValueField(.scrollWheelEventScrollPhase, value: coast == 0 ? phase.rawValue : 0)
+                event?.setIntegerValueField(.scrollWheelEventMomentumPhase, value: coast)
+                return event
+            }
         }
     }
 

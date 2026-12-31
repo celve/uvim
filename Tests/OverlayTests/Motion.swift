@@ -109,6 +109,12 @@ private func testPutAway() {
 
 @MainActor
 private func testFlash() {
+    for reduces in [false, true] {
+        let pane = Stage(reducesMotion: { reduces })
+        pane.overlay.flash(Stage.target(0), standalone: true)
+        precondition(pane.labels.isEmpty && pane.outlines.count == (reduces ? 0 : 1))
+        pane.overlay.drop()
+    }
     let stage = Stage()
     stage.show(texts)
     stage.overlay.hide(choosing: Stage.target(1))

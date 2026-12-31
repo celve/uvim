@@ -304,4 +304,66 @@ for frame in [line, lines] {
 }
 let moved = ClickPoints(on: link(line, isWeb: false), now: line.offsetBy(dx: 0, dy: 60))
 precondition(!moved.isCertain && moved.points == [CGPoint(x: line.midX, y: line.midY + 60)])
+
+let picked = ScrollSpot(among: [document, box], pointer: inBox, chosen: document)
+precondition(picked?.point == document.hitPoint && picked?.height == 750, "the chosen page takes precedence over its child")
+precondition(ScrollSpot(among: [sidebar, document], pointer: inPage, chosen: sidebar)?.point == sidebar.hitPoint)
+precondition(ScrollSpot(among: [sidebar, document], pointer: nil, chosen: sidebar) { _, _ in false } == nil)
+
+var picker = NavReducer()
+precondition(picker.key("s", editable: true) == nil)
+precondition(picker.key("s") == enter, "s must grab the keys and start scanning")
+precondition(picker.key(escape) == [.releaseKeys])
+precondition(picker.key("s", isRepeat: true) == [])
+precondition(picker.key("s") == [.takeKeys, .scan(2)])
+precondition(picker.scanned(1, targets: [], panes: 1) == [])
+precondition(picker.scanned(2, targets: one, panes: 0) == [.releaseKeys, .beep])
+precondition(picker.key("s") == [.takeKeys, .scan(3)])
+precondition(picker.scanned(3, targets: [], panes: 1) == [.releaseKeys, .choose(0)])
+precondition(picker.key("s") == [.takeKeys, .scan(4)])
+precondition(picker.scanned(4, targets: [], panes: 2) == [.showPanes(["a", "s"])])
+precondition(picker.key("s") == leave + [.choose(1)] && !picker.isActive)
+precondition(picker.key(backslash) == [.takeKeys, .navigating(true)])
+for (i, key) in [escape, "z", "l", "i"].enumerated() {
+    let token = 5 + i
+    precondition(picker.key("s", editable: true) == [.scan(token)] && picker.pickingPane)
+    precondition(picker.scanned(token, targets: [], panes: 10) == [.showPanes(Hint.labels(count: 10))])
+    precondition(picker.key("l") == [.narrow("l")] && picker.key(backspace) == [.narrow("")])
+    if key == "l" {
+        precondition(picker.key("l") == [.narrow("l")] && picker.key("s") == [.hide, .choose(9)])
+    } else if key == "i" {
+        precondition(picker.key(key) == [.hide, .navigating(false), .releaseKeys, .insert] && !picker.isActive)
+    } else {
+        precondition(picker.key(key) == [.hide] && picker.isNavigating)
+    }
+}
+var partialScan = NavReducer()
+precondition(partialScan.key("s") == enter)
+precondition(partialScan.scanned(1, targets: [], panes: 1, partial: true) == [.showPanes(["a"])])
+precondition(partialScan.key("a") == leave + [.choose(0)])
+
+precondition(outer.isClear(of: []) && outer.isClear(of: [CGRect(x: outer.hitPoint.x + 61, y: 0, width: 400, height: 900)]))
+precondition(!outer.isClear(of: [CGRect(x: outer.hitPoint.x + 20, y: 0, width: 400, height: 900)]), "a frame that moves may have come to the point")
+precondition(!outer.isClear(of: [CGRect(origin: outer.hitPoint, size: CGSize(width: 9, height: 9))]), "a frame has come to the point")
+precondition(!outer.isClear(of: [nil]), "a frame that did not answer may be at the point")
+
+// A gesture keeps what it began on, and all that it cannot take waits for its end; a gesture waits for the frames that a jump has moved.
+let start = ContinuousClock.now
+func after(_ ms: Int) -> ContinuousClock.Instant { start + .milliseconds(ms) }
+var pace = ScrollPace()
+precondition(pace.wait(for: .bottom, at: start) == nil)
+pace.went(.halfDown, at: start)
+precondition(pace.wait(for: .up, at: after(30)) == nil, "keys of one gesture")
+precondition(pace.wait(for: .right, at: after(30)) == after(240), "a gesture keeps to its axis")
+precondition(pace.wait(for: .left, at: after(240)) == nil)
+pace.ended(at: after(30))
+precondition(pace.wait(for: .bottom, at: after(30)) == after(160), "a jump right after a gesture")
+precondition(pace.wait(for: .bottom, at: after(160)) == nil)
+pace.went(.bottom, at: after(160))
+precondition(pace.wait(for: .top, at: after(165)) == nil)
+precondition(pace.wait(for: .down, at: after(165)) == after(360), "a gesture right after a jump")
+precondition(pace.wait(for: .down, at: after(360)) == nil)
+var waiting: [NavReducer.Scroll] = [.bottom]
+for scroll in [.down, .right, .top, .halfDown] as [NavReducer.Scroll] { waiting.queue(scroll) }
+precondition(waiting == [.right, .top, .halfDown], "the last jump wins")
 print("Navigation tests passed")

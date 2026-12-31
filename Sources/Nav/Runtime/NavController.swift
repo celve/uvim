@@ -46,8 +46,14 @@ public final class NavController {
 
     /// The scan whose scroll areas are in use, and when a key last used them.
     private var areas: (pid: pid_t, scan: Scan<ElementHandle>, usedAt: ContinuousClock.Instant)?
-    /// Scroll keys waiting for a scan of their app to find its areas.
-    private var pending: (pid: pid_t, scrolls: [NavReducer.Scroll], scan: Task<Void, Never>)?
+    /// `isWeb`: a pane of AppKit's takes no gestures, which move it by the wrong distance while the pointer is elsewhere.
+    private var choice: (window: ElementHandle, pane: ElementHandle, isWeb: Bool)?
+    private var windowObserver: AXObserver?
+    /// The gesture that scroll keys on the chosen pane share while they come one soon after another, and what ends it.
+    private var burst: (spot: ScrollSpot, way: NavReducer.Scroll.Way, end: Task<Void, Never>)?
+    private var pace = ScrollPace()
+    /// Scroll keys waiting for a scan of their app to find its areas, or for the last ones to come to rest.
+    private var pending: (pid: pid_t, scrolls: [NavReducer.Scroll], task: Task<Void, Never>)?
 
     /// `takesBareKeys` says whether the key in hand would reach nothing editable, in an app where navigation is on.
     /// `focusedText` reads which text field has the focus, nil for none; `onNavigating` hears the navigation state begin and end,
@@ -66,6 +72,7 @@ public final class NavController {
         observe(NSMenu.didBeginTrackingNotification, in: .default) { $0.leave("menu") }
         observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter) {
             $0.overlay.drop()
+            $0.clearChoice()
             $0.interrupt("space")
         }
         observe(NSWorkspace.didActivateApplicationNotification, in: NSWorkspace.shared.notificationCenter) { $0.leave("app") }
@@ -81,6 +88,7 @@ public final class NavController {
 
     /// As `interrupt`, and ends the navigation state.
     public func leave(_ reason: String) {
+        clearChoice()
         overlay.drop()
         interrupt(reason)
         if reducer.isNavigating { Self.log.debug("left: \(reason, privacy: .public)") }
@@ -91,8 +99,7 @@ public final class NavController {
     /// clicks move the focus too.
     public func interrupt(_ reason: String) {
         areas = nil
-        pending?.scan.cancel()
-        pending = nil
+        dropPending()
         clicking?.cancel()
         end(reason)
     }
@@ -186,15 +193,21 @@ public final class NavController {
                 if case .narrow(let prefix)? = effects.dropFirst(index + 1).first { typed = prefix }
                 overlay.show(hints.map { OverlayLabel(text: $0.text, target: $0.target.frame) }, typed: typed, isPartial: isPartial)
                 return true
+            case .showPanes(let names):
+                guard let shown else { return false }
+                overlay.show(zip(names, shown.scan.scrollAreas).map { OverlayLabel(text: $0, target: $1.label) }, isPartial: isPartial)
+            case .choose(let index): choose(index)
             case .narrow(let typed): overlay.narrow(to: typed)
             case .hide:
                 stopScanning()
                 var chosen: CGRect?
                 if case .click(let target, _)? = effects.last { chosen = target.frame }
+                if case .choose(let index)? = effects.last { chosen = shown?.scan.scrollAreas[index].label }
                 overlay.hide(choosing: chosen)
             case .navigating(let isOn):
                 hasClicked = false
                 shortcut = nil
+                if !isOn { clearChoice() }
                 onNavigating(isOn)
             case .insert: onInsert()
             case .beep: NSSound.beep()
@@ -207,20 +220,31 @@ public final class NavController {
 
     private func takeKeys() -> Bool {
         guard let token, InputHub.shared.grab(token, onLoss: { [weak self] in self?.leave("\($0)") }) else { return false }
+        monitorMouse()
+        return true
+    }
+
+    private func monitorMouse() {
+        guard mouseMonitor == nil else { return }
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
         ) { [weak self] event in
             // Fingers at rest on a trackpad send scrolls that go nowhere.
             if event.type == .scrollWheel, event.scrollingDeltaX == 0, event.scrollingDeltaY == 0 { return }
             if event.cgEvent.map(SynthTag.isSelf) == true { return }
-            MainActor.assumeIsolated { event.type == .scrollWheel ? self?.end("wheel") : self?.leave("mouse") }
+            MainActor.assumeIsolated {
+                guard event.type == .scrollWheel else { self?.leave("mouse"); return }
+                // The app has ended our gesture for the user's own.
+                self?.endBurst(posting: false)
+                self?.end("wheel")
+            }
         }
-        return true
     }
 
     private func releaseKeys() {
         token.map(InputHub.shared.release)
         stopScanning()
+        guard choice == nil else { return }
         mouseMonitor.map(NSEvent.removeMonitor)
         mouseMonitor = nil
     }
@@ -246,11 +270,20 @@ public final class NavController {
     private func scanWindow(for invocation: Int) {
         guard let app = NSWorkspace.shared.frontmostApplication else { return end("no app") }
         let pid = app.processIdentifier
+        let panes = reducer.pickingPane
+        if panes || choice != nil { dropPending() }
+        if panes { clearChoice() }
         scanning = Task { [weak self, scanner] in
             for (index, budget) in Self.budgets.enumerated() {
                 let scan = await scanner.scan(pid: pid, budget: budget)
                 guard !Task.isCancelled, let self else { return }
                 let scansAgain = scan?.isCutShort == true && index + 1 < Self.budgets.count
+                if panes {
+                    // A first Chromium scan can list just the page and still report completion.
+                    if scansAgain && scan?.scrollAreas.isEmpty == true || index == 0 && scan?.scrollAreas.count == 1 { continue }
+                    self.show(scan, of: pid, for: invocation)
+                    return
+                }
                 if scansAgain, scan?.clickables.isEmpty == true { continue }
                 self.show(scan, of: pid, for: invocation)
                 if !scansAgain { break }
@@ -270,11 +303,13 @@ public final class NavController {
         let isPartial = scan.map { $0.stats.stop != .complete || $0.stats.lacksPage } ?? false
         shown = scan.map { ($0, pid) }
         keepAreas(of: scan, of: pid)
-        _ = perform(reducer.scanned(invocation, targets: targets), isPartial: isPartial)
-        if targets.isEmpty { NSSound.beep() }
-        if reducer.isActive, let window = scan?.root?.element { hearClosing(of: window, in: pid) }
+        let panes = reducer.pickingPane
+        let count = panes ? scan?.scrollAreas.count ?? 0 : targets.count
+        _ = perform(reducer.scanned(invocation, targets: targets, panes: count, partial: isPartial), isPartial: isPartial)
+        if !panes && targets.isEmpty { NSSound.beep() }
+        if scanning != nil, reducer.isActive, let window = scan?.root?.element { hearClosing(of: window, in: pid) }
         Self.log.debug("""
-            labels=\(targets.count) partial=\(isPartial) ms after the key: scanned=\(self.keyAt.duration(to: scanned) / .milliseconds(1)) \
+            labels=\(count) partial=\(isPartial) ms after the key: scanned=\(self.keyAt.duration(to: scanned) / .milliseconds(1)) \
             shown=\(self.keyAt.duration(to: .now) / .milliseconds(1))
             """)
     }
@@ -301,50 +336,158 @@ public final class NavController {
 
     // MARK: - Scrolling
 
+    private func dropPending() {
+        pending?.task.cancel()
+        pending = nil
+    }
+
+    private func clearChoice() {
+        // Else keys meant for the pane would go wherever the pointer is.
+        if choice != nil { dropPending() }
+        endBurst()
+        choice = nil
+        windowObserver.map { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource($0), .commonModes) }
+        windowObserver = nil
+        if !reducer.isActive {
+            mouseMonitor.map(NSEvent.removeMonitor)
+            mouseMonitor = nil
+        }
+    }
+
+    private func choose(_ index: Int) {
+        guard let shown, let window = shown.scan.root else { return }
+        let area = shown.scan.scrollAreas[index]
+        guard let pane = shown.scan.node(area.id) else { return }
+        let reader = AXReader(deadline: .now + .milliseconds(50), messagingTimeout: 0.05), row = reader.attributes([kAXRoleAttribute, kAXChildrenAttribute], of: pane.element)
+        let page = row.elements(1)?.first.map { reader.attributes([kAXRoleAttribute], of: $0).string(0) }
+        choice = (window, pane, row.string(0) == "AXWebArea" || page == "AXWebArea")
+        monitorMouse()
+        overlay.flash(area.extent, standalone: shown.scan.scrollAreas.count == 1)
+        // A window switch and back can happen without a single scroll key between them.
+        guard AXObserverCreate(shown.pid, { _, _, _, controller in
+            guard let controller else { return }
+            MainActor.assumeIsolated { Unmanaged<NavController>.fromOpaque(controller).takeUnretainedValue().clearChoice() }
+        }, &windowObserver) == .success, let windowObserver else { return }
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        AXObserverAddNotification(windowObserver, AXUIElementCreateApplication(shown.pid), kAXFocusedWindowChangedNotification as CFString, context)
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(windowObserver), .commonModes)
+    }
+
     private func scroll(_ scroll: NavReducer.Scroll) {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
         if pending?.pid == pid {
-            pending?.scrolls.append(scroll)
+            choice == nil ? pending?.scrolls.append(scroll) : pending?.scrolls.queue(scroll)
             return
         }
-        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, areas.scan.isUndisturbed() { return post(scroll) }
-        pending?.scan.cancel()
-        pending = (pid, [scroll], Task { [weak self, scanner] in
+        if choice?.isWeb == true {
+            // Ended this early it can coast on, but the jump overrides that.
+            if scroll.way == .jump { endBurst() }
+            if let until = pace.wait(for: scroll, at: .now) {
+                return wait(with: scroll, in: pid) { [weak self] in
+                    try? await Task.sleep(until: until, tolerance: .zero)
+                    guard !Task.isCancelled else { return }
+                    self?.takePending().forEach { self?.scroll($0) }
+                }
+            }
+            if let burst, burst.way == scroll.way { return post(scroll, at: burst.spot) }
+            endBurst()
+        }
+        if let areas, areas.pid == pid, areas.usedAt.duration(to: .now) < Self.areasLast, choice != nil || areas.scan.isUndisturbed() {
+            if route(scroll) { return }
+            if choice == nil { return NSSound.beep() }
+        }
+        wait(with: scroll, in: pid) { [weak self, scanner] in
             var scan: Scan<ElementHandle>?
             for budget in Self.budgets {
                 scan = await scanner.scan(pid: pid, budget: budget)
-                guard !Task.isCancelled else { return }
-                if scan?.lacksAreas != true { break }
+                guard !Task.isCancelled, let self else { return }
+                let missesChoice = self.choice.map { scan?.isCutShort == true && scan?.area(of: $0.pane) == nil } ?? false
+                if scan?.lacksAreas != true, !missesChoice { break }
             }
             guard let self else { return }
-            let scrolls = self.pending?.scrolls ?? []
-            self.pending = nil
             self.keepAreas(of: scan, of: pid)
-            scrolls.forEach(self.post)
-        })
+            for (index, scroll) in self.takePending().enumerated() {
+                if index > 0, self.choice != nil {
+                    self.scroll(scroll)
+                } else if !self.route(scroll, isFresh: true) {
+                    NSSound.beep()
+                    if self.choice != nil { return }
+                }
+            }
+        }
+    }
+
+    private func wait(with scroll: NavReducer.Scroll, in pid: pid_t, _ work: @escaping @MainActor () async -> Void) {
+        pending?.task.cancel()
+        pending = (pid, [scroll], Task { await work() })
+    }
+
+    private func takePending() -> [NavReducer.Scroll] {
+        defer { pending = nil }
+        return pending?.scrolls ?? []
     }
 
     private func keepAreas(of scan: Scan<ElementHandle>?, of pid: pid_t) {
         areas = scan.flatMap { $0.lacksAreas && !$0.scrollAreas.isEmpty ? nil : (pid, $0, .now) }
     }
 
-    private func post(_ scroll: NavReducer.Scroll) {
-        guard let areas else { return NSSound.beep() }
+    /// False when nothing takes it; for the chosen pane a fresh scan may then find a point that does.
+    private func route(_ scroll: NavReducer.Scroll, isFresh: Bool = false) -> Bool {
+        guard let areas else { return false }
         self.areas?.usedAt = .now
-        guard let spot = ScrollSpot(among: areas.scan.scrollAreas, pointer: CGEvent(source: nil)?.location, reaches: { area, point in
-            Pointer.windowOwner(at: point, among: areas.scan.windows(of: area.id)) == areas.pid
-        }) else { return NSSound.beep() }
-        let half = Int(spot.height / 2)
-        switch scroll {
-        case .down: Pointer.scroll(at: spot.point, down: Self.step, by: .pixel)
-        case .up: Pointer.scroll(at: spot.point, down: -Self.step, by: .pixel)
-        case .right: Pointer.scroll(at: spot.point, right: Self.step, by: .pixel)
-        case .left: Pointer.scroll(at: spot.point, right: -Self.step, by: .pixel)
-        case .halfDown: Pointer.scroll(at: spot.point, down: half, by: .pixel)
-        case .halfUp: Pointer.scroll(at: spot.point, down: -half, by: .pixel)
-        case .top: Pointer.scroll(at: spot.point, to: .top)
-        case .bottom: Pointer.scroll(at: spot.point, to: .bottom)
+        let scan = areas.scan, isWhole = isFresh && scan.stats.stop == .complete && !scan.stats.lacksPage
+        var chosen: ScrollArea?
+        if let choice {
+            chosen = scan.root == choice.window ? scan.area(of: choice.pane) : nil
+            if let chosen {
+                guard isWhole || chosen.isClear(in: areas.pid, pane: choice.pane.element, isWeb: choice.isWeb) else { return false }
+            } else {
+                guard isFresh, let root = scan.root, root != choice.window || isWhole && !scan.isCovered(choice.pane.element, in: areas.pid) else { return false }
+                clearChoice()
+            }
         }
+        guard let spot = ScrollSpot(among: scan.scrollAreas, pointer: CGEvent(source: nil)?.location, chosen: chosen, reaches: { area, point in
+            Pointer.windowOwner(at: point, among: scan.windows(of: area.id)) == areas.pid
+        }) else { return false }
+        post(scroll, at: spot)
+        return true
+    }
+
+    private func post(_ scroll: NavReducer.Scroll, at spot: ScrollSpot) {
+        let half = Int(spot.height / 2)
+        let (down, right) = switch scroll {
+        case .down: (Self.step, 0)
+        case .up: (-Self.step, 0)
+        case .right: (0, Self.step)
+        case .left: (0, -Self.step)
+        case .halfDown: (half, 0)
+        case .halfUp: (-half, 0)
+        case .top, .bottom: (0, 0)
+        }
+        if scroll.way == .jump {
+            Pointer.scroll(at: spot.point, to: scroll == .top ? .top : .bottom)
+        } else if choice?.isWeb != true {
+            Pointer.scroll(at: spot.point, down: down, right: right, by: .pixel)
+        } else {
+            // WebKit keeps to a gesture only if its first event scrolls, and can drop what that one scrolls.
+            let first = burst == nil ? CGPoint(x: right.signum(), y: down.signum()) : .zero
+            if burst == nil { Pointer.scroll(at: spot.point, down: Int(first.y), right: Int(first.x), by: .pixel, as: .began) }
+            Pointer.scroll(at: spot.point, down: down - Int(first.y), right: right - Int(first.x), by: .pixel, as: .changed)
+            burst?.end.cancel()
+            burst = (spot, scroll.way, Task { [weak self] in
+                try? await Task.sleep(for: ScrollPace.pause, tolerance: .zero)
+                if !Task.isCancelled { self?.endBurst() }
+            })
+        }
+        if choice?.isWeb == true { pace.went(scroll, at: .now) }
+    }
+
+    private func endBurst(posting: Bool = true) {
+        guard let burst else { return }
+        burst.end.cancel()
+        self.burst = nil
+        pace.ended(at: .now)
+        if posting { Pointer.scroll(at: burst.spot.point, by: .pixel, as: .ended) }
     }
 }
 
@@ -353,6 +496,25 @@ private extension Scan {
     var isCutShort: Bool { stats.stop == .budget || stats.lacksPage }
     /// Cut short before it had a scroll area whose window it could tell, as a scroll needs.
     var lacksAreas: Bool { isCutShort && scrollAreas.allSatisfy { windows(of: $0.id) == [] } }
+}
+
+private extension Scan<ElementHandle> {
+    func area(of pane: ElementHandle) -> ScrollArea? { scrollAreas.first { node($0.id) == pane } }
+
+    /// Whether a pane that is not listed is still in the window, under panes inside it or another app's window, though a browser's last page may answer yet.
+    @MainActor func isCovered(_ pane: AXUIElement, in pid: pid_t) -> Bool {
+        let reader = AXReader(deadline: .now + .milliseconds(100), messagingTimeout: 0.05)
+        let shown = reader.attributes(["AXPosition", "AXSize"], of: pane).frame(position: 0, size: 1)?.intersection(window) ?? .null
+        if !shown.isEmpty, Pointer.windowOwner(at: CGPoint(x: shown.midX, y: shown.midY)) != pid { return true }
+        return scrollAreas.contains { area in
+            var outer = node(area.id)?.element
+            while let element = outer {
+                if CFEqual(element, pane) { return true }
+                outer = reader.attributes([kAXParentAttribute], of: element).element(0)
+            }
+            return reader.pastDeadline
+        }
+    }
 }
 
 private extension NavReducer.Click {
@@ -369,5 +531,34 @@ private extension NavReducer.Click {
 private extension NSRunningApplication {
     var isElectron: Bool {
         bundleURL.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path) } ?? false
+    }
+}
+
+private extension ScrollArea {
+    /// Whether the pane is where the scan saw it, with nothing that scrolls inside it at its hit point; false too where the app does not say in time.
+    func isClear(in pid: pid_t, pane: AXUIElement, isWeb: Bool) -> Bool {
+        let reader = AXReader(deadline: .now + .milliseconds(12), messagingTimeout: 0.005)
+        let attrs = reader.attributes(["AXPosition", "AXSize", "AXRole", "AXChildren"], of: pane)
+        guard attrs.frame(position: 0, size: 1) == frame else { return false }
+        // Chromium answers a first hit test with what was there before, so it is asked for its frames.
+        let page = attrs.string(2) == "AXWebArea" ? pane : attrs.elements(3)?.first
+        if let page, reader.attributes([AX.chromiumNodeIDAttribute], of: page).string(0) != nil {
+            let query = ["AXSearchKey": ["AXFrameSearchKey"], "AXVisibleOnly": true, "AXDirection": "AXDirectionNext", "AXResultsLimit": -1] as CFDictionary
+            guard let frames = reader.answer("AXUIElementsForSearchPredicate", to: query, of: page) as? [AXUIElement] else { return false }
+            return isClear(of: frames.filter { !CFEqual($0, page) }.map { reader.attributes(["AXPosition", "AXSize"], of: $0).frame(position: 0, size: 1) })
+        }
+        // AppKit has the same room as above, asked for point by point; Safari's gestures need none.
+        let app = AXUIElementCreateApplication(pid), steps: [(CGFloat, CGFloat)] = isWeb ? [(0, 0)] : [(0, 0), (0, -60), (0, 60), (-60, 0), (60, 0)]
+        let points = steps.map { CGPoint(x: hitPoint.x + $0.0, y: hitPoint.y + $0.1) }
+        return points.filter { point in visible.contains { $0.contains(point) } }.allSatisfy { point in
+            var hit = reader.element(at: point, of: app)
+            while let element = hit {
+                if CFEqual(element, pane) { return true }
+                let row = reader.attributes([kAXRoleAttribute, kAXParentAttribute], of: element)
+                if row.string(0) == "AXScrollArea" { return false }
+                hit = row.element(1)
+            }
+            return false
+        }
     }
 }
