@@ -10,33 +10,41 @@ struct Sections<Node: Hashable> {
     private var known: [Node: Reading<Node>] = [:]
 
     /// `seen` is what the walk read in the pages among `areas`, and `kept` a section to list for as long as it shows, whatever it is now.
-    init(in areas: [Candidate<Node>], seen: [(visit: Visit<Node>, reading: Reading<Node>)], keeping kept: Node?, source: NodeSource<Node>, expired: @escaping () -> Bool) {
+    init(
+        in areas: [Candidate<Node>], seen: [(place: Int, visit: Visit<Node>, reading: Reading<Node>)], keeping kept: Node?,
+        source: NodeSource<Node>, expired: @escaping () -> Bool
+    ) {
         self.source = source
         self.expired = expired
         pages = areas.filter { $0.reading.role == "AXWebArea" }
-        for (visit, reading) in seen { known[visit.node] = reading }
+        for (_, visit, reading) in seen { known[visit.node] = reading }
 
         if let kept, !areas.contains(where: { $0.visit.node == kept }), let reading = read(kept) { add(kept, reading, isKept: true) }
         // A search of a page finds what its frames show too.
         for list in pages.filter({ $0.reading.isChromium && !$0.visit.inWebContent }).flatMap({ source.lists($0.visit.node) }) {
             if let reading = read(list) { add(list, reading) }
         }
-        for (visit, reading) in seen where !expired() && !isInside(reading.frame) {
+        // The places of what is in a section, parents first: WebKit gives a list the frame of all it holds, larger than the pane it scrolls in.
+        var within: Set<Int> = []
+        for (place, visit, reading) in seen where !expired() && !isInside(reading) {
+            if within.contains(visit.parent) { within.insert(place); continue }
             switch reading.role {
             case "AXList", "AXOutline", "AXTable", "AXGrid": add(visit.node, reading)
             case "AXRow" where reading.subrole == "AXOutlineRow": climb(from: visit.node) { $0.role == "AXOutline" }
             case "AXTextField", "AXTextArea": climb(from: visit.node) { $0.subrole == "AXCodeStyleGroup" }
             case "AXGroup":
-                // Slack draws its message list as nothing, and no search finds it: only its rows, which lie outside it, show.
-                if reading.isChromium || visit.parentRole == "AXList", let list = outer(visit.node), list.reading.role == "AXList",
-                   !isLarge(list.reading.frame), let row = reading.frame, let frame = list.reading.frame, row.width > frame.width, row.height > frame.height {
-                    climb(from: list.node, to: { isLarge($0.frame) })
-                }
-                if isLarge(reading.frame), !isInside(reading.frame), reading.subrole == "AXCodeStyleGroup" || source.isFocusable(visit.node) {
+                if reading.isChromium || visit.parentRole == "AXList", let list = outer(visit.node), list.reading.role == "AXList" {
+                    // A row, never listed itself. Slack draws its message list as nothing, and only the rows, which lie outside it, show.
+                    if !isLarge(list.reading.frame), let row = reading.frame, let frame = list.reading.frame,
+                       row.width > frame.width, row.height > frame.height {
+                        climb(from: list.node, to: { isLarge($0.frame) })
+                    }
+                } else if reading.subrole == "AXCodeStyleGroup" || isLarge(reading.frame) && source.isFocusable(visit.node) {
                     add(visit.node, reading)
                 }
             default: break
             }
+            if found.contains(where: { $0.visit.node == visit.node }) { within.insert(place) }
         }
         found.sort { $0.shown.area > $1.shown.area }
         found = found.enumerated().filter { index, section in
@@ -74,13 +82,15 @@ struct Sections<Node: Hashable> {
     }
 
     /// Whether it would give way to a section already found.
-    private func isInside(_ frame: CGRect?) -> Bool { found.contains { holds($0.shown, frame ?? .null) } }
+    private func isInside(_ reading: Reading<Node>) -> Bool {
+        guard let frame = reading.frame, !frame.isEmpty else { return false }
+        return found.contains { holds($0.shown, frame) }
+    }
 }
 
 private func isLarge(_ frame: CGRect?) -> Bool { frame.map { $0.width >= 120 && $0.height >= 90 } ?? false }
 
-/// Most of it is enough: WebKit gives the whole frame of what is partly scrolled out of its pane.
-private func holds(_ outer: CGRect, _ inner: CGRect) -> Bool { outer.area >= inner.area && outer.intersection(inner).area > inner.area / 2 }
+private func holds(_ outer: CGRect, _ inner: CGRect) -> Bool { outer.insetBy(dx: -1, dy: -1).contains(inner) }
 
 private extension Candidate {
     var shown: CGRect { frame.intersection(visit.clip) }

@@ -53,7 +53,7 @@ public enum TreeWalk {
         var overlays: [Overlay] = []
         var rows: [OutlineRow] = []
         var seen: Set<Node> = [window]
-        var inPages: [(visit: Visit<Node>, reading: Reading<Node>)] = []
+        var inPages: [(place: Int, visit: Visit<Node>, reading: Reading<Node>)] = []
         var isStandard = false, isChromium = false, hasPage = false
         let display = screens.reduce(CGRect.null) { $0.union($1) }
         var pending: ArraySlice = [Visit(node: window, depth: 0, clip: display)]
@@ -121,7 +121,7 @@ public enum TreeWalk {
                     }
                 }
             }
-            if findsSections, visit.inWebContent { inPages.append((visit, reading)) }
+            if findsSections, visit.inWebContent { inPages.append((stats.nodes, visit, reading)) }
             // A scroll bar's buttons page and nudge it; the scroll area is the target.
             if reading.role == "AXScrollBar" { continue }
             if below.depth > limits.depth {
@@ -135,7 +135,9 @@ public enum TreeWalk {
         }
 
         // After the walk, so that a stop costs no target.
-        let sections: [Candidate<Node>] = !findsSections ? [] : Sections(in: areas, seen: inPages, keeping: kept, source: source, expired: { now() >= deadline }).found.map { found in
+        let sections: [Candidate<Node>] = !findsSections ? [] : Sections(
+            in: areas, seen: inPages, keeping: kept, source: source, expired: { now() >= deadline }
+        ).found.map { found in
             var section = found
             section.region = Region(section.frame.intersection(section.visit.clip), within: screens)
             for cover in occluders[..<section.front].flatMap(\.drawn) { section.region.subtract(cover) }

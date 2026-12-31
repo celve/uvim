@@ -99,7 +99,7 @@ private extension Fixture {
 
     /// What Chromium's search finds from an element down, itself included when it matches, if it shows: one of these roles, or for all targets what takes focus too.
     func search(from name: String, for roles: [String] = Self.targetRoles, within page: CGRect? = nil) -> [String] {
-        let element = elements[name]!, page = page ?? elements["page"]!.frame!
+        let element = elements[name]!, page = page ?? (elements["page"] ?? element).frame!
         let takesFocus = element.focusable == true || element.subrole == "AXOutlineRow"
         let matches = roles.contains(element.role ?? "") || roles == Self.targetRoles && takesFocus
         return (matches && element.frame!.intersects(page) ? [name] : []) + (element.children ?? []).flatMap { search(from: $0, for: roles, within: page) }

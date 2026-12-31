@@ -100,16 +100,23 @@ func testPageSearch() {
 
 /// A chat like Slack's: rooms, a message list drawn as nothing below the page with its rows above it, a thread, code and a frame.
 func testSections() {
-    let sections: Set = ["rooms", "messages box", "people", "thread box", "code", "frame table"], all = sections.union(["view", "frame"])
+    let sections: Set = ["rooms", "messages box", "people", "popup", "thread box", "code", "frame table"], all = sections.union(["view", "frame"])
     let plain = FixtureScan("sections", page: .init()), chat = FixtureScan("sections", page: .init(), findsSections: true)
     precondition(Set(chat.panes.keys) == all, "each part of a page once, no row and no message: \(chat.panes.keys.sorted())")
     precondition(chat.scan.panes.map(\.isSection) == [false, false] + sections.map { _ in true }, "the pages first")
     precondition(plain.panes.isEmpty && plain.calls.searches == ["page"], "nothing is asked for a scan that wants none")
     precondition(chat.targets == plain.targets && chat.scrollAreas == plain.scrollAreas && chat.scan.clickables == plain.scan.clickables, "and the rest is the same")
     precondition(Array(chat.calls.read.prefix(plain.calls.read.count)) == plain.calls.read, "sections come after all else")
-    precondition(chat.scrollAreas["view"]!.hitPoint == CGPoint(x: 600, y: 420) && chat.panes["view"]!.hitPoint == CGPoint(x: 540, y: 650), "the page is hit beside them: \(chat.scrollAreas["view"]!.hitPoint) \(chat.panes["view"]!.hitPoint)")
+    precondition(chat.scrollAreas["view"]!.hitPoint == CGPoint(x: 600, y: 420) && chat.panes["view"]!.hitPoint == CGPoint(x: 540, y: 640), "the page is hit beside them: \(chat.scrollAreas["view"]!.hitPoint) \(chat.panes["view"]!.hitPoint)")
     let walked = FixtureScan("sections", page: .init(isSearched: false), findsSections: true)
     precondition(Set(walked.panes.keys).isSuperset(of: all.subtracting(["messages box"])), "a walk finds them too: \(walked.panes.keys.sorted())")
+
+    let webKit = FixtureScan("webkit-sections", findsSections: true)
+    precondition(Set(webKit.panes.keys) == ["view", "sidebar", "plain"], "a pane before the larger list in it, and no row: \(webKit.panes.keys.sorted())")
+    precondition(webKit.calls.searches.isEmpty && webKit.panes["plain"]!.visible == [CGRect(x: 850, y: 40, width: 300, height: 760)])
+
+    let slack = FixtureScan("../Corpus/slack", findsSections: true).scan.panes.filter(\.isSection).map(\.frame)
+    precondition(slack == [CGRect(x: 430, y: 285, width: 270, height: 659), CGRect(x: 700, y: 275, width: 856, height: 543)], "Slack's rooms and messages")
 
     for stop in plain.calls.count...chat.calls.count {
         let cut = FixtureScan("sections", stopAfter: stop, page: .init(), findsSections: true)

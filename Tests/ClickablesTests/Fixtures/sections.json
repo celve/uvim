@@ -12,7 +12,7 @@
     "rooms": {"role": "AXOutline", "frame": [[0, 40], [240, 760]], "children": ["first room", "second room"], "isChromium": true},
     "first room": {"role": "AXRow", "subrole": "AXOutlineRow", "frame": [[0, 40], [240, 28]], "isChromium": true},
     "second room": {"role": "AXRow", "subrole": "AXOutlineRow", "frame": [[0, 68], [240, 28]], "isChromium": true},
-    "room": {"role": "AXGroup", "frame": [[240, 70], [600, 630]], "children": ["messages box", "composer", "people"], "isChromium": true},
+    "room": {"role": "AXGroup", "frame": [[240, 70], [600, 630]], "children": ["messages box", "composer", "people", "popup"], "isChromium": true},
     "messages box": {"role": "AXGroup", "frame": [[240, 70], [600, 530]], "children": ["messages"], "isChromium": true},
     "messages": {"role": "AXList", "frame": [[240, 801], [1, 1]], "children": ["short message", "tall message", "next message"], "isChromium": true},
     "short message": {"role": "AXGroup", "frame": [[240, 70], [600, 44]], "children": ["link"], "focusable": true, "isChromium": true},
@@ -20,7 +20,8 @@
     "tall message": {"role": "AXGroup", "frame": [[240, 114], [600, 200]], "focusable": true, "isChromium": true},
     "next message": {"role": "AXGroup", "frame": [[240, 314], [600, 120]], "focusable": true, "isChromium": true},
     "composer": {"role": "AXTextArea", "frame": [[240, 620], [600, 60]], "isChromium": true},
-    "people": {"role": "AXList", "frame": [[240, 700], [300, 100]], "children": ["person"], "isChromium": true},
+    "people": {"role": "AXList", "frame": [[240, 690], [600, 110]], "children": ["person"], "isChromium": true},
+    "popup": {"role": "AXGroup", "frame": [[540, 680], [280, 100]], "focusable": true, "isChromium": true},
     "person": {"role": "AXStaticText", "frame": [[240, 700], [300, 20]], "isChromium": true},
     "dock": {"role": "AXGroup", "frame": [[840, 40], [360, 760]], "children": ["thread box", "code", "card", "frame"], "isChromium": true},
     "thread box": {"role": "AXGroup", "frame": [[840, 40], [360, 300]], "children": ["thread"], "focusable": true, "isChromium": true},
@@ -32,7 +33,7 @@
     "card": {"role": "AXGroup", "frame": [[840, 500], [360, 60]], "focusable": true, "isChromium": true},
     "frame": {"role": "AXWebArea", "frame": [[840, 560], [360, 240]], "children": ["frame list", "frame table"], "isChromium": true},
     "frame list": {"role": "AXList", "frame": [[840, 560], [360, 120]], "children": ["item"], "isChromium": true},
-    "item": {"role": "AXGroup", "frame": [[840, 560], [360, 20]], "isChromium": true},
+    "item": {"role": "AXGroup", "frame": [[840, 560], [340, 110]], "focusable": true, "isChromium": true},
     "frame table": {"role": "AXTable", "frame": [[840, 680], [200, 110]], "isChromium": true}
   }
 }
