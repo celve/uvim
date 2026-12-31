@@ -2,18 +2,20 @@ import AppKit
 
 /// The window server's answers, which take no permission and wait on no app.
 enum ScreenWindows {
-    /// Nil when the list is refused, as it is outside a login session, or does not hold the window.
-    static func occluders(above frame: CGRect, of pid: pid_t, screens: [CGRect], hits: HitTests) -> [Occluder]? {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
-            return nil
-        }
-        let stack = WindowStack(windows: list.compactMap { info in
+    /// Empty when the list is refused, as it is outside a login session.
+    static func stack() -> WindowStack {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return WindowStack(windows: list.compactMap { info in
             guard let number = info[kCGWindowNumber as String] as? Int, let pid = info[kCGWindowOwnerPID as String] as? pid_t,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds)
             else { return nil }
             return WindowStack.Window(number: number, pid: pid, frame: frame)
         })
-        return stack.position(of: pid, frame: frame).map { stack.occluders(above: $0, except: getpid(), screens: screens, hits: hits) }
+    }
+
+    /// Nil when `stack` does not hold the window.
+    static func occluders(above frame: CGRect, of pid: pid_t, in stack: WindowStack = stack(), screens: [CGRect], hits: HitTests) -> [Occluder]? {
+        stack.position(of: pid, frame: frame).map { stack.occluders(above: $0, except: getpid(), screens: screens, hits: hits) }
     }
 
     /// The first window behind `front` that a click at `point` would land on: one that ignores the mouse or is clear there does not count.

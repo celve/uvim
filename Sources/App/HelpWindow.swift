@@ -200,7 +200,7 @@ private struct PracticeStep: View {
     private var prompt: Text {
         switch icon {
         case .off: Text("Vim Mode is switched off, so keys only type.")
-        case .permissionMissing, .idle: Text("Waiting for a click in the text.")
+        case .permissionMissing, .idle, .navigation: Text("Waiting for a click in the text.")
         case .insert: Text("Insert mode: keys type. Press \(keyText(normalKey)) for Normal mode.")
         case .normal: Text("Normal mode: try \(keyText("w")) to move, \(keyText("x")) or \(keyText("dd")) to delete, \(keyText("u")) to undo. \(keyText("i")) types again.")
         case .visual: Text("Visual mode: move to select, then \(keyText("d")) deletes. \(keyText(normalKey)) goes back.")
@@ -381,6 +381,7 @@ private struct IconsView: View {
         (.normal, "Normal mode: keys are commands"),
         (.visual, "Visual mode: commands act on the selection"),
         (.replace, "Replace mode: keys type over the text"),
+        (.navigation, "Navigation has the keys: Esc types again"),
         (.idle, "uvim is not working where you're typing"),
         (.permissionMissing, "uvim can't receive keys yet: Get Started says why"),
         (.off, "Vim Mode is off in the menu"),

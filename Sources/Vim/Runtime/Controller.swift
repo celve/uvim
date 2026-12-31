@@ -45,7 +45,10 @@ public final class Controller {
 
     private let tracker = FocusTracker()
     private var monitor = RawMonitor()
-    private var state = VimState.initial
+    private var state = VimState.initial {
+        // Holds a press only while a block cursor shows in a web field.
+        didSet { pressHold.isOn = state.field.cursor != nil && clearsCursor }
+    }
     private let executor = Executor()
 
     /// Marker sampling for the bound field; a new element starts over.
@@ -65,6 +68,9 @@ public final class Controller {
 
     /// The open change for `.` and the landing pending after `u`.
     private var loop = CommandLoop<Host>()
+
+    /// Clears the block cursor before a press that may take the focus.
+    private lazy var pressHold = PressHold { [weak self] due in AX.until(due) { self?.clearCursor(press: true) } }
 
     /// The last snapshot's, to convert the drawn cursor at unbind.
     private var fieldBreaks: ParagraphBreaks?
@@ -107,6 +113,50 @@ public final class Controller {
     /// The disable list changed (menu toggle): re-evaluate the binding now.
     public func refreshPolicy() {
         tracker.refreshPolicy()
+    }
+
+    /// Whether navigation is on in an app, nil while it is off everywhere: focus is then followed where Vim is Off too.
+    public var navigates: ((_ bundleID: String?) -> Bool)? {
+        get { tracker.navigates }
+        set { tracker.navigates = newValue }
+    }
+
+    /// Fired when the front app says its focus or focused window changed.
+    public var onFocusNotice: (() -> Void)? {
+        get { tracker.onFocusNotice }
+        set { tracker.onFocusNotice = newValue }
+    }
+
+    /// What has focus for the key in hand; navigation may take a bare one only at `.other`.
+    public func focusKindForKeydown() -> FocusKind { tracker.focusKindForKeydown() }
+
+    /// The text field that has the focus now, read from the app; nil when it is none or cannot be told.
+    public func focusedText() -> AXUIElement? {
+        tracker.focusedField().flatMap { FieldProber.gate($0).isTextual ? $0 : nil }
+    }
+
+    /// A web page takes the focus back for a selection written after it left; a native field does not.
+    private var clearsCursor: Bool { binding?.surface.engine.map { $0 != .appkit } == true }
+
+    /// For a click or key that may take the focus out of the field.
+    public func clearCursor(press: Bool = false) {
+        guard let binding, clearsCursor else { return }
+        var host = Host(controller: self, binding: binding, seq: seq)
+        CommandLoop.clearCursor(paragraphs: fieldBreaks != nil, press: press, host: &host)
+    }
+
+    /// Insert mode, as `i` gives it from Normal mode; Replace mode types already, so only the mode changes.
+    public func insert() {
+        if state.field.mode == .replace {
+            state.field.mode = .insert
+            publishMode()
+        }
+        if case .visual = state.field.mode, take(Self.normalKey), let field = tracker.binding?.element {
+            // Chromium shows Normal mode's block cursor late, and `i` clears only what it sees.
+            let shownBy = Date(timeIntervalSinceNow: 0.1)
+            while AX.selectedRange(of: field)?.length != 1, Date() < shownBy { Thread.sleep(forTimeInterval: 0.005) }
+        }
+        if state.field.mode == .normal { _ = take("i") }
     }
 
     /// The bound field's capability resolution, for the menu's rows; nil when unbound or forced.
@@ -177,7 +227,11 @@ public final class Controller {
     public func handle(_ event: KeyEvent) -> Bool {
         let consumed = route(event)
         // A key the app gets can move the caret or change the text a pending landing was read from.
-        if !consumed, event.kind == .keyDown { loop.pendingUndo = nil }
+        if !consumed, event.kind == .keyDown {
+            loop.pendingUndo = nil
+            if event.keyCode == 48, event.mods == .shift, !tracker.menuOpen { clearCursor() }  // ⇧⇥, as ⇥ alone is Vim's
+            loop.drawn?.clicks = nil
+        }
         return consumed
     }
 
@@ -199,7 +253,11 @@ public final class Controller {
             if state.field.mode.isInserting { monitor.markInsertLogLossy() }
             return false
         }
+        return take(token) { self.gate(event, profile: $0) != nil }
+    }
 
+    /// `isTaken` says whether the bound field leaves the key to Vim.
+    private func take(_ token: String, isTaken: (CapabilityProfile) -> Bool = { _ in true }) -> Bool {
         // An engage key is where a stale binding has teeth: a rate-limited full re-check.
         if Self.engageTokens.contains(token) { tracker.reverify() }
 
@@ -239,7 +297,7 @@ public final class Controller {
             }
             return false
         case .pending, .cancelled:
-            guard gate(event, profile: binding.capabilities) != nil else {
+            guard isTaken(binding.capabilities) else {
                 monitor.cancelPending()
                 return false
             }
@@ -282,7 +340,7 @@ public final class Controller {
                     }
                 }
             }
-            guard gate(event, profile: binding.capabilities) != nil else {
+            guard isTaken(binding.capabilities) else {
                 Diag.dropped(tracker.epoch, commandSeq, command: completed.command, reason: "app-key")
                 return false
             }
@@ -305,7 +363,8 @@ public final class Controller {
 
     private static let readsAppKeys = CapabilityProfile(available: [.nativeMotions])
 
-    private static let engageTokens: Set<String> = ["<C-[>", "<Esc>"]
+    private static let normalKey = "<C-[>"
+    private static let engageTokens: Set<String> = [normalKey, "<Esc>"]
 
     private func gate(_ event: KeyEvent, profile: CapabilityProfile) -> String? {
         KeyNotation.token(for: event, profile: profile, escapeEngages: escapeEngages)

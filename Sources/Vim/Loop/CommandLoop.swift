@@ -7,6 +7,9 @@ struct CommandLoop<Host: CommandHost> {
     /// What a `u` found where its landing did not finish in time, which the next command lands from first (LIN-2104).
     var pendingUndo: PendingUndo?
 
+    /// The block cursor as it was last drawn, which a command that draws none leaves as it is.
+    var drawn: Drawn?
+
     /// A selection a caret repair could not collapse, with the text it was read in: no command enters Insert mode over it
     /// while a command's read still shows it.
     var stranded: (selection: Range<Int>, text: String)?
@@ -60,6 +63,14 @@ struct CommandLoop<Host: CommandHost> {
         var edge: Expectation.Edge? = nil
     }
 
+    /// A block cursor uvim drew.
+    struct Drawn {
+        /// Where it shows, in field offsets, which `VimState.Field.cursor` can miss after an edit.
+        let block: Range<Int>
+        /// The button events before it was drawn, nil once the app got a key: while they stand, the user has selected nothing.
+        var clicks: UInt32?
+    }
+
     /// One attempt at a command: the field it planned on, its plan and run, and its audit, read and caret repair where it had one.
     struct Attempt {
         let reading: Reading
@@ -68,6 +79,15 @@ struct CommandLoop<Host: CommandHost> {
         let audit: Audit?
         let read: AuditRead?
         let repair: CaretRepair?
+
+        /// Where the block cursor it drew shows, in field offsets: as read after an edit, else as planned; nil where it drew none.
+        var block: Range<Int>? {
+            guard ran.executed && planned.block != nil || repair?.followed?.isEmpty == false else { return nil }
+            guard let after = repair?.read?.snapshot ?? read?.snapshot, let shown = after.selection, !shown.isEmpty else {
+                return planned.block
+            }
+            return after.breaks?.fieldRange(shown) ?? shown
+        }
 
         /// The audit's class once the caret repair is done: `met` where a read after the repair found the goal's caret.
         var outcome: Audit.Verdict? {
@@ -304,6 +324,24 @@ protocol CommandHost {
 // MARK: - A command
 
 extension CommandLoop {
+    /// Takes the block cursor off before a click or key that may move the focus, as a web page answers a selection written after
+    /// that by taking the focus back. The button events may count the `press` it is for already.
+    static func clearCursor(paragraphs: Bool, press: Bool = false, host: inout Host) {
+        guard host.state.field.cursor != nil, let read = host.selectionRead(paragraphs: paragraphs) else { return }
+        // The user has clicked elsewhere in the field, so their caret stays and no block is left to take off.
+        guard !read.caret else { return host.commit(.setCursor(nil)) }
+        // Another selection is the user's, unless nobody has clicked and the app got no key: then an edit of someone else's moved it.
+        let clicks = host.loop.drawn?.clicks, isUntouched = clicks == host.buttonEvents || press && clicks == host.buttonEvents &- 1
+        guard read.range == host.loop.drawn?.block || isUntouched else {
+            return host.commit(.setCursor(nil))
+        }
+        // Where it shows, since an edit moves the paragraphs that uvim's own offsets go by.
+        guard host.profile.has(.writeSelection) else { return }
+        host.runAside(PhysicalPlan(.setSelection(read.range.lowerBound..<read.range.lowerBound)), paragraphs: paragraphs)
+        // One that still shows stays in the state, for the rebind to take off.
+        if host.becomesCaret(paragraphs: paragraphs) { host.commit(.setCursor(nil)) }
+    }
+
     /// An engage key in Insert mode, which an input method holding letters pending may take (#69): nil where Normal mode follows,
     /// else whether uvim takes the key.
     static func engage(_ token: String, host: inout Host) -> Bool? {
@@ -339,6 +377,7 @@ extension CommandLoop {
     /// last the host's record and lesson; whether it ran.
     @discardableResult
     static func run(_ completed: RawMonitor.Completed, host: inout Host) -> Bool {
+        let clicks = host.buttonEvents
         let command = completed.command
         let logical = LogicalPlanner.plan(command, state: host.state)
         var anchor: Int?
@@ -413,6 +452,7 @@ extension CommandLoop {
             ended = host.state.field.mode
         }
         reading = attempt.reading
+        if let block = attempt.block { host.loop.drawn = Drawn(block: block, clicks: clicks) }
         let (planned, ran) = (attempt.planned, attempt.ran)
         let physical = planned.plan
         let outcome = attempt.outcome
@@ -930,7 +970,11 @@ extension CommandLoop {
                 route += 1
                 continue
             }
+            let clicks = host.buttonEvents
             let ran = host.runLanding(plan, paragraphs: field.breaks != nil)
+            if ran.ran, let cursor = host.state.field.cursor {
+                host.loop.drawn = Drawn(block: field.breaks?.fieldRange(cursor) ?? cursor, clicks: clicks)
+            }
             if route == 0 {
                 (trace.walk, trace.executed, trace.evidence) = (plan, ran.ran, host.lastRun)
             } else {

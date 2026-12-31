@@ -149,6 +149,74 @@ func testFocusTransitions() {
     unwritable.refocus(.newSession)
     precondition(unwritable.selection == 1..<2, "without a write the drawn cursor stays: a key would reach the new focus")
 
+    // A web page takes the focus back for a selection written after it left, so a label's click and ⇧⇥ clear the cursor first.
+    var leftWeb = Sim(text: "abc", caret: 0, profile: axProfile)
+    leftWeb.type("l")
+    var written = leftWeb, deaf = leftWeb
+    written.refocus(.newSession, web: true)
+    precondition(written.pulls == 1, "as a mouse click still does")
+    leftWeb.clearCursor()
+    precondition(leftWeb.selection == 1..<1 && leftWeb.state.field.cursor == nil && leftWeb.state.field.mode == .normal)
+    var stayed = leftWeb
+    leftWeb.refocus(.newSession, web: true)
+    precondition(leftWeb.pulls == 0 && leftWeb.selection == 1..<1, "nothing is left to write")
+    stayed.type("x")
+    precondition(stayed.text == "ac", "where the focus stays, Vim goes on from the caret")
+    deaf.swallowsSelect = true
+    deaf.clearCursor()
+    precondition(deaf.state.field.cursor == 1..<2, "a cursor that still shows is not forgotten")
+
+    // A click in the field leaves the drawn block behind in the state only, and the page may keep the focus.
+    var moved = Sim(text: "abcdef", caret: 0, profile: axProfile)
+    moved.type("l")
+    moved.click(at: 4)
+    var unread = moved
+    moved.clearCursor()
+    precondition(moved.selection == 4..<4 && moved.state.field.cursor == nil, "the user's caret stays")
+    var gone = moved
+    moved.type("x")
+    precondition(moved.text == "abcdf", "Vim goes on from the click")
+    gone.refocus(.newSession, web: true)
+    precondition(gone.pulls == 0 && gone.selection == 4..<4)
+    unread.unreadableSelection = true
+    unread.clearCursor()
+    precondition(unread.selection == 4..<4 && unread.state.field.cursor == 1..<2, "nothing is judged from no read")
+
+    // The block is taken off where it shows, wherever an edit has left it, and a selection of the user's own stays.
+    for host in [blankSim(["ab", "cd", "", "efgh"], caret: 0, profile: axProfile), blockSim(axProfile), linearSim(axProfile)] {
+        for caret in 0..<host.text.utf16.count {
+            for keys in ["l", "$", "x", "dw", "dd", "J", "yyp", "yy2p", "ddk", "ox⎋", "cwz⎋", ">>"] {
+                var drawn = host
+                drawn.click(at: caret)
+                for key in keys { drawn.feed(key == "⎋" ? "<Esc>" : String(key)) }
+                let (shown, place) = (drawn.selection, "\(keys) at \(caret)")
+                guard drawn.state.field.cursor != nil, !shown.isEmpty, shown.upperBound < drawn.text.utf16.count else { continue }
+                var clicked = drawn, moved = drawn
+                moved.selection = shown.upperBound..<shown.upperBound + 1
+                // A block never covers a line's end.
+                for var edited in [drawn, moved] where Array(edited.text.utf16)[edited.selection].first != 10 {
+                    let start = edited.selection.lowerBound
+                    edited.clearCursor()
+                    precondition(edited.selection == start..<start && edited.state.field.cursor == nil, "untouched, \(place)")
+                }
+                clicked.buttonEvents &+= 2
+                var dragged = clicked
+                clicked.clearCursor()
+                precondition(clicked.selection == shown.lowerBound..<shown.lowerBound && clicked.state.field.cursor == nil, "clicked, \(place)")
+                dragged.selection = moved.selection
+                dragged.clearCursor()
+                precondition(dragged.selection == moved.selection && dragged.state.field.cursor == nil, "dragged, \(place)")
+            }
+        }
+    }
+    var joined = blankSim(["ab", "cd", "efgh"], caret: 0, profile: axProfile)
+    joined.click(at: 2)
+    joined.type("dw")
+    joined.clearCursor()
+    joined.refocus(.newSession, web: true)
+    joined.type("z")
+    precondition(joined.text == "abzcd\nefgh" && joined.pulls == 0, "back in the field a letter replaces nothing")
+
     // The dot body survives a crossing the user's own ⏎ caused: `ciw` opens the
     // body, the new block arrives mid-Insert, and Esc must still close it.
     var carriedChange = Sim(text: "say hello", caret: 4, profile: axProfile)
@@ -301,4 +369,45 @@ func testTypingTarget() {
     precondition(target(of: deadRow, bound: menuInput, refocus: nil) == deadRow)
     precondition(target(of: pageButton, bound: menuInput, refocus: pageButton) == pageButton && targetLookups == 1)
     precondition(target(of: deadRow, bound: plainInput, refocus: menuRow) == deadRow && targetLookups == 2, "another field's row")
+}
+
+// MARK: - What has focus, for navigation's bare keys
+
+func testFocusKind() {
+    func kind(
+        _ role: String?, web: Bool = true, secure: Bool = false, inEditable: Bool? = false, valueSettable: Bool? = false, caret: Bool? = false
+    ) -> FocusKind {
+        FocusKind.of(FocusKind.Reading(
+            role: role, isSecure: secure, isWeb: web, inEditable: inEditable, valueSettable: valueSettable, caretInEditable: caret
+        ))
+    }
+    for role in ["AXButton", "AXLink", "AXList", "AXTable", "AXOutline", "AXWebArea", "AXGroup", "AXRow", "AXStaticText"] {
+        precondition(kind(role) == .other, "\(role) takes no text")
+        precondition(kind(role, inEditable: true) == .unboundEditable, "\(role) inside an editable")
+        precondition(kind(role, inEditable: nil) == .unboundEditable, "\(role) whose ancestor read failed")
+        precondition(kind(role, caret: true) == .unboundEditable, "\(role) highlighted for an editor that holds the caret")
+        precondition(kind(role, caret: nil) == .unboundEditable, "\(role) whose caret read failed")
+    }
+    for role in ["AXButton", "AXList", "AXTable", "AXOutline"] {
+        precondition(kind(role, web: false) == .other, "a native \(role)")
+    }
+    for role in ["AXWindow", "AXSheet", "AXGroup", "AXScrollArea", "AXSplitGroup", "AXTabGroup", "AXToolbar", "AXRow"] {
+        precondition(kind(role, web: false) == .unboundEditable, "a native \(role) may stand for a view that takes text and is silent")
+    }
+    for role in TypingTarget.textRoles.union(["AXIncrementor", "AXMenuItem", "AXLayoutArea", "AXUnknown", "AXMadeUp"]) {
+        precondition(kind(role) == .unboundEditable, "\(role) takes text, or may")
+    }
+    precondition(kind(nil) == .unboundEditable, "a failed read")
+    precondition(kind("AXWebArea", valueSettable: true) == .unboundEditable, "Safari's editable page")
+    precondition(kind("AXCell", valueSettable: nil) == .unboundEditable, "a part of a page whose settable read failed")
+    precondition(kind("AXCheckBox", valueSettable: true) == .other, "a control's settable value is its state")
+    precondition(kind("AXTextField", secure: true) == .secure && kind(nil, secure: true) == .secure)
+
+    precondition(FocusKind.current(.other, settled: 0.1, inFront: true) == .other)
+    precondition(FocusKind.current(.other, settled: 0.05, inFront: true) == .unboundEditable, "focus may still be moving")
+    precondition(FocusKind.current(.other, settled: -3, inFront: true) == .unboundEditable, "read before the key or click that may have moved it")
+    precondition(FocusKind.current(.other, settled: 9, inFront: false) == .unboundEditable, "another app is in front")
+    precondition(FocusKind.current(nil, settled: 9, inFront: true) == .unboundEditable, "nothing read")
+    precondition(FocusKind.current(.secure, settled: 0, inFront: false) == .secure)
+    precondition(FocusKind.current(.unboundEditable, settled: 9, inFront: true) == .unboundEditable)
 }

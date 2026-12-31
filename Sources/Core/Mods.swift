@@ -32,14 +32,4 @@ public struct Mods: OptionSet, Hashable, Codable, Sendable {
         if cgFlags.contains(.maskSecondaryFn) { mods.insert(.fn) }
         self = mods
     }
-
-    public var glyphs: String {
-        var glyphs = ""
-        if contains(.fn)      { glyphs += "🌐" }
-        if contains(.control) { glyphs += "⌃" }
-        if contains(.option)  { glyphs += "⌥" }
-        if contains(.shift)   { glyphs += "⇧" }
-        if contains(.command) { glyphs += "⌘" }
-        return glyphs
-    }
 }

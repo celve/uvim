@@ -1,0 +1,13 @@
+{
+  "screens": [[[0, 0], [1440, 900]]],
+  "windows": [
+    {"frame": [[110, 110], [400, 400]]},
+    {"frame": [[100, 100], [1000, 520]], "isTarget": true}
+  ],
+  "root": "window",
+  "elements": {
+    "window": {"role": "AXWindow", "frame": [[100, 100], [1000, 520]], "children": ["covered pane", "whole pane"]},
+    "covered pane": {"role": "AXScrollArea", "frame": [[110, 110], [500, 500]]},
+    "whole pane": {"role": "AXScrollArea", "frame": [[650, 110], [400, 400]]}
+  }
+}
