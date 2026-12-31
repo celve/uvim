@@ -8,7 +8,7 @@ struct ScrollSpot: Equatable {
     let point: CGPoint
     let height: CGFloat
 
-    /// `reaches` says whether a scroll at a point goes to the area's own window. `chosen` goes before the pointer and all other areas.
+    /// `reaches` says whether a scroll at a point goes to the area's own window, and `chosen` goes before the pointer and all other areas.
     init?(among areas: [ScrollArea], pointer: CGPoint?, chosen: ScrollArea? = nil, reaches: (ScrollArea, CGPoint) -> Bool = { _, _ in true }) {
         let areas = chosen.map { [$0] } ?? areas, pointer = chosen == nil ? pointer : nil
         func size(_ area: ScrollArea) -> CGFloat { area.visible.reduce(0) { $0 + $1.width * $1.height } }

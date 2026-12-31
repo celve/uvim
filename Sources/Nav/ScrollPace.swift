@@ -12,7 +12,7 @@ struct ScrollPace {
 
     mutating func ended(at now: ContinuousClock.Instant) { ended = now }
 
-    /// Until when a key waits, nil for none. WebKit locks a gesture to its axis, and no gesture can take a jump.
+    /// Until when a key waits, nil for none: WebKit locks a gesture to its axis, and no gesture can take a jump.
     func wait(for scroll: NavReducer.Scroll, at now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
         let until = scroll.way == .jump ? ended.map { $0 + .milliseconds(130) } : last.flatMap { $0.way == scroll.way ? nil : $0.settles }
         return until.flatMap { now < $0 ? $0 : nil }

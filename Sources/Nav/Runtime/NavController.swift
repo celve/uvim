@@ -440,7 +440,7 @@ public final class NavController {
         if let choice {
             chosen = scan.root == choice.window ? scan.area(of: choice.pane) : nil
             if let chosen {
-                guard isWhole || chosen.isClear(in: areas.pid, pane: choice.pane.element) else { return false }
+                guard isWhole || chosen.isClear(in: areas.pid, pane: choice.pane.element, isWeb: choice.isWeb) else { return false }
             } else {
                 guard isFresh, let root = scan.root, root != choice.window || isWhole && !scan.isCovered(choice.pane.element, in: areas.pid) else { return false }
                 clearChoice()
@@ -501,7 +501,7 @@ private extension Scan {
 private extension Scan<ElementHandle> {
     func area(of pane: ElementHandle) -> ScrollArea? { scrollAreas.first { node($0.id) == pane } }
 
-    /// Whether a pane that is not listed is still in the window, under panes inside it or another app's window. A browser's last page may answer yet.
+    /// Whether a pane that is not listed is still in the window, under panes inside it or another app's window, though a browser's last page may answer yet.
     @MainActor func isCovered(_ pane: AXUIElement, in pid: pid_t) -> Bool {
         let reader = AXReader(deadline: .now + .milliseconds(100), messagingTimeout: 0.05)
         let shown = reader.attributes(["AXPosition", "AXSize"], of: pane).frame(position: 0, size: 1)?.intersection(window) ?? .null
@@ -536,7 +536,7 @@ private extension NSRunningApplication {
 
 private extension ScrollArea {
     /// Whether the pane is where the scan saw it, with nothing that scrolls inside it at its hit point; false too where the app does not say in time.
-    func isClear(in pid: pid_t, pane: AXUIElement) -> Bool {
+    func isClear(in pid: pid_t, pane: AXUIElement, isWeb: Bool) -> Bool {
         let reader = AXReader(deadline: .now + .milliseconds(12), messagingTimeout: 0.005)
         let attrs = reader.attributes(["AXPosition", "AXSize", "AXRole", "AXChildren"], of: pane)
         guard attrs.frame(position: 0, size: 1) == frame else { return false }
@@ -547,8 +547,9 @@ private extension ScrollArea {
             guard let frames = reader.answer("AXUIElementsForSearchPredicate", to: query, of: page) as? [AXUIElement] else { return false }
             return isClear(of: frames.filter { !CFEqual($0, page) }.map { reader.attributes(["AXPosition", "AXSize"], of: $0).frame(position: 0, size: 1) })
         }
-        let app = AXUIElementCreateApplication(pid), points = [(0, 0), (0, -60), (0, 60), (-60, 0), (60, 0)].map { CGPoint(x: hitPoint.x + $0.0, y: hitPoint.y + $0.1) }
-        // The same room as above, asked for point by point.
+        // AppKit has the same room as above, asked for point by point; Safari's gestures need none.
+        let app = AXUIElementCreateApplication(pid), steps = isWeb ? [(0, 0)] : [(0, 0), (0, -60), (0, 60), (-60, 0), (60, 0)]
+        let points = steps.map { CGPoint(x: hitPoint.x + $0.0, y: hitPoint.y + $0.1) }
         return points.filter { point in visible.contains { $0.contains(point) } }.allSatisfy { point in
             var hit = reader.element(at: point, of: app)
             while let element = hit {
