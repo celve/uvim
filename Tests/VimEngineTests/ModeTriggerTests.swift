@@ -37,6 +37,13 @@ func testModeTriggers() {
     precondition(jk.token == "<C-[>" && jk.enters == .normalMode && jk.scope == .textField && jk.composing == .off)
     precondition(ModeTrigger.typed("j", "k", after: 200_000_001, among: [.jk]) == nil && ModeTrigger.typed("k", "j", after: 0, among: [.jk]) == nil)
     precondition(ModeTrigger.typed("j", "k", after: 0, among: triggers(true)) == nil, "off until the user opts in")
+    precondition(jk.works(inField: true, methodSelected: false) && !jk.works(inField: false, methodSelected: false))
+    precondition(!jk.works(inField: true, methodSelected: true))
+    for id in ModeTrigger.ID.allCases where id != .jk {
+        let row = ModeTrigger.table.first { $0.id == id }!
+        precondition(row.works(inField: true, methodSelected: true) && row.works(inField: false, methodSelected: false) == (id == .navigation))
+    }
+    precondition(ModeTrigger.lettered("k", after: nil, among: [.jk]) == nil && ModeTrigger.lettered("j", after: "j", among: [.jk]) == jk)
     precondition(ModeTrigger.named("j") == nil && Set(ModeTrigger.table.map(\.id)) == Set(ModeTrigger.ID.allCases))
 }
 
@@ -47,6 +54,7 @@ private struct Typist {
     var sim: Sim
     var hold = KeyHold<String>()
     var on: Set<ModeTrigger.ID> = [.controlBracket, .escape, .jk]
+    var inField = true
     var inputMethod = false
     var now: UInt64 = 1_000_000_000
     var due: UInt64?
@@ -60,8 +68,9 @@ private struct Typist {
     mutating func press(_ key: String, after ms: UInt64 = 50, isRepeat: Bool = false) {
         wait(ms)
         let token = key == "<Nop>" ? nil : key
-        let mayHold = sim.state.field.mode.isInserting && !inputMethod
-        let (released, verdict) = hold.key(token, isRepeat: isRepeat, at: now, event: mayHold ? key : nil, among: on)
+        let trigger = token.flatMap { ModeTrigger.lettered($0, after: hold.held?.token, among: on) }
+        let works = sim.state.field.mode.isInserting && trigger?.works(inField: inField, methodSelected: inputMethod) == true
+        let (released, verdict) = hold.key(token, isRepeat: isRepeat, at: now, event: works ? key : nil, among: on)
         if let released { sim.feed(released.token) }
         switch verdict {
         case .pass: if let token { sim.feed(token) }
@@ -151,6 +160,13 @@ func testTypedTrigger() {
     composing.inputMethod = true
     composing.type("jk")
     precondition(composing.sim.text == "jk" && !composing.isNormal, "off while an input method is selected")
+    for leaves in [false, true] {
+        var changed = Typist()
+        changed.type("j")
+        if leaves { changed.inField = false } else { changed.inputMethod = true }
+        changed.press("k", after: 80)
+        precondition(changed.sim.text == "jk" && !changed.isNormal && changed.hold.held == nil, "the second letter has to qualify too")
+    }
     var off = Typist()
     off.on = triggers(true)
     off.type("jk")

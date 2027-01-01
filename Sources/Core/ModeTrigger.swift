@@ -4,7 +4,11 @@ public struct ModeTrigger: Equatable, Sendable {
 
     public enum Target: Sendable { case normalMode, navigation }
 
-    public enum Scope: Sendable { case textField, anywhere }
+    public enum Scope: Sendable {
+        /// A text field uvim works in, or the window it drives in an app set to Force.
+        case textField
+        case anywhere
+    }
 
     /// What becomes of letters an input method holds pending.
     public enum Composing: Sendable {
@@ -77,6 +81,18 @@ public struct ModeTrigger: Equatable, Sendable {
             guard enabled.contains($0.id), case .press(let press) = $0.keys else { return false }
             return press.matches(keyCode: keyCode, mods: mods, characters: characters)
         }
+    }
+
+    /// The trigger `letter` may end after `held`, or else begin.
+    public static func lettered(_ letter: String, after held: String?, among enabled: Set<ID>) -> ModeTrigger? {
+        let rows = table.filter { enabled.contains($0.id) }
+        return rows.first { if case .letters(held, letter, _) = $0.keys { true } else { false } }
+            ?? rows.first { if case .letters(letter, _, _) = $0.keys { true } else { false } }
+    }
+
+    /// Whether it works where the key goes; each of its letters has to ask, as either answer can change between them.
+    public func works(inField: Bool, methodSelected: Bool) -> Bool {
+        (scope == .anywhere || inField) && !(composing == .off && methodSelected)
     }
 
     /// How long a letter that may begin a trigger is held, nil for any other.

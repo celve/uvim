@@ -3,7 +3,7 @@ import CoreGraphics
 /// A key-down uvim keeps from the app of `pid`, to give back as it came.
 public struct HeldKey {
     let down: CGEvent
-    let pid: pid_t
+    public let pid: pid_t
 
     /// A key let go meanwhile needs a key-up after it, as the app got the real one before.
     func events(isDown: Bool) -> [CGEvent] {

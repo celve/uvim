@@ -279,8 +279,9 @@ public final class Controller {
 
     /// Settles the letter held before this key, and holds this one where it may begin `jk`; nil where the key is as any other.
     private func typedTrigger(_ event: KeyEvent, _ token: String?) -> Bool? {
-        let mayBegin = !event.isRepeat && token.map { ModeTrigger.limit(after: $0, among: triggers) != nil } ?? false
-        let key = mayBegin ? holdKey() : nil
+        let key = event.isRepeat ? nil : token.flatMap(letterKey)
+        // The app in front may have changed unannounced, and the letter is the old one's.
+        if let held = hold.held, boundField()?.pid != held.event.pid { releaseHeld() }
         let (released, verdict) = hold.key(token, isRepeat: event.isRepeat, at: event.time, event: key, among: triggers)
         if let released {
             if token.map(Self.entersNormal) == true { giveBackAndWait(released) } else { giveBack(released) { InputHub.shared.putBefore($0) } }
@@ -296,21 +297,28 @@ public final class Controller {
             RunLoop.main.add(timer, forMode: .common)
             return true
         case .enter(let trigger, let first):
-            if take(trigger.token) { return true }
+            if take(trigger.token, reverifies: false) { return true }
             giveBack(first) { InputHub.shared.putBefore($0) }
             return nil
         }
     }
 
-    /// The key in hand, to hold back: only while typing in a bound field, with no input method selected.
-    private func holdKey() -> HeldKey? {
-        guard let binding = boundField(), state.field.mode.isInserting, InputSource.selectedMethod() == nil else { return nil }
+    /// The key in hand where it may be a letter of a trigger: only while typing, and where the trigger works.
+    private func letterKey(_ letter: String) -> HeldKey? {
+        guard let trigger = ModeTrigger.lettered(letter, after: hold.held?.token, among: triggers) else { return nil }
+        // While the first letter is still held, so that a focus found elsewhere gives it back to its own app.
+        if hold.held != nil { tracker.reverify(force: true) }
+        guard let binding = boundField(), state.field.mode.isInserting,
+              trigger.works(inField: true, methodSelected: InputSource.selectedMethod() != nil) else { return nil }
         return InputHub.shared.holdKey(for: binding.pid)
     }
 
     private func giveBack(_ key: KeyHold<HeldKey>.Key, by give: (HeldKey) -> Void = { $0.post() }) {
         give(key.event)
-        if state.field.mode.isInserting { _ = monitor.feed(key.token, mode: .insert) }
+        if state.field.mode.isInserting {
+            _ = monitor.feed(key.token, mode: .insert)
+            appGotTyping(key.token)
+        }
         loop.pendingUndo = nil
         loop.drawn?.clicks = nil
     }
@@ -341,9 +349,9 @@ public final class Controller {
     }
 
     /// `isTaken` says whether the bound field leaves the key to Vim.
-    private func take(_ token: String, isTaken: (CapabilityProfile) -> Bool = { _ in true }) -> Bool {
+    private func take(_ token: String, reverifies: Bool = true, isTaken: (CapabilityProfile) -> Bool = { _ in true }) -> Bool {
         // An engage key is where a stale binding has teeth: a rate-limited full re-check.
-        if Self.entersNormal(token) { tracker.reverify() }
+        if reverifies, Self.entersNormal(token) { tracker.reverify() }
 
         guard var binding = boundField() else { return false }
 
@@ -363,13 +371,7 @@ public final class Controller {
         // they build the insert log the dot body replays.
         switch monitor.feed(token, mode: mode, clicks: mode == .insert ? nil : Self.buttonEvents()) {
         case .passthrough:
-            if mode == .insert {
-                if token.count == 1, token.first?.isASCII == true, token.first?.isLetter == true {
-                    letterAt = DispatchTime.now().uptimeNanoseconds
-                }
-                // An input method turns these keys into text the log cannot say, so `.` must not replay them.
-                if InputSource.selectedMethod() != nil { monitor.markInsertLogLossy() }
-            }
+            if mode == .insert { appGotTyping(token) }
             return false
         case .pending, .cancelled:
             guard isTaken(binding.capabilities) else {
@@ -427,6 +429,14 @@ public final class Controller {
             }
             return true
         }
+    }
+
+    private func appGotTyping(_ token: String) {
+        if token.count == 1, token.first?.isASCII == true, token.first?.isLetter == true {
+            letterAt = DispatchTime.now().uptimeNanoseconds
+        }
+        // An input method turns these keys into text the log cannot say, so `.` must not replay them.
+        if InputSource.selectedMethod() != nil { monitor.markInsertLogLossy() }
     }
 
     /// A key whose command uvim drops is refused while a landing after `u` is pending, not typed into the field (LIN-2104).

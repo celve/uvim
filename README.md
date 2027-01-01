@@ -183,7 +183,8 @@ key, or for 200 ms, so a `j` shows up that much later. It gives the `j` back at 
 a change of app.
 
 - To type the letters `jk` themselves, as in Dutch *gelijk*, pause after the `j`.
-- It is off while an input method is selected, whose syllables can begin with `j`, and in apps where Vim is **Off**.
+- It is off while an input method is selected, whose syllables can begin with `j`, and in apps where Vim is **Off**. In an
+  app set to **Force** it works in the whole window, as Esc does there.
 - A text expander or another app that watches your keys does not see a `j` that you paused after, or that Esc or ⌃[
   followed.
 
