@@ -8,7 +8,7 @@ import Core
 /// The per-key path costs zero AX: the `FocusTracker` keeps the binding as
 /// event-driven state, and `handle` only reads it (InputHub's contract —
 /// the tap handler must return promptly). AX is spent where it counts:
-/// focus changes, Esc, and command execution.
+/// focus changes, Esc, the letters of `jk` where it is on, and command execution.
 @MainActor
 public final class Controller {
     public var enabled = true {
@@ -241,7 +241,7 @@ public final class Controller {
     }
 
     /// The `InputHub` handler: returns the consume verdict. Zero AX on the
-    /// steady paths (insert typing, unbound apps, ⌘-chords); one bounded
+    /// steady paths (insert typing but for `jk`'s letters, unbound apps, ⌘-chords); one bounded
     /// resolve on Esc and one verify before running a completed command.
     public func handle(_ event: KeyEvent) -> Bool {
         let consumed = route(event)
@@ -312,19 +312,16 @@ public final class Controller {
         guard let trigger = ModeTrigger.lettered(letter, after: hold.held?.token, among: triggers), state.field.mode.isInserting else {
             return nil
         }
-        if hold.held != nil {
-            // While the first letter is still held, so that a focus found elsewhere gives it back to its own app.
-            tracker.reverify(force: true)
-        } else if let bound = boundField() {
-            // An app that tells Accessibility nothing names no owner, which Force allows for.
-            let owner = Self.keyboardOwner()
-            guard owner == bound.pid || owner == nil && bound.isForced else {
-                tracker.scheduleReverify()
-                return nil
-            }
-        }
+        // While the first letter is still held, so that a focus found elsewhere gives it back to its own app.
+        if hold.held != nil { tracker.reverify(force: true) }
         guard let binding = boundField(), state.field.mode.isInserting,
               trigger.works(inField: true, methodSelected: InputSource.selectedMethod() != nil) else { return nil }
+        // An app that tells Accessibility nothing names no owner, which Force allows for.
+        let owner = Self.keyboardOwner()
+        guard owner == binding.pid || owner == nil && binding.isForced else {
+            tracker.scheduleReverify()
+            return nil
+        }
         return InputHub.shared.holdKey(for: binding.pid)
     }
 
