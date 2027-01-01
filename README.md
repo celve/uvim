@@ -579,8 +579,8 @@ uvim/
 ├── Sources/
 │   ├── Core/                   # Core framework — what the engine stands on: InputHub
 │   │                           #   (one shared CGEventTap) and TapStanding (when it may be
-│   │                           #   created), HelpGuide (the Help window's steps), KeyEvent/Mods, HeldKey (a key
-│   │                           #   given back later), field reads
+│   │                           #   created), HelpGuide (the Help window's steps), KeyEvent/Mods, KeyVerdict (what a
+│   │                           #   handler says of a key, and the key one holds), field reads
 │   │                           #   (AX, MarkerText, WebAreaWalk), Synth (posted keys), Pointer (posted clicks and scrolls), Prefs,
 │   │                           #   capability config (Surface, CapabilityConfig,
 │   │                           #   CapabilitySeeds), SecureInput, LoginItem, Log.
