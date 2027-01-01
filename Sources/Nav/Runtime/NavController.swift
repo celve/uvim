@@ -114,7 +114,7 @@ public final class NavController {
 
     private func handle(_ event: KeyEvent) -> Bool {
         let now = ContinuousClock.now
-        let enters = NavReducer.enters(event)
+        let trigger = NavReducer.trigger(event)
         let isShortcut = event.mods.contains(.command)
         if reducer.isNavigating, hasClicked, isMenuUp { return false }
         if endsForTyping() { return false }
@@ -124,8 +124,8 @@ public final class NavController {
             return true
         }
         var next = reducer
-        guard let effects = next.key(event.characters, mods: event.mods, isRepeat: event.isRepeat, enters: enters),
-              reducer.isActive || (enters ? isOnInFrontApp : takesBareKeys()) else {
+        guard let effects = next.key(event.characters, mods: event.mods, isRepeat: event.isRepeat, enters: trigger != nil),
+              reducer.isActive || (trigger?.scope == .anywhere ? isOnInFrontApp : takesBareKeys()) else {
             // The app gets this key, which may change what the labels are on.
             end("key")
             if reducer.isNavigating, isShortcut { watchFocus() }

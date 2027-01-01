@@ -13,7 +13,7 @@ private func expectToken(
     file: StaticString = #file,
     line: UInt = #line
 ) {
-    let token = KeyNotation.token(keyCode: keyCode, chord: chord, characters: characters, escapeEngages: escapeEngages)
+    let token = KeyNotation.token(keyCode: keyCode, chord: chord, characters: characters, triggers: triggers(escapeEngages))
     precondition(
         token == expected,
         "Unexpected token for keyCode \(keyCode) chord \(chord.rawValue): \(token ?? "nil")",

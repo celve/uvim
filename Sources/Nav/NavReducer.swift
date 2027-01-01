@@ -24,8 +24,9 @@ struct NavReducer {
     /// Whether every key is navigation's: all through that state, else from a trigger key until its labels go away.
     var isActive: Bool { isNavigating || state != .idle && state != .pendingG }
 
-    /// Whether the key is ⌃\ by its place on the keyboard, as ⌃[ is by its own: ⌃← gives the same character.
-    static func enters(_ event: KeyEvent) -> Bool { event.keyCode == 42 && event.mods == .control }
+    static func trigger(_ event: KeyEvent) -> ModeTrigger? {
+        ModeTrigger.pressed(keyCode: event.keyCode, mods: event.mods, characters: event.characters, among: [.navigation])
+    }
 
     /// Puts labels away; the navigation state goes on.
     mutating func cancel() -> [Effect] {

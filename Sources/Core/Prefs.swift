@@ -83,6 +83,14 @@ public enum Prefs {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: normalModeKeyKey) }
     }
 
+    /// The keys that change uvim's mode, as the settings stand.
+    public static var modeTriggers: Set<ModeTrigger.ID> {
+        var triggers: Set<ModeTrigger.ID> = [.controlBracket]
+        if normalModeKey == .escape { triggers.insert(.escape) }
+        if navigationEnabled { triggers.insert(.navigation) }
+        return triggers
+    }
+
     /// Off until the user opts in from the menu's Receive Beta Updates.
     public static var receivesBetaUpdates: Bool {
         get { UserDefaults.standard.bool(forKey: receivesBetaUpdatesKey) }

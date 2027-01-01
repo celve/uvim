@@ -1,3 +1,7 @@
+#if canImport(Core)
+import Core
+#endif
+
 /// Assembles `RawCommand`s from one key token at a time.
 ///
 /// The monitor is the keys-in-flight owner from the state design: a pure,
@@ -159,7 +163,7 @@ private extension RawMonitor {
         }
 
         // Idle, physical Esc in Normal is the app's, so a second Esc reaches its cancel; ⌃[ still dispatches.
-        if token == "<Esc>", !visual { return .passthrough }
+        if !visual, ModeTrigger.named(token)?.idle == .app { return .passthrough }
 
         // Backspace edits an open prompt; on an emptied prompt it cancels.
         // Outside prompts it stays a motion token (`d<BS>` is delete-left).

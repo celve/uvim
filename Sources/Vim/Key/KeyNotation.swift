@@ -1,3 +1,7 @@
+#if canImport(Core)
+import Core
+#endif
+
 /// The gate between the hardware and the engine: which keystrokes are vim's
 /// at all. Pure and keycode-aware — the one layer that is both, which is why
 /// it lives here and not in `Raw/`, whose stated invariant is that keycodes
@@ -17,19 +21,7 @@
 /// handing a bare printable key back would type into the field while Normal
 /// mode is engaged, which is the one thing modality may not do.
 public enum KeyNotation {
-    /// The modifier state — a local projection of Core's `Mods`, because this
-    /// layer is pure and `Mods` lives in Core. Same move as
-    /// `RawMonitor.Mode`; the runtime adapter maps between the two.
-    public struct Chord: OptionSet, Hashable, Sendable {
-        public let rawValue: Int
-        public init(rawValue: Int) { self.rawValue = rawValue }
-
-        public static let command = Chord(rawValue: 1 << 0)
-        public static let option  = Chord(rawValue: 1 << 1)
-        public static let control = Chord(rawValue: 1 << 2)
-        public static let shift   = Chord(rawValue: 1 << 3)
-        public static let fn      = Chord(rawValue: 1 << 4)   // Fn / Globe
-    }
+    public typealias Chord = Mods
 
     /// nil means "not vim's key" — the controller passes it through untouched
     /// and the app sees the keystroke it expects.
@@ -39,30 +31,22 @@ public enum KeyNotation {
     /// for keys that carry no usable character of their own.
     public static func token(
         keyCode: Int, chord: Chord, characters: String, profile: CapabilityProfile = CapabilityProfile(),
-        escapeEngages: Bool = false
+        triggers: Set<ModeTrigger.ID> = [.controlBracket]
     ) -> String? {
         // ⌘ belongs to the system, whatever the key rides with it.
         if chord.contains(.command) { return nil }
 
         let scalar = characters.unicodeScalars.first
 
-        // ⌃[ is the engage/cancel key, and it is resolved *before* the ⌥
-        // rejection below on purpose: on layouts where `[` itself needs
-        // Option (German ⌥5, Spanish ⌥(), ⌃[ physically IS a ⌃⌥ chord, and
-        // rejecting it would leave Normal mode unreachable — the app inert.
-        // The keycode route is the layout-independent one: keycode 33 is the
-        // `[` key's physical position whatever glyph it prints.
-        if chord.contains(.control), scalar?.value == 0x1B || keyCode == leftBracket {
-            return "<C-[>"
+        // Before the ⌥ rejection below: on layouts where `[` needs Option, ⌃[ is a ⌃⌥ chord.
+        if let trigger = ModeTrigger.pressed(keyCode: keyCode, mods: chord, characters: characters, among: triggers) {
+            return trigger.enters == .normalMode ? trigger.token : nil
         }
 
         // ⌥ belongs to the app and to the layout. It also mangles the
         // character — ⌥j resolves to "∆" — so it must be rejected before the
         // character path, never after.
         if chord.contains(.option) { return nil }
-
-        // Physical Esc is vim's under the Esc setting; under ⌃[ apps keep it for their cancels.
-        if keyCode == escape { return escapeEngages ? "<Esc>" : nil }
 
         // Keys with no character identity of their own. They must be decided
         // by keycode, because macOS resolves them to control characters:
@@ -124,8 +108,6 @@ public enum KeyNotation {
 
 private extension KeyNotation {
     static let tab = 48            // kVK_Tab
-    static let leftBracket = 33    // kVK_ANSI_LeftBracket
-    static let escape = 53         // kVK_Escape
 
     /// The navigation cluster, vim's when unchorded. Return and keypad Enter
     /// ride along: bare Enter stays vim's for the same reason bare Tab does —
@@ -140,6 +122,7 @@ private extension KeyNotation {
 
     /// Keys vim never binds, bare or chorded; adding one is a fix or a no-op, never a regression.
     static let foreignKeys: Set<Int> = [
+        53,                                 // Esc, where it is no trigger
         115, 116, 119, 121, 114,            // Home, PgUp, End, PgDn, Help
         71, 110,                            // keypad Clear, contextual menu
         72, 73, 74,                         // volume up/down, mute

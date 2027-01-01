@@ -18,8 +18,8 @@ public final class Controller {
         }
     }
 
-    /// Physical Esc engages Normal mode alongside ⌃[: the menu's Normal Mode Key.
-    public var escapeEngages = false
+    /// The keys that change the mode, as the menu sets them.
+    public var triggers: Set<ModeTrigger.ID> = [.controlBracket]
 
     /// Mode channel for the menu-bar indicator, nil while unbound; setting it publishes the current mode.
     public var onModeChange: ((VimState.Mode?) -> Void)? {
@@ -259,7 +259,7 @@ public final class Controller {
     /// `isTaken` says whether the bound field leaves the key to Vim.
     private func take(_ token: String, isTaken: (CapabilityProfile) -> Bool = { _ in true }) -> Bool {
         // An engage key is where a stale binding has teeth: a rate-limited full re-check.
-        if Self.engageTokens.contains(token) { tracker.reverify() }
+        if Self.entersNormal(token) { tracker.reverify() }
 
         guard var binding = tracker.bindingForKeydown() else { return false }
 
@@ -279,7 +279,7 @@ public final class Controller {
         case .insert, .replace: mode = .insert
         }
 
-        if mode == .insert, Self.engageTokens.contains(token) {
+        if mode == .insert, Self.entersNormal(token) {
             var host = Host(controller: self, binding: binding, seq: seq)
             if let engaged = CommandLoop.engage(token, host: &host) { return engaged }
         }
@@ -309,7 +309,7 @@ public final class Controller {
             // Read before the checks below, so the focus moving after them stops the command's keys.
             let destination = KeyDestinationReads.verified(binding.pid)
             // Never mutate a field focus has left (an overlay emits no event); an engage key already reverified.
-            if !Self.engageTokens.contains(token) {
+            if !Self.entersNormal(token) {
                 if binding.isForced {
                     // AX-silent apps resolve no focused element — the
                     // element check would swallow every command. Verify at
@@ -364,10 +364,10 @@ public final class Controller {
     private static let readsAppKeys = CapabilityProfile(available: [.nativeMotions])
 
     private static let normalKey = "<C-[>"
-    private static let engageTokens: Set<String> = [normalKey, "<Esc>"]
+    private static func entersNormal(_ token: String) -> Bool { ModeTrigger.named(token)?.enters == .normalMode }
 
     private func gate(_ event: KeyEvent, profile: CapabilityProfile) -> String? {
-        KeyNotation.token(for: event, profile: profile, escapeEngages: escapeEngages)
+        KeyNotation.token(for: event, profile: profile, triggers: triggers)
     }
 
     /// The session's button presses and releases, which the window server counts in step with the tap's keys, as no monitor does.

@@ -1,3 +1,7 @@
+#if canImport(Core)
+import Core
+#endif
+
 /// What uvim knows of letters an input method holds pending, and what its keys do about them (LIN-2053).
 public enum Composition: Equatable, Sendable {
     case pending, clear, unknown
@@ -39,7 +43,7 @@ public enum Composition: Equatable, Sendable {
     /// An engage key in Insert mode; unknown at first is today's behaviour, but after `commit` only clear enters Normal.
     public static func engage(_ token: String, read: () -> Composition, commit: () -> Composition) -> Engage {
         guard read() == .pending else { return .normal }
-        if token == "<Esc>" { return .passThrough }
+        if ModeTrigger.named(token)?.composing == .cancels { return .passThrough }
         return commit() == .clear ? .normal : .refuse
     }
 
