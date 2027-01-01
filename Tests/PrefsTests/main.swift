@@ -14,6 +14,15 @@ precondition(normalModeKey(stored: "controlBracket") == .controlBracket, "a stor
 precondition(normalModeKey(stored: "escape") == .escape)
 precondition(normalModeKey(stored: "meta") == .escape, "a value no build wrote reads as the default")
 
+func jkEntersNormalMode(stored value: Bool?) -> Bool {
+    UserDefaults.standard.setVolatileDomain(
+        value.map { [Prefs.jkEntersNormalModeKey: $0] } ?? [:], forName: UserDefaults.argumentDomain
+    )
+    return Prefs.jkEntersNormalMode
+}
+
+precondition(!jkEntersNormalMode(stored: nil) && jkEntersNormalMode(stored: true), "jk waits for the user to opt in")
+
 func updateChannels(stored value: Bool?) -> Set<String> {
     UserDefaults.standard.setVolatileDomain(
         value.map { [Prefs.receivesBetaUpdatesKey: $0] } ?? [:], forName: UserDefaults.argumentDomain

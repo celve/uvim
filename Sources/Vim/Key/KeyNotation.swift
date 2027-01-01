@@ -1,3 +1,7 @@
+#if canImport(Core)
+import Core
+#endif
+
 /// The gate between the hardware and the engine: which keystrokes are vim's
 /// at all. Pure and keycode-aware — the one layer that is both, which is why
 /// it lives here and not in `Raw/`, whose stated invariant is that keycodes
@@ -17,19 +21,7 @@
 /// handing a bare printable key back would type into the field while Normal
 /// mode is engaged, which is the one thing modality may not do.
 public enum KeyNotation {
-    /// The modifier state — a local projection of Core's `Mods`, because this
-    /// layer is pure and `Mods` lives in Core. Same move as
-    /// `RawMonitor.Mode`; the runtime adapter maps between the two.
-    public struct Chord: OptionSet, Hashable, Sendable {
-        public let rawValue: Int
-        public init(rawValue: Int) { self.rawValue = rawValue }
-
-        public static let command = Chord(rawValue: 1 << 0)
-        public static let option  = Chord(rawValue: 1 << 1)
-        public static let control = Chord(rawValue: 1 << 2)
-        public static let shift   = Chord(rawValue: 1 << 3)
-        public static let fn      = Chord(rawValue: 1 << 4)   // Fn / Globe
-    }
+    public typealias Chord = Mods
 
     /// nil means "not vim's key" — the controller passes it through untouched
     /// and the app sees the keystroke it expects.
@@ -39,10 +31,13 @@ public enum KeyNotation {
     /// for keys that carry no usable character of their own.
     public static func token(
         keyCode: Int, chord: Chord, characters: String, profile: CapabilityProfile = CapabilityProfile(),
-        escapeEngages: Bool = false
+        escapeEngages: Bool = false, navigationKey: Bool = false
     ) -> String? {
         // ⌘ belongs to the system, whatever the key rides with it.
         if chord.contains(.command) { return nil }
+
+        // ⌃\ is navigation's while that is on, whatever the layout types there.
+        if navigationKey, keyCode == backslash, chord == .control { return nil }
 
         let scalar = characters.unicodeScalars.first
 
@@ -125,6 +120,7 @@ public enum KeyNotation {
 private extension KeyNotation {
     static let tab = 48            // kVK_Tab
     static let leftBracket = 33    // kVK_ANSI_LeftBracket
+    static let backslash = 42      // kVK_ANSI_Backslash
     static let escape = 53         // kVK_Escape
 
     /// The navigation cluster, vim's when unchorded. Return and keypad Enter

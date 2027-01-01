@@ -9,6 +9,8 @@ public struct KeyEvent {
     public let keyCode: Int
     public let mods: Mods
     public let isRepeat: Bool
+    /// When the key was pressed, in uptime nanoseconds.
+    public let time: UInt64
 
     /// Layout+shift-resolved text (empty for flagsChanged). Straight from the
     /// event, so non-US layouts resolve without a keycode table.
@@ -23,6 +25,7 @@ public struct KeyEvent {
         }
         keyCode = Int(cgEvent.getIntegerValueField(.keyboardEventKeycode))
         mods = Mods(cgFlags: cgEvent.flags)
+        time = cgEvent.timestamp
         isRepeat = cgEvent.getIntegerValueField(.keyboardEventAutorepeat) != 0
         if cgType == .flagsChanged {
             characters = ""

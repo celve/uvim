@@ -8,18 +8,26 @@ import Core
 /// The per-key path costs zero AX: the `FocusTracker` keeps the binding as
 /// event-driven state, and `handle` only reads it (InputHub's contract —
 /// the tap handler must return promptly). AX is spent where it counts:
-/// focus changes, Esc, and command execution.
+/// focus changes, Esc, the keys of a mapping, and command execution.
 @MainActor
 public final class Controller {
     public var enabled = true {
         didSet {
             guard enabled != oldValue else { return }
+            giveBackHeld()
             tracker.setEnabled(enabled)
         }
     }
 
     /// Physical Esc engages Normal mode alongside ⌃[: the menu's Normal Mode Key.
     public var escapeEngages = false
+
+    /// Navigation is on, and ⌃\ is its key.
+    public var navigationKey = false
+
+    public var mappings: [Mapping] = [] {
+        didSet { giveBackHeld() }
+    }
 
     /// Mode channel for the menu-bar indicator, nil while unbound; setting it publishes the current mode.
     public var onModeChange: ((VimState.Mode?) -> Void)? {
@@ -43,6 +51,7 @@ public final class Controller {
     /// The bound field's model-gap count changed, which no rebind or republish announces when a command learns nothing else.
     public var onModelGapsChange: (() -> Void)?
 
+    private var hubToken: InputHub.Token?
     private let tracker = FocusTracker()
     private var monitor = RawMonitor()
     private var state = VimState.initial {
@@ -87,6 +96,15 @@ public final class Controller {
         tracker.onPointerAction = { [weak self] in self?.pointerActed() }
         // Force the recorder's one store read off the tap callback's first command.
         _ = Diag.recordsText
+    }
+
+    /// Takes its keys from the hub, once.
+    public func listen() {
+        hubToken = InputHub.shared.register(.editor, onGiveBack: { [weak self] held in
+            MainActor.assumeIsolated { self?.gaveBack(held.key) }
+        }, { [weak self] event in
+            MainActor.assumeIsolated { self?.handle(event) ?? .pass }
+        })
     }
 
     /// Starts focus tracking, once. Only with Accessibility granted: its click monitor costs a process without it its tap.
@@ -221,56 +239,134 @@ public final class Controller {
         }
     }
 
-    /// The `InputHub` handler: returns the consume verdict. Zero AX on the
-    /// steady paths (insert typing, unbound apps, ⌘-chords); one bounded
+    /// The `InputHub` handler: returns its verdict. Zero AX on the
+    /// steady paths (insert typing but for a mapping's keys, unbound apps, ⌘-chords); one bounded
     /// resolve on Esc and one verify before running a completed command.
-    public func handle(_ event: KeyEvent) -> Bool {
-        let consumed = route(event)
+    private func handle(_ event: KeyEvent) -> KeyVerdict {
+        let verdict = route(event)
         // A key the app gets can move the caret or change the text a pending landing was read from.
-        if !consumed, event.kind == .keyDown {
+        if verdict == .pass, event.kind == .keyDown {
             loop.pendingUndo = nil
             if event.keyCode == 48, event.mods == .shift, !tracker.menuOpen { clearCursor() }  // ⇧⇥, as ⇥ alone is Vim's
             loop.drawn?.clicks = nil
         }
-        return consumed
+        return verdict
     }
 
-    private func route(_ event: KeyEvent) -> Bool {
+    private func route(_ event: KeyEvent) -> KeyVerdict {
         // The user's own paste reads the pasteboard, so it ends a register paste's loan first, even while disabled.
         if event.kind == .keyDown, event.mods.contains(.command), event.characters.lowercased() == "v" || event.keyCode == 9 {
             PasteboardLoan.shared.restore()
         }
-        guard enabled, event.kind == .keyDown else { return false }
+        guard enabled, event.kind == .keyDown else { return .pass }
         // Keys typed while uvim's own menu is open navigate the menu, not the field behind it.
-        guard !tracker.menuOpen else { return false }
+        guard !tracker.menuOpen else { return .pass }
         // ⌃f/⌃b always tokenize; the field a command runs on may hand them back below.
-        guard let token = gate(event, profile: Self.readsAppKeys) else {
+        let token = gate(event)
+        let mapped = mapped(event, token)
+        if case .completes(let to) = mapped?.step {
+            if take(to, reverifies: false) {
+                if let hubToken { InputHub.shared.drop(hubToken) }
+                return .take
+            }
+            giveBackHeld()
+        } else if let token, Self.engageTokens.contains(token) {
+            giveBackHeldAndWait()
+        } else {
+            giveBackHeld(.inOrder)
+        }
+        if case .begins(let until) = mapped?.step, let pid = mapped?.pid { return .hold(for: pid, until: until) }
+        guard let token else {
             // The app gets this key, so a half-typed command must not outlive
             // it: the app may move the caret, and a later key would complete
             // the command against a position the user never aimed at (`d`,
             // ⌥←, `w` would delete a word somewhere else entirely).
             monitor.cancelPending()
             if state.field.mode.isInserting { monitor.markInsertLogLossy() }
-            return false
+            return .pass
         }
-        return take(token) { self.gate(event, profile: $0) != nil }
+        return take(token) { self.gate(event, profile: $0) != nil } ? .take : .pass
+    }
+
+    /// The step the key in hand makes in the mappings, and the process it is typed in; nil where it is as any other key.
+    private func mapped(_ event: KeyEvent, _ token: String?) -> (step: KeyMap.Step, pid: pid_t)? {
+        guard let token, state.field.mode.isInserting else { return nil }
+        func step() -> KeyMap.Step {
+            let pending = held.flatMap { held in gate(held.key).map { KeyMap.Key(token: $0, time: held.key.time) } }
+            return KeyMap.step(pending: pending, next: .init(token: token, time: event.time), isRepeat: event.isRepeat, in: mappings)
+        }
+        // Each of a mapping's keys has to ask, as any answer can change between them; and then anew, as asking may give the first back.
+        guard step() != .none, let pid = mappingPID() else { return nil }
+        return (step(), pid)
+    }
+
+    /// The process of the field the key in hand is typed in, where a mapping works.
+    private func mappingPID() -> pid_t? {
+        // While the first key is still held, so that a focus found elsewhere gives it back to its own app.
+        if held != nil { tracker.reverify(force: true) }
+        // An input method's syllables may begin with the key.
+        guard let binding = boundField(), state.field.mode.isInserting, InputSource.selectedMethod() == nil else { return nil }
+        // An app that tells Accessibility nothing names no owner, which Force allows for.
+        let owner = AX.keyboardOwner()
+        guard owner == binding.pid || owner == nil && binding.isForced else {
+            tracker.scheduleReverify()
+            return nil
+        }
+        return binding.pid
+    }
+
+    /// The first key of a mapping, which the hub keeps from the app.
+    private var held: HeldKey? { hubToken.flatMap(InputHub.shared.held) }
+
+    private func giveBackHeld(_ route: GiveBack = .direct) {
+        if let hubToken { InputHub.shared.giveBack(hubToken, route) }
+    }
+
+    /// For Esc and ⌃[, whose command reads the field next: waits up to 100 ms for the key to show in it.
+    private func giveBackHeldAndWait() {
+        guard held != nil else { return }
+        let field = binding?.element, before = field.flatMap(AX.value)
+        giveBackHeld()
+        guard let field, let before else { return }
+        let due = Date(timeIntervalSinceNow: 0.1)
+        while AX.value(of: field) == before, Date() < due { Thread.sleep(forTimeInterval: 0.003) }
+    }
+
+    /// The app got a held key after all, which the Insert log has to say before any later key.
+    private func gaveBack(_ key: KeyEvent) {
+        if state.field.mode.isInserting, let token = gate(key) {
+            _ = monitor.feed(token, mode: .insert)
+            appGotTyping(token)
+        }
+        loop.pendingUndo = nil
+        loop.drawn?.clicks = nil
+    }
+
+    private func appGotTyping(_ token: String) {
+        if token.count == 1, token.first?.isASCII == true, token.first?.isLetter == true {
+            letterAt = DispatchTime.now().uptimeNanoseconds
+        }
+        // An input method turns these keys into text the log cannot say, so `.` must not replay them.
+        if InputSource.selectedMethod() != nil { monitor.markInsertLogLossy() }
+    }
+
+    /// The binding for the key in hand, unless its app is no longer in front.
+    private func boundField() -> FocusTracker.Binding? {
+        guard let binding = tracker.bindingForKeydown() else { return nil }
+        // Catches app switches even from apps that never emit AX notifications; an overlay's pid is legitimately not the front app's.
+        if !binding.isOverlay, binding.pid != NSWorkspace.shared.frontmostApplication?.processIdentifier {
+            tracker.scheduleReverify()
+            return nil
+        }
+        return binding
     }
 
     /// `isTaken` says whether the bound field leaves the key to Vim.
-    private func take(_ token: String, isTaken: (CapabilityProfile) -> Bool = { _ in true }) -> Bool {
+    private func take(_ token: String, reverifies: Bool = true, isTaken: (CapabilityProfile) -> Bool = { _ in true }) -> Bool {
         // An engage key is where a stale binding has teeth: a rate-limited full re-check.
-        if Self.engageTokens.contains(token) { tracker.reverify() }
+        if reverifies, Self.engageTokens.contains(token) { tracker.reverify() }
 
-        guard var binding = tracker.bindingForKeydown() else { return false }
-
-        // Free staleness guard: catches app switches even from apps that
-        // never emit AX notifications. Overlay bindings are exempt — their
-        // pid legitimately differs from the frontmost app's.
-        if !binding.isOverlay,
-           binding.pid != NSWorkspace.shared.frontmostApplication?.processIdentifier {
-            tracker.scheduleReverify()
-            return false
-        }
+        guard var binding = boundField() else { return false }
 
         let mode: RawMonitor.Mode
         switch state.field.mode {
@@ -288,13 +384,7 @@ public final class Controller {
         // they build the insert log the dot body replays.
         switch monitor.feed(token, mode: mode, clicks: mode == .insert ? nil : Self.buttonEvents()) {
         case .passthrough:
-            if mode == .insert {
-                if token.count == 1, token.first?.isASCII == true, token.first?.isLetter == true {
-                    letterAt = DispatchTime.now().uptimeNanoseconds
-                }
-                // An input method turns these keys into text the log cannot say, so `.` must not replay them.
-                if InputSource.selectedMethod() != nil { monitor.markInsertLogLossy() }
-            }
+            if mode == .insert { appGotTyping(token) }
             return false
         case .pending, .cancelled:
             guard isTaken(binding.capabilities) else {
@@ -366,8 +456,8 @@ public final class Controller {
     private static let normalKey = "<C-[>"
     private static let engageTokens: Set<String> = [normalKey, "<Esc>"]
 
-    private func gate(_ event: KeyEvent, profile: CapabilityProfile) -> String? {
-        KeyNotation.token(for: event, profile: profile, escapeEngages: escapeEngages)
+    private func gate(_ event: KeyEvent, profile: CapabilityProfile = readsAppKeys) -> String? {
+        KeyNotation.token(for: event, profile: profile, escapeEngages: escapeEngages, navigationKey: navigationKey)
     }
 
     /// The session's button presses and releases, which the window server counts in step with the tap's keys, as no monitor does.
@@ -387,6 +477,7 @@ public final class Controller {
     /// `FocusTransition`. A block crossing keeps the mode it was in, because
     /// a vim motion causing it is not the user going somewhere new.
     private func rebind(to new: FocusTracker.Binding?, transition: FocusTransition) {
+        if transition != .sameElement { giveBackHeld() }
         if !transition.preservesDrawnCursor, let old = binding, let cursor = state.field.cursor,
            let release = PhysicalPlanner.releaseCursor(cursor, breaks: fieldBreaks, profile: old.capabilities) {
             // Through the executor, which owns all field writes; a dead element rejects it harmlessly (and bounded).

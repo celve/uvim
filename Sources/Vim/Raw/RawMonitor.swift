@@ -13,8 +13,8 @@
 /// previous command produced.
 ///
 /// No timers: the grammar has no complete-but-extensible command, so the
-/// machine is purely event-driven. User mappings will break that property;
-/// they arrive together with a flush entry point and a runtime timer.
+/// machine is purely event-driven. A mapping, which does wait for its
+/// second key, becomes one token before this layer, in `KeyMap`.
 public struct RawMonitor: Equatable, Sendable {
     /// The Normal/Visual command buffer, exposed for a showcmd-style HUD.
     public private(set) var pendingKeys: String = ""

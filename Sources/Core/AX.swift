@@ -62,6 +62,9 @@ public enum AX {
         return nil
     }
 
+    /// The process keys go to, read anew: a panel such as Raycast's takes them and says nothing.
+    public static func keyboardOwner() -> pid_t? { focusedElement().flatMap(ownerPID) }
+
     // MARK: - Reads
 
     public static func value(of element: AXUIElement) -> String? {

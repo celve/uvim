@@ -270,6 +270,8 @@ The menu sets where uvim works:
 - **Vim Mode** turns uvim off everywhere until you turn it back on, or uvim starts again.
 - **Normal Mode Key** chooses ⌃[ instead of Esc, which leaves Esc to the apps. ⌃[ enters Normal mode
   whichever key you choose.
+- **jk Enters Normal Mode** lets you type `jk` quickly instead, as many Vim users do. Each `j` you type then shows up
+  a moment late, as uvim waits to see whether a `k` follows.
 
 ## 12. When uvim beeps
 

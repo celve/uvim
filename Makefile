@@ -45,7 +45,7 @@ CLICKABLES_PURE := $(shell find Sources/Clickables -name '*.swift' -not -path '*
 # listed here one at a time, and only when they are pure enough to link against
 # nothing but the stdlib — Surface.swift holds the rung algebra and precedence
 # walks, which are the part of per-surface config worth pinning.
-CORE_PURE := Sources/Core/Surface.swift Sources/Core/CapabilitySeeds.swift Sources/Core/CapabilityConfig.swift Sources/Core/WebAreaWalk.swift Sources/Core/MarkerText.swift
+CORE_PURE := Sources/Core/Surface.swift Sources/Core/CapabilitySeeds.swift Sources/Core/CapabilityConfig.swift Sources/Core/WebAreaWalk.swift Sources/Core/MarkerText.swift Sources/Core/Mods.swift
 
 # swiftc compiles each file as its own job, and without -j runs those jobs one at a time.
 JOBS := $(shell sysctl -n hw.ncpu)
@@ -101,10 +101,10 @@ test-prefs:
 	@swiftc -o $(DERIVED)/prefs-test Sources/Core/Prefs.swift Sources/Core/Mods.swift Tests/PrefsTests/main.swift
 	@$(DERIVED)/prefs-test
 
-# Which handlers see a key, and what ends an exclusive grab: no tap is created, no grant.
+# Which handlers see a key, what ends an exclusive grab and how a held key is given back: no tap is created, no grant.
 test-hub:
 	@mkdir -p $(DERIVED)
-	@swiftc -o $(DERIVED)/hub-test Sources/Core/KeyHandlers.swift Sources/Core/KeyEvent.swift Sources/Core/Mods.swift Sources/Core/InputSource.swift Tests/KeyHandlersTests/main.swift
+	@swiftc -o $(DERIVED)/hub-test Sources/Core/KeyVerdict.swift Sources/Core/KeyHandlers.swift Sources/Core/KeyEvent.swift Sources/Core/Mods.swift Sources/Core/InputSource.swift Tests/KeyHandlersTests/main.swift
 	@$(DERIVED)/hub-test
 
 # How long a mouse press is held for the main thread: posts nothing, no grant.

@@ -26,6 +26,7 @@ public enum Prefs {
     static let navigationEnabledKey = "navigationEnabled"
     static let forcedIDsKey = "forcedBundleIDs"
     static let normalModeKeyKey = "normalModeKey"
+    static let jkEntersNormalModeKey = "jkEntersNormalMode"
     static let receivesBetaUpdatesKey = "receivesBetaUpdates"
     static let firstCommandDoneKey = "firstCommandDone"
 
@@ -81,6 +82,12 @@ public enum Prefs {
                 ?? .escape
         }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: normalModeKeyKey) }
+    }
+
+    /// Off until the user opts in, as `jk` holds each `j` back for a moment.
+    public static var jkEntersNormalMode: Bool {
+        get { UserDefaults.standard.bool(forKey: jkEntersNormalModeKey) }
+        set { UserDefaults.standard.set(newValue, forKey: jkEntersNormalModeKey) }
     }
 
     /// Off until the user opts in from the menu's Receive Beta Updates.
