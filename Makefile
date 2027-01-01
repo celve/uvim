@@ -101,10 +101,10 @@ test-prefs:
 	@swiftc -o $(DERIVED)/prefs-test Sources/Core/Prefs.swift Sources/Core/Mods.swift Sources/Core/ModeTrigger.swift Tests/PrefsTests/main.swift
 	@$(DERIVED)/prefs-test
 
-# Which handlers see a key, and what ends an exclusive grab: no tap is created, no grant.
+# Which handlers see a key, what ends an exclusive grab and how a held key is given back: no tap is created, no grant.
 test-hub:
 	@mkdir -p $(DERIVED)
-	@swiftc -o $(DERIVED)/hub-test Sources/Core/KeyHandlers.swift Sources/Core/KeyEvent.swift Sources/Core/Mods.swift Sources/Core/InputSource.swift Tests/KeyHandlersTests/main.swift
+	@swiftc -o $(DERIVED)/hub-test Sources/Core/HeldKey.swift Sources/Core/Synth.swift Sources/Core/KeyHandlers.swift Sources/Core/KeyEvent.swift Sources/Core/Mods.swift Sources/Core/InputSource.swift Tests/KeyHandlersTests/main.swift
 	@$(DERIVED)/hub-test
 
 # How long a mouse press is held for the main thread: posts nothing, no grant.

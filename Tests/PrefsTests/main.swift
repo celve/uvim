@@ -14,6 +14,19 @@ precondition(normalModeKey(stored: "controlBracket") == .controlBracket, "a stor
 precondition(normalModeKey(stored: "escape") == .escape)
 precondition(normalModeKey(stored: "meta") == .escape, "a value no build wrote reads as the default")
 
+func modeTriggers(_ stored: [String: Any]) -> Set<ModeTrigger.ID> {
+    UserDefaults.standard.setVolatileDomain(
+        [Prefs.navigationEnabledKey: false].merging(stored) { $1 }, forName: UserDefaults.argumentDomain
+    )
+    return Prefs.modeTriggers
+}
+
+precondition(modeTriggers([:]) == [.controlBracket, .escape], "jk waits for the user to opt in")
+precondition(modeTriggers([Prefs.jkEntersNormalModeKey: true]) == [.controlBracket, .escape, .jk])
+precondition(modeTriggers([Prefs.jkEntersNormalModeKey: true, Prefs.normalModeKeyKey: "controlBracket"]) == [.controlBracket, .jk],
+             "jk with Esc left to the apps")
+precondition(modeTriggers([Prefs.navigationEnabledKey: true]) == [.controlBracket, .escape, .navigation])
+
 func updateChannels(stored value: Bool?) -> Set<String> {
     UserDefaults.standard.setVolatileDomain(
         value.map { [Prefs.receivesBetaUpdatesKey: $0] } ?? [:], forName: UserDefaults.argumentDomain

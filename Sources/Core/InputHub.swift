@@ -18,6 +18,7 @@ public final class InputHub {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var refused = false
+    private var inHand: (event: CGEvent, proxy: CGEventTapProxy)?
 
     private init() {}
 
@@ -36,6 +37,19 @@ public final class InputHub {
     public func unregister(_ token: Token) {
         handlers.unregister(token)
         if handlers.isEmpty { teardownTap() }
+    }
+
+    // MARK: - Holding a key back
+
+    /// The key in hand, for a handler that takes it to give it back to the app of `pid` later.
+    public func holdKey(for pid: pid_t) -> HeldKey? {
+        inHand?.event.copy().map { HeldKey(down: $0, pid: pid) }
+    }
+
+    /// Puts a held key before the key in hand, where other apps' taps see it too; the app gets both once the handlers are done.
+    public func putBefore(_ key: HeldKey) {
+        guard let inHand else { return key.post() }
+        for event in key.events(isDown: key.isDown) { event.tapPostEvent(inHand.proxy) }
     }
 
     // MARK: - The exclusive grab
@@ -111,8 +125,10 @@ public final class InputHub {
     }
 
     /// Builds the `KeyEvent` once for every handler.
-    fileprivate func dispatch(_ type: CGEventType, _ event: CGEvent) -> Bool {
+    fileprivate func dispatch(_ type: CGEventType, _ event: CGEvent, _ proxy: CGEventTapProxy) -> Bool {
         guard let keyEvent = KeyEvent(cgType: type, cgEvent: event) else { return false }
+        inHand = (event, proxy)
+        defer { inHand = nil }
         let consume = handlers.dispatch(keyEvent, in: Self.surroundings)
         if !consume { onPass?() }
         return consume
@@ -138,6 +154,6 @@ private func inputHubCallback(proxy: CGEventTapProxy, type: CGEventType,
     if SynthTag.isSelf(event) { return Unmanaged.passUnretained(event) }
     guard let userInfo else { return Unmanaged.passUnretained(event) }
     let hub = Unmanaged<InputHub>.fromOpaque(userInfo).takeUnretainedValue()
-    let consume = MainActor.assumeIsolated { hub.dispatch(type, event) }
+    let consume = MainActor.assumeIsolated { hub.dispatch(type, event, proxy) }
     return consume ? nil : Unmanaged.passUnretained(event)
 }

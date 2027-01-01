@@ -14,12 +14,15 @@ public final class Controller {
     public var enabled = true {
         didSet {
             guard enabled != oldValue else { return }
+            releaseHeld()
             tracker.setEnabled(enabled)
         }
     }
 
     /// The keys that change the mode, as the menu sets them.
-    public var triggers: Set<ModeTrigger.ID> = [.controlBracket]
+    public var triggers: Set<ModeTrigger.ID> = [.controlBracket] {
+        didSet { releaseHeld() }
+    }
 
     /// Mode channel for the menu-bar indicator, nil while unbound; setting it publishes the current mode.
     public var onModeChange: ((VimState.Mode?) -> Void)? {
@@ -46,9 +49,17 @@ public final class Controller {
     private let tracker = FocusTracker()
     private var monitor = RawMonitor()
     private var state = VimState.initial {
-        // Holds a press only while a block cursor shows in a web field.
-        didSet { pressHold.isOn = state.field.cursor != nil && clearsCursor }
+        didSet { followPresses() }
     }
+
+    /// The first letter of `jk`, kept from the app.
+    private var hold = KeyHold<HeldKey>() {
+        didSet {
+            holdTimer?.invalidate()
+            followPresses()
+        }
+    }
+    private var holdTimer: Timer?
     private let executor = Executor()
 
     /// Marker sampling for the bound field; a new element starts over.
@@ -69,8 +80,16 @@ public final class Controller {
     /// The open change for `.` and the landing pending after `u`.
     private var loop = CommandLoop<Host>()
 
-    /// Clears the block cursor before a press that may take the focus.
-    private lazy var pressHold = PressHold { [weak self] due in AX.until(due) { self?.clearCursor(press: true) } }
+    /// Gives a held letter back and clears the block cursor before a press that may move the caret or take the focus.
+    private lazy var pressHold = PressHold { [weak self] due in
+        AX.until(due) {
+            self?.releaseHeld()
+            self?.clearCursor(press: true)
+        }
+    }
+
+    /// Holds a press only while a letter is held, or a block cursor shows in a web field.
+    private func followPresses() { pressHold.isOn = hold.held != nil || state.field.cursor != nil && clearsCursor }
 
     /// The last snapshot's, to convert the drawn cursor at unbind.
     private var fieldBreaks: ParagraphBreaks?
@@ -244,7 +263,9 @@ public final class Controller {
         // Keys typed while uvim's own menu is open navigate the menu, not the field behind it.
         guard !tracker.menuOpen else { return false }
         // ⌃f/⌃b always tokenize; the field a command runs on may hand them back below.
-        guard let token = gate(event, profile: Self.readsAppKeys) else {
+        let token = gate(event, profile: Self.readsAppKeys)
+        if let taken = typedTrigger(event, token) { return taken }
+        guard let token else {
             // The app gets this key, so a half-typed command must not outlive
             // it: the app may move the caret, and a later key would complete
             // the command against a position the user never aimed at (`d`,
@@ -256,21 +277,75 @@ public final class Controller {
         return take(token) { self.gate(event, profile: $0) != nil }
     }
 
+    /// Settles the letter held before this key, and holds this one where it may begin `jk`; nil where the key is as any other.
+    private func typedTrigger(_ event: KeyEvent, _ token: String?) -> Bool? {
+        let mayBegin = !event.isRepeat && token.map { ModeTrigger.limit(after: $0, among: triggers) != nil } ?? false
+        let key = mayBegin ? holdKey() : nil
+        let (released, verdict) = hold.key(token, isRepeat: event.isRepeat, at: event.time, event: key, among: triggers)
+        if let released {
+            if token.map(Self.entersNormal) == true { giveBackAndWait(released) } else { giveBack(released) { InputHub.shared.putBefore($0) } }
+        }
+        switch verdict {
+        case .pass:
+            return nil
+        case .hold(let limit):
+            let timer = Timer(timeInterval: Double(limit) / 1e9, repeats: false) { _ in
+                MainActor.assumeIsolated { [weak self] in self?.releaseHeld() }
+            }
+            holdTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+            return true
+        case .enter(let trigger, let first):
+            if take(trigger.token) { return true }
+            giveBack(first) { InputHub.shared.putBefore($0) }
+            return nil
+        }
+    }
+
+    /// The key in hand, to hold back: only while typing in a bound field, with no input method selected.
+    private func holdKey() -> HeldKey? {
+        guard let binding = boundField(), state.field.mode.isInserting, InputSource.selectedMethod() == nil else { return nil }
+        return InputHub.shared.holdKey(for: binding.pid)
+    }
+
+    private func giveBack(_ key: KeyHold<HeldKey>.Key, by give: (HeldKey) -> Void = { $0.post() }) {
+        give(key.event)
+        if state.field.mode.isInserting { _ = monitor.feed(key.token, mode: .insert) }
+        loop.pendingUndo = nil
+        loop.drawn?.clicks = nil
+    }
+
+    /// For Esc and ⌃[, whose command reads the field next: waits up to 100 ms for the letter to show in it.
+    private func giveBackAndWait(_ key: KeyHold<HeldKey>.Key) {
+        let field = binding?.element, before = field.flatMap(AX.value)
+        giveBack(key)
+        guard let field, let before else { return }
+        let due = Date(timeIntervalSinceNow: 0.1)
+        while AX.value(of: field) == before, Date() < due { Thread.sleep(forTimeInterval: 0.003) }
+    }
+
+    /// The held letter is the app's: its time is up, or something other than a key came first.
+    private func releaseHeld() {
+        if let key = hold.release() { giveBack(key) }
+    }
+
+    /// The binding for the key in hand, unless its app is no longer in front.
+    private func boundField() -> FocusTracker.Binding? {
+        guard let binding = tracker.bindingForKeydown() else { return nil }
+        // Catches app switches even from apps that never emit AX notifications; an overlay's pid is legitimately not the front app's.
+        if !binding.isOverlay, binding.pid != NSWorkspace.shared.frontmostApplication?.processIdentifier {
+            tracker.scheduleReverify()
+            return nil
+        }
+        return binding
+    }
+
     /// `isTaken` says whether the bound field leaves the key to Vim.
     private func take(_ token: String, isTaken: (CapabilityProfile) -> Bool = { _ in true }) -> Bool {
         // An engage key is where a stale binding has teeth: a rate-limited full re-check.
         if Self.entersNormal(token) { tracker.reverify() }
 
-        guard var binding = tracker.bindingForKeydown() else { return false }
-
-        // Free staleness guard: catches app switches even from apps that
-        // never emit AX notifications. Overlay bindings are exempt — their
-        // pid legitimately differs from the frontmost app's.
-        if !binding.isOverlay,
-           binding.pid != NSWorkspace.shared.frontmostApplication?.processIdentifier {
-            tracker.scheduleReverify()
-            return false
-        }
+        guard var binding = boundField() else { return false }
 
         let mode: RawMonitor.Mode
         switch state.field.mode {
@@ -387,6 +462,7 @@ public final class Controller {
     /// `FocusTransition`. A block crossing keeps the mode it was in, because
     /// a vim motion causing it is not the user going somewhere new.
     private func rebind(to new: FocusTracker.Binding?, transition: FocusTransition) {
+        if transition != .sameElement { releaseHeld() }
         if !transition.preservesDrawnCursor, let old = binding, let cursor = state.field.cursor,
            let release = PhysicalPlanner.releaseCursor(cursor, breaks: fieldBreaks, profile: old.capabilities) {
             // Through the executor, which owns all field writes; a dead element rejects it harmlessly (and bounded).

@@ -20,6 +20,7 @@ struct UvimApp: App {
                 Text("Esc").tag(NormalModeKey.escape)
                 Text("⌃[").tag(NormalModeKey.controlBracket)
             }
+            Toggle("jk Enters Normal Mode", isOn: $model.jkEntersNormalMode)
             if let front = model.frontApp {
                 Picker("Vim in \(front.name)", selection: Binding(
                     get: { model.frontAppPolicy },
@@ -308,6 +309,12 @@ final class AppModel: ObservableObject {
             Prefs.normalModeKey = normalModeKey
             controller.triggers = Prefs.modeTriggers
             syncHelp()
+        }
+    }
+    @Published var jkEntersNormalMode = Prefs.jkEntersNormalMode {
+        didSet {
+            Prefs.jkEntersNormalMode = jkEntersNormalMode
+            controller.triggers = Prefs.modeTriggers
         }
     }
     @Published var navigationEnabled = Prefs.navigationEnabled {

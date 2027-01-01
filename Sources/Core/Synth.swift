@@ -31,7 +31,7 @@ public enum Synth {
     public static let pairGap: TimeInterval = 0.002
     private static func nudge(_ seconds: TimeInterval = pairGap) { if seconds > 0 { Thread.sleep(forTimeInterval: seconds) } }
 
-    private static func post(_ event: CGEvent, to pid: pid_t?) {
+    static func post(_ event: CGEvent, to pid: pid_t?) {
         SynthTag.tag(event)
         // A command holds the main thread, so a key queued for uvim's own practice field would land only after it.
         if pid == ProcessInfo.processInfo.processIdentifier {

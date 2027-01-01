@@ -26,6 +26,7 @@ public enum Prefs {
     static let navigationEnabledKey = "navigationEnabled"
     static let forcedIDsKey = "forcedBundleIDs"
     static let normalModeKeyKey = "normalModeKey"
+    static let jkEntersNormalModeKey = "jkEntersNormalMode"
     static let receivesBetaUpdatesKey = "receivesBetaUpdates"
     static let firstCommandDoneKey = "firstCommandDone"
 
@@ -83,10 +84,17 @@ public enum Prefs {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: normalModeKeyKey) }
     }
 
+    /// Off until the user opts in, as `jk` holds each `j` back for a moment.
+    public static var jkEntersNormalMode: Bool {
+        get { UserDefaults.standard.bool(forKey: jkEntersNormalModeKey) }
+        set { UserDefaults.standard.set(newValue, forKey: jkEntersNormalModeKey) }
+    }
+
     /// The keys that change uvim's mode, as the settings stand.
     public static var modeTriggers: Set<ModeTrigger.ID> {
         var triggers: Set<ModeTrigger.ID> = [.controlBracket]
         if normalModeKey == .escape { triggers.insert(.escape) }
+        if jkEntersNormalMode { triggers.insert(.jk) }
         if navigationEnabled { triggers.insert(.navigation) }
         return triggers
     }

@@ -109,5 +109,23 @@ let everyone = ["editor", "navigation"]
     expect(again.handlers.isGrabbed, "a holder may grab again from its loss")
 }
 
+/// As another layout sends it: `j` from the key with code 8.
+func testHeldKey() {
+    let source = CGEvent(keyboardEventSource: nil, virtualKey: 8, keyDown: true)!
+    source.keyboardSetUnicodeString(stringLength: 1, unicodeString: [0x6A])
+    source.timestamp = 1_234_567
+    precondition(KeyEvent(cgType: .keyDown, cgEvent: source)?.time == 1_234_567)
+    let held = HeldKey(down: source.copy()!, pid: 1)
+    for (isDown, kinds) in [(true, [CGEventType.keyDown]), (false, [.keyDown, .keyUp])] {
+        let events = held.events(isDown: isDown)
+        precondition(events.map(\.type) == kinds, "a key-up only for a key already let go")
+        for event in events {
+            let key = KeyEvent(cgType: event.type, cgEvent: event)!
+            precondition(key.keyCode == 8 && key.characters == "j" && key.mods.isEmpty && !key.isRepeat, "as it came")
+        }
+    }
+}
+
 MainActor.assumeIsolated { testKeyHandlers() }
+testHeldKey()
 print("Key handler tests passed")
