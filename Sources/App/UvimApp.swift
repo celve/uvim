@@ -307,20 +307,20 @@ final class AppModel: ObservableObject {
     @Published var normalModeKey = Prefs.normalModeKey {
         didSet {
             Prefs.normalModeKey = normalModeKey
-            controller.triggers = Prefs.modeTriggers
+            controller.escapeEngages = normalModeKey == .escape
             syncHelp()
         }
     }
     @Published var jkEntersNormalMode = Prefs.jkEntersNormalMode {
         didSet {
             Prefs.jkEntersNormalMode = jkEntersNormalMode
-            controller.triggers = Prefs.modeTriggers
+            controller.mappings = jkEntersNormalMode ? [.jk] : []
         }
     }
     @Published var navigationEnabled = Prefs.navigationEnabled {
         didSet {
             Prefs.navigationEnabled = navigationEnabled
-            controller.triggers = Prefs.modeTriggers
+            controller.navigationKey = navigationEnabled
             startNavigation()
         }
     }
@@ -363,7 +363,9 @@ final class AppModel: ObservableObject {
             vimEnabled = false
             controller.enabled = false
         }
-        controller.triggers = Prefs.modeTriggers
+        controller.escapeEngages = normalModeKey == .escape
+        controller.mappings = jkEntersNormalMode ? [.jk] : []
+        controller.navigationKey = navigationEnabled
         controller.onModeChange = { [weak self] mode in
             self?.mode = mode
             if mode == .normal && !Prefs.firstCommandDone {

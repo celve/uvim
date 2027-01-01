@@ -45,7 +45,7 @@ CLICKABLES_PURE := $(shell find Sources/Clickables -name '*.swift' -not -path '*
 # listed here one at a time, and only when they are pure enough to link against
 # nothing but the stdlib — Surface.swift holds the rung algebra and precedence
 # walks, which are the part of per-surface config worth pinning.
-CORE_PURE := Sources/Core/Surface.swift Sources/Core/CapabilitySeeds.swift Sources/Core/CapabilityConfig.swift Sources/Core/WebAreaWalk.swift Sources/Core/MarkerText.swift Sources/Core/Mods.swift Sources/Core/ModeTrigger.swift
+CORE_PURE := Sources/Core/Surface.swift Sources/Core/CapabilitySeeds.swift Sources/Core/CapabilityConfig.swift Sources/Core/WebAreaWalk.swift Sources/Core/MarkerText.swift Sources/Core/Mods.swift
 
 # swiftc compiles each file as its own job, and without -j runs those jobs one at a time.
 JOBS := $(shell sysctl -n hw.ncpu)
@@ -60,7 +60,7 @@ test:
 NAV_PURE := $(shell find Sources/Nav -name '*.swift' -not -path '*/Runtime/*')
 test-nav:
 	@mkdir -p $(DERIVED)
-	@swiftc -j$(JOBS) -o $(DERIVED)/nav-test $(NAV_PURE) Sources/Core/Mods.swift Sources/Core/ModeTrigger.swift Sources/Core/KeyEvent.swift Sources/Core/InputSource.swift Sources/Clickables/Scan.swift Tests/NavTests/*.swift
+	@swiftc -j$(JOBS) -o $(DERIVED)/nav-test $(NAV_PURE) Sources/Core/Mods.swift Sources/Core/KeyEvent.swift Sources/Core/InputSource.swift Sources/Clickables/Scan.swift Tests/NavTests/*.swift
 	@$(DERIVED)/nav-test
 
 .PHONY: test-pointer
@@ -98,7 +98,7 @@ test-beliefs:
 # The preferences' defaults, seeds and stored choices, in the argument domain and the test's own defaults, removed after: no grant.
 test-prefs:
 	@mkdir -p $(DERIVED)
-	@swiftc -o $(DERIVED)/prefs-test Sources/Core/Prefs.swift Sources/Core/Mods.swift Sources/Core/ModeTrigger.swift Tests/PrefsTests/main.swift
+	@swiftc -o $(DERIVED)/prefs-test Sources/Core/Prefs.swift Sources/Core/Mods.swift Tests/PrefsTests/main.swift
 	@$(DERIVED)/prefs-test
 
 # Which handlers see a key, what ends an exclusive grab and how a held key is given back: no tap is created, no grant.

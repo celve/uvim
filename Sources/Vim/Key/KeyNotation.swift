@@ -31,22 +31,33 @@ public enum KeyNotation {
     /// for keys that carry no usable character of their own.
     public static func token(
         keyCode: Int, chord: Chord, characters: String, profile: CapabilityProfile = CapabilityProfile(),
-        triggers: Set<ModeTrigger.ID> = [.controlBracket]
+        escapeEngages: Bool = false, navigationKey: Bool = false
     ) -> String? {
         // ⌘ belongs to the system, whatever the key rides with it.
         if chord.contains(.command) { return nil }
 
+        // ⌃\ is navigation's while that is on, whatever the layout types there.
+        if navigationKey, keyCode == backslash, chord == .control { return nil }
+
         let scalar = characters.unicodeScalars.first
 
-        // Before the ⌥ rejection below: on layouts where `[` needs Option, ⌃[ is a ⌃⌥ chord.
-        if let trigger = ModeTrigger.pressed(keyCode: keyCode, mods: chord, characters: characters, among: triggers) {
-            return trigger.enters == .normalMode ? trigger.token : nil
+        // ⌃[ is the engage/cancel key, and it is resolved *before* the ⌥
+        // rejection below on purpose: on layouts where `[` itself needs
+        // Option (German ⌥5, Spanish ⌥(), ⌃[ physically IS a ⌃⌥ chord, and
+        // rejecting it would leave Normal mode unreachable — the app inert.
+        // The keycode route is the layout-independent one: keycode 33 is the
+        // `[` key's physical position whatever glyph it prints.
+        if chord.contains(.control), scalar?.value == 0x1B || keyCode == leftBracket {
+            return "<C-[>"
         }
 
         // ⌥ belongs to the app and to the layout. It also mangles the
         // character — ⌥j resolves to "∆" — so it must be rejected before the
         // character path, never after.
         if chord.contains(.option) { return nil }
+
+        // Physical Esc is vim's under the Esc setting; under ⌃[ apps keep it for their cancels.
+        if keyCode == escape { return escapeEngages ? "<Esc>" : nil }
 
         // Keys with no character identity of their own. They must be decided
         // by keycode, because macOS resolves them to control characters:
@@ -108,6 +119,9 @@ public enum KeyNotation {
 
 private extension KeyNotation {
     static let tab = 48            // kVK_Tab
+    static let leftBracket = 33    // kVK_ANSI_LeftBracket
+    static let backslash = 42      // kVK_ANSI_Backslash
+    static let escape = 53         // kVK_Escape
 
     /// The navigation cluster, vim's when unchorded. Return and keypad Enter
     /// ride along: bare Enter stays vim's for the same reason bare Tab does —
@@ -122,7 +136,6 @@ private extension KeyNotation {
 
     /// Keys vim never binds, bare or chorded; adding one is a fix or a no-op, never a regression.
     static let foreignKeys: Set<Int> = [
-        53,                                 // Esc, where it is no trigger
         115, 116, 119, 121, 114,            // Home, PgUp, End, PgDn, Help
         71, 110,                            // keypad Clear, contextual menu
         72, 73, 74,                         // volume up/down, mute

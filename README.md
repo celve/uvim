@@ -579,8 +579,8 @@ uvim/
 ├── Sources/
 │   ├── Core/                   # Core framework — what the engine stands on: InputHub
 │   │                           #   (one shared CGEventTap) and TapStanding (when it may be
-│   │                           #   created), HelpGuide (the Help window's steps), KeyEvent/Mods, ModeTrigger (the keys
-│   │                           #   that change the mode, and their rules), HeldKey (a key given back later), field reads
+│   │                           #   created), HelpGuide (the Help window's steps), KeyEvent/Mods, HeldKey (a key
+│   │                           #   given back later), field reads
 │   │                           #   (AX, MarkerText, WebAreaWalk), Synth (posted keys), Pointer (posted clicks and scrolls), Prefs,
 │   │                           #   capability config (Surface, CapabilityConfig,
 │   │                           #   CapabilitySeeds), SecureInput, LoginItem, Log.
@@ -635,9 +635,7 @@ uvim/
 <summary><h3>Modules</h3></summary>
 
 `uvim (app) → Vim → Core` and `uvim (app) → Nav → Clickables → Core`, one-way and compiler-enforced; the app also
-imports Core directly, and Nav and Vim know nothing of each other. Both
-read the keys that change the mode from Core's `ModeTrigger.table`, a row per key with where it works, what it does to an input
-method's pending letters, what it does in Normal mode with nothing half-typed, and how long a letter is held. Vim's
+imports Core directly, and Nav and Vim know nothing of each other. Vim's
 pure engine (everything under `Sources/Vim` except `Runtime/`) has no AppKit/AX dependency and is
 unit-tested standalone via `make test`, with the pure Core files the Makefile lists. Only the app
 links [Sparkle](https://sparkle-project.org), pinned to an exact version in `project.yml`.

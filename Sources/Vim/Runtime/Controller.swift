@@ -8,7 +8,7 @@ import Core
 /// The per-key path costs zero AX: the `FocusTracker` keeps the binding as
 /// event-driven state, and `handle` only reads it (InputHub's contract —
 /// the tap handler must return promptly). AX is spent where it counts:
-/// focus changes, Esc, the letters of `jk` where it is on, and command execution.
+/// focus changes, Esc, the keys of a mapping, and command execution.
 @MainActor
 public final class Controller {
     public var enabled = true {
@@ -19,8 +19,13 @@ public final class Controller {
         }
     }
 
-    /// The keys that change the mode, as the menu sets them.
-    public var triggers: Set<ModeTrigger.ID> = [.controlBracket] {
+    /// Physical Esc engages Normal mode alongside ⌃[: the menu's Normal Mode Key.
+    public var escapeEngages = false
+
+    /// Navigation is on, and ⌃\ is its key.
+    public var navigationKey = false
+
+    public var mappings: [Mapping] = [] {
         didSet { releaseHeld() }
     }
 
@@ -52,7 +57,7 @@ public final class Controller {
         didSet { followPresses() }
     }
 
-    /// The first letter of `jk`, kept from the app.
+    /// The first key of a mapping, kept from the app.
     private var hold = KeyHold<HeldKey>() {
         didSet {
             holdTimer?.invalidate()
@@ -241,7 +246,7 @@ public final class Controller {
     }
 
     /// The `InputHub` handler: returns the consume verdict. Zero AX on the
-    /// steady paths (insert typing but for `jk`'s letters, unbound apps, ⌘-chords); one bounded
+    /// steady paths (insert typing but for a mapping's keys, unbound apps, ⌘-chords); one bounded
     /// resolve on Esc and one verify before running a completed command.
     public func handle(_ event: KeyEvent) -> Bool {
         let consumed = route(event)
@@ -264,7 +269,7 @@ public final class Controller {
         guard !tracker.menuOpen else { return false }
         // ⌃f/⌃b always tokenize; the field a command runs on may hand them back below.
         let token = gate(event, profile: Self.readsAppKeys)
-        if let taken = typedTrigger(event, token) { return taken }
+        if let taken = mapped(event, token) { return taken }
         guard let token else {
             // The app gets this key, so a half-typed command must not outlive
             // it: the app may move the caret, and a later key would complete
@@ -277,62 +282,61 @@ public final class Controller {
         return take(token) { self.gate(event, profile: $0) != nil }
     }
 
-    /// Settles the letter held before this key, and holds this one where it may begin `jk`; nil where the key is as any other.
-    private func typedTrigger(_ event: KeyEvent, _ token: String?) -> Bool? {
-        let key = event.isRepeat ? nil : token.flatMap(letterKey)
-        let (released, verdict) = hold.key(token, isRepeat: event.isRepeat, at: event.time, event: key, among: triggers)
-        if let released {
-            if token.map(Self.entersNormal) == true {
-                giveBackAndWait(released)
-            } else if Self.keyboardOwner() == released.event.pid {
-                giveBack(released) { InputHub.shared.putBefore($0) }
-            } else {
-                giveBack(released)
-            }
+    /// Settles the key held before this one, and holds this one where it may begin a mapping; nil where the key is as any other.
+    private func mapped(_ event: KeyEvent, _ token: String?) -> Bool? {
+        let next = token.map { KeyMap.Key(token: $0, time: event.time) }
+        var key: HeldKey?
+        if let next, KeyMap.step(pending: hold.held?.key, next: next, isRepeat: event.isRepeat, in: mappings) != .none {
+            key = mappingField().flatMap { InputHub.shared.holdKey(for: $0.pid) }
         }
-        switch verdict {
-        case .pass:
-            return nil
-        case .hold(let limit):
-            let timer = Timer(timeInterval: Double(limit) / 1e9, repeats: false) { _ in
-                MainActor.assumeIsolated { [weak self] in self?.releaseHeld() }
-            }
-            holdTimer = timer
-            RunLoop.main.add(timer, forMode: .common)
-            return true
-        case .enter(let trigger, let first):
-            if take(trigger.token, reverifies: false) { return true }
+        let (first, step) = hold.key(next, isRepeat: event.isRepeat, event: key, in: mappings)
+        if case .completes(let to) = step, let first {
+            if take(to, reverifies: false) { return true }
             giveBack(first)
             return nil
         }
+        if let first {
+            if token.map(Self.engageTokens.contains) == true {
+                giveBackAndWait(first)
+            } else if Self.keyboardOwner() == first.event.pid {
+                giveBack(first) { InputHub.shared.putBefore($0) }
+            } else {
+                giveBack(first)
+            }
+        }
+        guard case .begins(let until) = step else { return nil }
+        let timer = Timer(timeInterval: Double(until - event.time) / 1e9, repeats: false) { _ in
+            MainActor.assumeIsolated { [weak self] in self?.releaseHeld() }
+        }
+        holdTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        return true
     }
 
-    /// The key in hand where it may be a letter of a trigger: only while typing, and where the trigger works.
-    private func letterKey(_ letter: String) -> HeldKey? {
-        guard let trigger = ModeTrigger.lettered(letter, after: hold.held?.token, among: triggers), state.field.mode.isInserting else {
-            return nil
-        }
-        // While the first letter is still held, so that a focus found elsewhere gives it back to its own app.
+    /// The field the key in hand is typed in, where a mapping works; each of its keys has to ask, as any answer can change between them.
+    private func mappingField() -> FocusTracker.Binding? {
+        guard state.field.mode.isInserting else { return nil }
+        // While the first key is still held, so that a focus found elsewhere gives it back to its own app.
         if hold.held != nil { tracker.reverify(force: true) }
-        guard let binding = boundField(), state.field.mode.isInserting,
-              trigger.works(inField: true, methodSelected: InputSource.selectedMethod() != nil) else { return nil }
+        // An input method's syllables may begin with the key.
+        guard let binding = boundField(), state.field.mode.isInserting, InputSource.selectedMethod() == nil else { return nil }
         // An app that tells Accessibility nothing names no owner, which Force allows for.
         let owner = Self.keyboardOwner()
         guard owner == binding.pid || owner == nil && binding.isForced else {
             tracker.scheduleReverify()
             return nil
         }
-        return InputHub.shared.holdKey(for: binding.pid)
+        return binding
     }
 
     /// The process keys go to, read anew: a panel such as Raycast's takes them unannounced, whatever the binding says.
     private static func keyboardOwner() -> pid_t? { AX.focusedElement().flatMap(AX.ownerPID) }
 
-    private func giveBack(_ key: KeyHold<HeldKey>.Key, by give: (HeldKey) -> Void = { $0.post() }) {
-        give(key.event)
+    private func giveBack(_ held: (key: KeyMap.Key, event: HeldKey), by give: (HeldKey) -> Void = { $0.post() }) {
+        give(held.event)
         if state.field.mode.isInserting {
-            _ = monitor.feed(key.token, mode: .insert)
-            appGotTyping(key.token)
+            _ = monitor.feed(held.key.token, mode: .insert)
+            appGotTyping(held.key.token)
         }
         loop.pendingUndo = nil
         loop.drawn?.clicks = nil
@@ -347,9 +351,9 @@ public final class Controller {
     }
 
     /// For Esc and ⌃[, whose command reads the field next: waits up to 100 ms for the letter to show in it.
-    private func giveBackAndWait(_ key: KeyHold<HeldKey>.Key) {
+    private func giveBackAndWait(_ held: (key: KeyMap.Key, event: HeldKey)) {
         let field = binding?.element, before = field.flatMap(AX.value)
-        giveBack(key)
+        giveBack(held)
         guard let field, let before else { return }
         let due = Date(timeIntervalSinceNow: 0.1)
         while AX.value(of: field) == before, Date() < due { Thread.sleep(forTimeInterval: 0.003) }
@@ -357,7 +361,7 @@ public final class Controller {
 
     /// The held letter is the app's: its time is up, or something other than a key came first.
     private func releaseHeld() {
-        if let key = hold.release() { giveBack(key) }
+        if let held = hold.release() { giveBack(held) }
     }
 
     /// The binding for the key in hand, unless its app is no longer in front.
@@ -374,7 +378,7 @@ public final class Controller {
     /// `isTaken` says whether the bound field leaves the key to Vim.
     private func take(_ token: String, reverifies: Bool = true, isTaken: (CapabilityProfile) -> Bool = { _ in true }) -> Bool {
         // An engage key is where a stale binding has teeth: a rate-limited full re-check.
-        if reverifies, Self.entersNormal(token) { tracker.reverify() }
+        if reverifies, Self.engageTokens.contains(token) { tracker.reverify() }
 
         guard var binding = boundField() else { return false }
 
@@ -385,7 +389,7 @@ public final class Controller {
         case .insert, .replace: mode = .insert
         }
 
-        if mode == .insert, Self.entersNormal(token) {
+        if mode == .insert, Self.engageTokens.contains(token) {
             var host = Host(controller: self, binding: binding, seq: seq)
             if let engaged = CommandLoop.engage(token, host: &host) { return engaged }
         }
@@ -409,7 +413,7 @@ public final class Controller {
             // Read before the checks below, so the focus moving after them stops the command's keys.
             let destination = KeyDestinationReads.verified(binding.pid)
             // Never mutate a field focus has left (an overlay emits no event); an engage key already reverified.
-            if !Self.entersNormal(token) {
+            if !Self.engageTokens.contains(token) {
                 if binding.isForced {
                     // AX-silent apps resolve no focused element — the
                     // element check would swallow every command. Verify at
@@ -464,10 +468,10 @@ public final class Controller {
     private static let readsAppKeys = CapabilityProfile(available: [.nativeMotions])
 
     private static let normalKey = "<C-[>"
-    private static func entersNormal(_ token: String) -> Bool { ModeTrigger.named(token)?.enters == .normalMode }
+    private static let engageTokens: Set<String> = [normalKey, "<Esc>"]
 
     private func gate(_ event: KeyEvent, profile: CapabilityProfile) -> String? {
-        KeyNotation.token(for: event, profile: profile, triggers: triggers)
+        KeyNotation.token(for: event, profile: profile, escapeEngages: escapeEngages, navigationKey: navigationKey)
     }
 
     /// The session's button presses and releases, which the window server counts in step with the tap's keys, as no monitor does.

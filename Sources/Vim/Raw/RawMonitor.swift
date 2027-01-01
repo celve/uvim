@@ -1,7 +1,3 @@
-#if canImport(Core)
-import Core
-#endif
-
 /// Assembles `RawCommand`s from one key token at a time.
 ///
 /// The monitor is the keys-in-flight owner from the state design: a pure,
@@ -17,8 +13,8 @@ import Core
 /// previous command produced.
 ///
 /// No timers: the grammar has no complete-but-extensible command, so the
-/// machine is purely event-driven. What needs one, as `jk` does, is settled
-/// before this layer, in `KeyHold`.
+/// machine is purely event-driven. A mapping, which does wait for its
+/// second key, becomes one token before this layer, in `KeyMap`.
 public struct RawMonitor: Equatable, Sendable {
     /// The Normal/Visual command buffer, exposed for a showcmd-style HUD.
     public private(set) var pendingKeys: String = ""
@@ -163,7 +159,7 @@ private extension RawMonitor {
         }
 
         // Idle, physical Esc in Normal is the app's, so a second Esc reaches its cancel; ⌃[ still dispatches.
-        if !visual, ModeTrigger.named(token)?.idle == .app { return .passthrough }
+        if token == "<Esc>", !visual { return .passthrough }
 
         // Backspace edits an open prompt; on an emptied prompt it cancels.
         // Outside prompts it stays a motion token (`d<BS>` is delete-left).

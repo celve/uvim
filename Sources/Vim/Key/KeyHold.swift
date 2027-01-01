@@ -1,45 +1,22 @@
-#if canImport(Core)
-import Core
-#endif
-
-/// The first letter of a typed trigger such as `jk`, kept from the app until the next key or the time allowed says what it is.
+/// The first key of a mapping, kept from the app until the next key or the time allowed says what it is.
 public struct KeyHold<Event> {
-    public struct Key {
-        public let token: String
-        public let event: Event
-    }
-
-    public enum Verdict {
-        /// The key is as any other.
-        case pass
-        /// The key is kept, for this many nanoseconds.
-        case hold(UInt64)
-        /// The key ends the trigger `first` began.
-        case enter(ModeTrigger, first: Key)
-    }
-
-    public private(set) var held: Key?
-    private var heldAt: UInt64 = 0
+    public private(set) var held: (key: KeyMap.Key, event: Event)?
 
     public init() {}
 
-    /// The next key, at `time` by the events' clock; `event` is nil where no trigger works, and `released` goes to the app before it.
+    /// The next key; `event` is nil where no mapping works, and `released` goes to the app before it.
     public mutating func key(
-        _ token: String?, isRepeat: Bool = false, at time: UInt64, event: Event?, among enabled: Set<ModeTrigger.ID>
-    ) -> (released: Key?, verdict: Verdict) {
+        _ next: KeyMap.Key?, isRepeat: Bool = false, event: Event?, in rows: [Mapping]
+    ) -> (released: (key: KeyMap.Key, event: Event)?, step: KeyMap.Step) {
         let first = release()
-        guard let token, let event, !isRepeat else { return (first, .pass) }
-        if let first, let trigger = ModeTrigger.typed(first.token, token, after: time &- heldAt, among: enabled) {
-            return (nil, .enter(trigger, first: first))
-        }
-        guard let limit = ModeTrigger.limit(after: token, among: enabled) else { return (first, .pass) }
-        held = Key(token: token, event: event)
-        heldAt = time
-        return (first, .hold(limit))
+        guard let next, let event else { return (first, .none) }
+        let step = KeyMap.step(pending: first?.key, next: next, isRepeat: isRepeat, in: rows)
+        if case .begins = step { held = (next, event) }
+        return (first, step)
     }
 
-    /// Ends the wait: the letter is the app's after all.
-    public mutating func release() -> Key? {
+    /// Ends the wait: the key is the app's after all.
+    public mutating func release() -> (key: KeyMap.Key, event: Event)? {
         defer { held = nil }
         return held
     }

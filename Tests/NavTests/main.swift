@@ -183,7 +183,7 @@ func press(_ key: Int, _ flags: CGEventFlags, isRepeat: Bool = false) -> KeyEven
 extension NavReducer {
     /// As the controller hands a key over.
     mutating func key(_ event: KeyEvent) -> [Effect]? {
-        key(event.characters, mods: event.mods, editable: true, isRepeat: event.isRepeat, enters: NavReducer.trigger(event) != nil)
+        key(event.characters, mods: event.mods, editable: true, isRepeat: event.isRepeat, enters: NavReducer.enters(event))
     }
 }
 let backslash = press(42, .maskControl)

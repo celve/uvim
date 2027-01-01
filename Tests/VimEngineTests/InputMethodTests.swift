@@ -10,7 +10,7 @@ func imeOutcome(
     _ keyCode: Int, _ chord: KeyNotation.Chord, _ characters: String, escapeEngages: Bool, mode: RawMonitor.Mode,
     answer: Composition?, afterCommit: Composition, commits: inout Int
 ) -> String {
-    guard let token = KeyNotation.token(keyCode: keyCode, chord: chord, characters: characters, triggers: triggers(escapeEngages))
+    guard let token = KeyNotation.token(keyCode: keyCode, chord: chord, characters: characters, escapeEngages: escapeEngages)
     else { return "app" }
     if mode == .insert {
         guard let answer else { return "normal" }
