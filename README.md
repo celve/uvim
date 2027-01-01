@@ -177,6 +177,16 @@ half-typed it still goes to the app: press Esc twice to close a dialog, a popup 
 P, whatever the keyboard layout, and it works whichever key you choose. To leave Esc to the apps, for their own
 cancels and dialogs, choose **⌃[** under **Normal Mode Key**.
 
+**jk** enters Normal mode too, once you turn on **jk Enters Normal Mode**: type `j`, then `k` within 200 ms, while
+typing in a field. Neither letter reaches the app. To tell `jk` from a word, uvim holds each `j` back until your next
+key, or for 200 ms, so a `j` shows up that much later. It gives the `j` back at once before any other key, a click or
+a change of app.
+
+- To type the letters `jk` themselves, as in Dutch *gelijk*, pause after the `j`.
+- It is off while an input method is selected, whose syllables can begin with `j`, and in apps where Vim is **Off**.
+- A text expander or another app that watches your keys does not see a `j` that you paused after, or that Esc or ⌃[
+  followed.
+
 **With an input method** such as Shuangpin, letters still underlined with candidates are the input method's:
 Esc goes to it, which cancels them, and you stay in Insert mode, so a second Esc enters Normal mode. ⌃[ keeps
 the letters as typed and enters Normal mode at once. While letters are pending, Normal-mode commands beep,
@@ -199,7 +209,7 @@ Where uvim can set the selection, Normal mode also draws a block cursor. Nothing
 or a `/` search as you type it. A click cancels either, and so does a key the app keeps. A command's keys go
 only to its own app, and a click, or another app coming to the front, while it runs stops it there.
 
-In Insert mode uvim takes only Esc and ⌃[, or only ⌃[ if you chose it. In Normal and Visual mode apps still
+In Insert mode uvim takes only Esc and ⌃[, or only ⌃[ if you chose it, and `jk` if you turned it on. In Normal and Visual mode apps still
 keep every ⌘ and ⌥ combination, Esc if you chose ⌃[, Home, End, Page Up and Page Down, the function keys, and
 every ⌃ combination but ⌃[, ⌃R and ⌃V, and ⌃F and ⌃B while
 [the app's own page keys](#native-word-paragraph-and-page-keys) are on. So ⌃A, ⌃E and ⌃K work
@@ -209,6 +219,7 @@ The menu is uvim's whole interface:
 
 - **Vim Mode** turns uvim off everywhere until you turn it back on or uvim starts again.
 - **Normal Mode Key** is Esc until you choose ⌃[, and applies to every app.
+- **jk Enters Normal Mode** adds `jk` to whichever key you chose. It is off until you turn it on.
 - **Vim in _App_** chooses, per app:
   - **Auto**: uvim works in text fields, text areas and combo boxes, but never in password fields.
   - **Off**: uvim leaves the app alone. Terminals and code editors start Off: Terminal, iTerm2, kitty,
@@ -510,12 +521,12 @@ The Xcode project is generated from [`project.yml`](project.yml) by XcodeGen and
 | `make test`      | Run the pure engine's tests: no Xcode project, no permissions        |
 | `make test-clickables` | Run the pure Clickables tests with no Xcode project or permissions |
 | `make test-nav` | Run the tests of navigation's keys, labels, scroll areas and click points, with no window: no permissions |
-| `make test-hub` | Run the tests of which handler sees a key and what ends an exclusive grab, with no tap: no permissions |
+| `make test-hub` | Run the tests of which handler sees a key, what ends an exclusive grab and how a held key is given back, with no tap: no permissions |
 | `make test-pointer` | Run the tests of a synthesized click's events and its fallback, which post none: no permissions |
 | `make test-overlay` | Run the tests of where labels go on screens of any arrangement, and of how they fade: no permissions |
 | `make test-pasteboard` | Run the pasteboard loan's tests on a private pasteboard: no permissions |
 | `make test-beliefs` | Run the beliefs file's tests in a temporary directory: no permissions |
-| `make test-prefs` | Run the Normal Mode Key's, update channels' and first command's tests, which store nothing: no permissions |
+| `make test-prefs` | Run the Normal Mode Key's, `jk`'s, update channels' and first command's tests, which store nothing: no permissions |
 | `make test-press` | Run the tests of how long a mouse press is held, which post none: no permissions |
 | `make test-tap` | Run the tests of when the keyboard tap may be created, which create none: no permissions |
 | `make test-help` | Run the tests of the Help window's Get Started steps and when it opens, with no window: no permissions |
@@ -567,7 +578,8 @@ uvim/
 ├── Sources/
 │   ├── Core/                   # Core framework — what the engine stands on: InputHub
 │   │                           #   (one shared CGEventTap) and TapStanding (when it may be
-│   │                           #   created), HelpGuide (the Help window's steps), KeyEvent/Mods, field reads
+│   │                           #   created), HelpGuide (the Help window's steps), KeyEvent/Mods, ModeTrigger (the keys
+│   │                           #   that change the mode, and their rules), HeldKey (a key given back later), field reads
 │   │                           #   (AX, MarkerText, WebAreaWalk), Synth (posted keys), Pointer (posted clicks and scrolls), Prefs,
 │   │                           #   capability config (Surface, CapabilityConfig,
 │   │                           #   CapabilitySeeds), SecureInput, LoginItem, Log.
@@ -600,12 +612,12 @@ uvim/
 │   ├── VimEngineTests/         # `make test`: the engine driven through Sim, as preconditions
 │   ├── ClickablesTests/        # `make test-clickables`: the walk and its rules on made-up windows (Fixtures/)
 │   ├── NavTests/               # `make test-nav`: navigation's keys, labels, scroll areas and click points
-│   ├── KeyHandlersTests/       # `make test-hub`: which handler sees a key, and what ends a grab
+│   ├── KeyHandlersTests/       # `make test-hub`: which handler sees a key, what ends a grab, and a held key's events
 │   ├── PointerTests/           # `make test-pointer`: a click's events, and when an accessibility action stands in
 │   ├── OverlayTests/           # `make test-overlay`: where labels go, across screens and over each other, and their fades
 │   ├── PasteboardTests/        # `make test-pasteboard`: the paste's loan on a private pasteboard
 │   ├── BeliefsTests/           # `make test-beliefs`: the beliefs file in a temporary directory
-│   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key, update channels and first command
+│   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key, `jk`, update channels and first command
 │   ├── PressHoldTests/         # `make test-press`: how long a mouse press is held
 │   ├── TapStandingTests/       # `make test-tap`: when the keyboard tap may be attempted
 │   ├── HelpGuideTests/         # `make test-help`: the Help window's steps, and when and where it opens
@@ -622,7 +634,9 @@ uvim/
 <summary><h3>Modules</h3></summary>
 
 `uvim (app) → Vim → Core` and `uvim (app) → Nav → Clickables → Core`, one-way and compiler-enforced; the app also
-imports Core directly, and Nav and Vim know nothing of each other. Vim's
+imports Core directly, and Nav and Vim know nothing of each other. Both
+read the keys that change the mode from Core's `ModeTrigger.table`, a row per key with where it works, what it does to an input
+method's pending letters, what it does in Normal mode with nothing half-typed, and how long a letter is held. Vim's
 pure engine (everything under `Sources/Vim` except `Runtime/`) has no AppKit/AX dependency and is
 unit-tested standalone via `make test`, with the pure Core files the Makefile lists. Only the app
 links [Sparkle](https://sparkle-project.org), pinned to an exact version in `project.yml`.
