@@ -1,7 +1,8 @@
 import AppKit
 import CoreGraphics
 
-/// The one keyboard tap: every handler, or the one holding the grab, sees every key on the main run loop, must return at once, and any `true` consumes it.
+/// The one keyboard tap: every handler, or the one with the grab, sees every key on the main run loop and must return at once. Any `.take`
+/// keeps the key from the app, and a `.hold` does until it is settled, for one key at a time.
 @MainActor
 public final class InputHub {
     public static let shared = InputHub()
@@ -20,14 +21,22 @@ public final class InputHub {
     private var refused = false
     private var inHand: (event: CGEvent, proxy: CGEventTapProxy)?
 
-    private init() {}
+    private var held: CGEvent?
+    private var holdTimer: Timer?
+    /// On only while a key is held, as a press may move the caret or take the focus.
+    private lazy var pressHold = PressHold { [weak self] _ in self?.handlers.giveBackHeld() }
+
+    private init() { handlers.keeper = self }
 
     public var tapStanding: TapStanding { tap != nil ? .installed : refused ? .refused : .waiting }
 
     /// Registers a keystroke handler, and creates the shared tap if Accessibility is granted; the type doc has the contract.
+    /// `onGiveBack` runs once for each key it held that the app got after all, before any later key.
     @discardableResult
-    public func register(_ priority: Priority, _ handler: @escaping (KeyEvent) -> Bool) -> Token {
-        let token = handlers.register(priority, handler)
+    public func register(
+        _ priority: Priority, onGiveBack: ((HeldKey) -> Void)? = nil, _ handler: @escaping (KeyEvent) -> KeyVerdict
+    ) -> Token {
+        let token = handlers.register(priority, onGiveBack: onGiveBack, handler)
         installTap()
         return token
     }
@@ -41,20 +50,18 @@ public final class InputHub {
 
     // MARK: - Holding a key back
 
-    /// The key in hand, for a handler that takes it to give it back to the app of `pid` later.
-    public func holdKey(for pid: pid_t) -> HeldKey? {
-        inHand?.event.copy().map { HeldKey(down: $0, pid: pid) }
-    }
+    /// The key `token`'s handler holds, nil for none.
+    public func held(by token: Token) -> HeldKey? { handlers.held(by: token) }
 
-    /// Puts a held key before the key in hand, where other apps' taps see it too; the app gets both once the handlers are done.
-    public func putBefore(_ key: HeldKey) {
-        guard let inHand else { return key.post() }
-        for event in key.events(isDown: key.isDown) { event.tapPostEvent(inHand.proxy) }
-    }
+    /// Gives the held key back to its app, then calls `onGiveBack`; does nothing where none is held.
+    public func giveBack(_ token: Token, _ route: GiveBack = .inOrder) { handlers.giveBack(token, route) }
+
+    /// The held key is uvim's after all: no app gets it.
+    public func drop(_ token: Token) { handlers.drop(token) }
 
     // MARK: - The exclusive grab
 
-    /// From the next key on, only `token`'s handler sees keys, and an app only those it returns `false` for.
+    /// From the next key on, only `token`'s handler sees keys, and an app only those it passes.
     /// False without a tap, under secure input or while another handler holds it; `onLoss` reports an end the holder did not ask for.
     public func grab(_ token: Token, onLoss: @escaping (GrabLoss) -> Void) -> Bool {
         guard tap != nil, handlers.grab(token, in: Self.surroundings(), onLoss: onLoss) else { return false }
@@ -121,6 +128,7 @@ public final class InputHub {
     fileprivate func reenable() {
         onPass?()
         handlers.lose(.tapReset)
+        handlers.giveBackHeld()
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
     }
 
@@ -132,6 +140,36 @@ public final class InputHub {
         let consume = handlers.dispatch(keyEvent, in: Self.surroundings)
         if !consume { onPass?() }
         return consume
+    }
+}
+
+extension InputHub: KeyKeeper {
+    var keyboardOwner: pid_t? { AX.keyboardOwner() }
+
+    func keep(_ key: HeldKey) -> Bool {
+        guard let event = inHand?.event.copy() else { return false }
+        held = event
+        // From now, as the next key reaches the tap as late after its press as this one did.
+        let timer = Timer(timeInterval: Double(key.until - min(key.key.time, key.until)) / 1e9, repeats: false) { _ in
+            MainActor.assumeIsolated { [weak self] in self?.handlers.giveBackHeld() }
+        }
+        holdTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        pressHold.isOn = true
+        return true
+    }
+
+    func settle(_ key: HeldKey, _ route: GiveBack?) {
+        holdTimer?.invalidate()
+        pressHold.isOn = false
+        defer { held = nil }
+        guard let held, let route else { return }
+        let code = CGKeyCode(key.key.keyCode)
+        let isDown = [CGEventSourceStateID.hidSystemState, .combinedSessionState].contains { CGEventSource.keyState($0, key: code) }
+        for event in HeldKey.events(held, isDown: isDown) {
+            // A post at the session stage can land behind a key typed after it, so without the key in hand it goes past every tap.
+            if route == .inOrder, let inHand { event.tapPostEvent(inHand.proxy) } else { Synth.post(event, to: key.pid) }
+        }
     }
 }
 

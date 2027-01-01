@@ -1,6 +1,8 @@
 import CoreGraphics
 
-func press(_ code: CGKeyCode, repeats: Bool = false) -> KeyEvent {
+func press(_ code: CGKeyCode, repeats: Bool = false) -> KeyEvent { keyEvent(code, repeats: repeats) }
+
+func keyEvent(_ code: CGKeyCode, repeats: Bool = false) -> KeyEvent {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
     event.setIntegerValueField(.keyboardEventAutorepeat, value: repeats ? 1 : 0)
     return KeyEvent(cgType: .keyDown, cgEvent: event)!
@@ -22,8 +24,8 @@ let app = KeyHandlers.Surroundings(app: 1)
     var editor: KeyHandlers.Token!, navigation: KeyHandlers.Token!
 
     init() {
-        navigation = handlers.register(.trigger) { [unowned self] _ in seen.append("navigation"); duringKey(); return consumes }
-        editor = handlers.register(.editor) { [unowned self] _ in seen.append("editor"); return false }
+        navigation = handlers.register(.trigger) { [unowned self] _ in seen.append("navigation"); duringKey(); return consumes ? .take : .pass }
+        editor = handlers.register(.editor) { [unowned self] _ in seen.append("editor"); return .pass }
     }
 
     func grab(_ now: KeyHandlers.Surroundings = app) -> Bool { handlers.grab(navigation, in: now) { [unowned self] in losses.append($0) } }
@@ -85,7 +87,7 @@ let everyone = ["editor", "navigation"]
 
     let first = Bench()
     var ending: KeyHandlers.Token!
-    ending = first.handlers.register(.editor) { _ in first.handlers.release(ending); return true }
+    ending = first.handlers.register(.editor) { _ in first.handlers.release(ending); return .take }
     expect(first.handlers.grab(ending, in: app) { _ in } && first.press().isEmpty, "nor do later handlers see it")
 
     let held = Bench()
@@ -109,15 +111,127 @@ let everyone = ["editor", "navigation"]
     expect(again.handlers.isGrabbed, "a holder may grab again from its loss")
 }
 
+/// A handler that may hold keys, another beside it, and what the app, the other taps and the holder each got, in order.
+@MainActor final class Holder: KeyKeeper {
+    let handlers = KeyHandlers()
+    var happened: [String] = []
+    var keyboardOwner: pid_t? = 7
+    var canKeep = true
+    /// What the clock and the press tap go by.
+    var isKeeping = false
+    var answer: (KeyEvent) -> KeyVerdict = { .hold(for: 7, until: $0.time + 200) }
+    var other = KeyVerdict.pass
+    var editor: KeyHandlers.Token!, second: KeyHandlers.Token!
+
+    init() {
+        handlers.keeper = self
+        editor = handlers.register(.editor, onGiveBack: { [unowned self] in
+            expect(handlers.held(by: editor) == nil)
+            happened.append("heard \($0.key.keyCode)")
+        }, { [unowned self] in happened.append("saw \($0.keyCode)"); return answer($0) })
+        second = handlers.register(.trigger, onGiveBack: { [unowned self] _ in happened.append("second heard") }, { [unowned self] _ in
+            happened.append("second")
+            return other
+        })
+    }
+
+    func keep(_ key: HeldKey) -> Bool {
+        isKeeping = canKeep
+        return canKeep
+    }
+
+    func settle(_ key: HeldKey, _ route: GiveBack?) {
+        isKeeping = false
+        if let route { happened.append("\(key.key.keyCode) \(route == .inOrder ? "at the tap" : "to \(key.pid)")") }
+    }
+
+    var held: Int? { handlers.held(by: editor)?.key.keyCode }
+
+    /// What a key made happen, `app` last where the app gets the key itself.
+    func press(_ code: CGKeyCode) -> [String] {
+        happened = []
+        let isKept = handlers.dispatch(keyEvent(code)) { app }
+        return happened + (isKept ? [] : ["app"])
+    }
+
+    func after(_ body: () -> Void) -> [String] {
+        happened = []
+        body()
+        return happened
+    }
+}
+
+@MainActor func testHold() {
+    func holding() -> Holder {
+        let hub = Holder()
+        expect(hub.press(38) == ["saw 38", "second"] && hub.held == 38 && hub.isKeeping, "the app does not get it, and each handler saw it once")
+        expect(hub.handlers.held(by: hub.second) == nil, "it is its holder's alone")
+        return hub
+    }
+
+    let settles = holding()
+    settles.answer = { _ in settles.handlers.giveBack(settles.editor); settles.happened.append("returns"); return .pass }
+    expect(settles.press(0) == ["saw 0", "38 at the tap", "heard 38", "returns", "second", "app"], "before the next key, heard of at once")
+    expect(settles.held == nil && !settles.isKeeping && settles.press(0) == ["saw 0", "returns", "second", "app"], "and once")
+
+    let drops = holding()
+    drops.answer = { _ in drops.handlers.drop(drops.editor); return .take }
+    expect(drops.press(40) == ["saw 40", "second"] && drops.held == nil && !drops.isKeeping, "no app gets a dropped key, and nobody hears")
+
+    let forgets = holding()
+    forgets.answer = { _ in .pass }
+    expect(forgets.press(0) == ["saw 0", "second", "38 at the tap", "heard 38", "app"], "the hub settles what its holder does not")
+    let taken = holding()
+    taken.answer = { _ in .take }
+    expect(taken.press(0) == ["saw 0", "second", "38 at the tap", "heard 38"], "before a key uvim keeps too")
+    let grabbed = holding()
+    expect(grabbed.handlers.grab(grabbed.second, in: app) { _ in } && grabbed.press(0) == ["second", "38 at the tap", "heard 38", "app"],
+           "where a grab keeps the key from its holder too")
+
+    let again = holding()
+    expect(again.press(39) == ["saw 39", "second", "38 at the tap", "heard 38"] && again.held == 39 && again.isKeeping,
+           "a second hold gives the first back before it")
+
+    let late = holding()
+    expect(late.after(late.handlers.giveBackHeld) == ["38 to 7", "heard 38"], "time up, a mouse press and a tap reset: no key is in hand")
+    expect(late.after(late.handlers.giveBackHeld) == [] && late.held == nil, "a late one does nothing")
+    let dropped = holding()
+    dropped.handlers.drop(dropped.editor)
+    expect(dropped.after(dropped.handlers.giveBackHeld) == [] && dropped.after { dropped.handlers.giveBack(dropped.editor) } == [])
+    let leaves = holding()
+    expect(leaves.after { leaves.handlers.unregister(leaves.editor) } == ["38 to 7", "heard 38"] && leaves.press(0) == ["second", "app"])
+
+    for (owner, route, place) in [(7, .inOrder, "at the tap"), (8, .inOrder, "to 7"), (nil, .inOrder, "to 7"), (7, .direct, "to 7")] as [(pid_t?, GiveBack, String)] {
+        let routed = holding()
+        routed.keyboardOwner = owner
+        routed.answer = { _ in routed.handlers.giveBack(routed.editor, route); return .pass }
+        expect(routed.press(0) == ["saw 0", "38 \(place)", "heard 38", "second", "app"], "owner \(String(describing: owner)), \(route)")
+    }
+    let outside = holding()
+    expect(outside.after { outside.handlers.giveBack(outside.editor) } == ["38 to 7", "heard 38"], "with no key in hand, to its own app")
+    let others = holding()
+    expect(others.after { others.handlers.giveBack(others.second); others.handlers.drop(others.second) } == [] && others.held == 38,
+           "only its holder settles it")
+
+    let outvoted = Holder()
+    outvoted.other = .take
+    expect(outvoted.press(38) == ["saw 38", "second"] && outvoted.held == nil && !outvoted.isKeeping, "a take beats a hold")
+    let both = Holder()
+    both.other = .hold(for: 9, until: 1)
+    expect(both.press(38) == ["saw 38", "second"] && both.held == 38 && both.handlers.held(by: both.editor)?.pid == 7, "the higher priority's hold counts")
+    let cannot = Holder()
+    cannot.canKeep = false
+    expect(cannot.press(38) == ["saw 38", "second", "app"] && cannot.held == nil, "a key it cannot keep is the app's")
+}
+
 /// As another layout sends it: `j` from the key with code 8.
-func testHeldKey() {
+func testHeldEvents() {
     let source = CGEvent(keyboardEventSource: nil, virtualKey: 8, keyDown: true)!
     source.keyboardSetUnicodeString(stringLength: 1, unicodeString: [0x6A])
     source.timestamp = 1_234_567
     precondition(KeyEvent(cgType: .keyDown, cgEvent: source)?.time == 1_234_567)
-    let held = HeldKey(down: source.copy()!, pid: 1)
     for (isDown, kinds) in [(true, [CGEventType.keyDown]), (false, [.keyDown, .keyUp])] {
-        let events = held.events(isDown: isDown)
+        let events = HeldKey.events(source.copy()!, isDown: isDown)
         precondition(events.map(\.type) == kinds, "a key-up only for a key already let go")
         for event in events {
             let key = KeyEvent(cgType: event.type, cgEvent: event)!
@@ -126,6 +240,9 @@ func testHeldKey() {
     }
 }
 
-MainActor.assumeIsolated { testKeyHandlers() }
-testHeldKey()
+MainActor.assumeIsolated {
+    testKeyHandlers()
+    testHold()
+}
+testHeldEvents()
 print("Key handler tests passed")

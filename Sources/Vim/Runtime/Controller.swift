@@ -14,7 +14,7 @@ public final class Controller {
     public var enabled = true {
         didSet {
             guard enabled != oldValue else { return }
-            releaseHeld()
+            giveBackHeld()
             tracker.setEnabled(enabled)
         }
     }
@@ -26,7 +26,7 @@ public final class Controller {
     public var navigationKey = false
 
     public var mappings: [Mapping] = [] {
-        didSet { releaseHeld() }
+        didSet { giveBackHeld() }
     }
 
     /// Mode channel for the menu-bar indicator, nil while unbound; setting it publishes the current mode.
@@ -51,20 +51,13 @@ public final class Controller {
     /// The bound field's model-gap count changed, which no rebind or republish announces when a command learns nothing else.
     public var onModelGapsChange: (() -> Void)?
 
+    private var hubToken: InputHub.Token?
     private let tracker = FocusTracker()
     private var monitor = RawMonitor()
     private var state = VimState.initial {
-        didSet { followPresses() }
+        // Holds a press only while a block cursor shows in a web field.
+        didSet { pressHold.isOn = state.field.cursor != nil && clearsCursor }
     }
-
-    /// The first key of a mapping, kept from the app.
-    private var hold = KeyHold<HeldKey>() {
-        didSet {
-            holdTimer?.invalidate()
-            followPresses()
-        }
-    }
-    private var holdTimer: Timer?
     private let executor = Executor()
 
     /// Marker sampling for the bound field; a new element starts over.
@@ -85,16 +78,8 @@ public final class Controller {
     /// The open change for `.` and the landing pending after `u`.
     private var loop = CommandLoop<Host>()
 
-    /// Gives a held letter back and clears the block cursor before a press that may move the caret or take the focus.
-    private lazy var pressHold = PressHold { [weak self] due in
-        AX.until(due) {
-            self?.releaseHeld()
-            self?.clearCursor(press: true)
-        }
-    }
-
-    /// Holds a press only while a letter is held, or a block cursor shows in a web field.
-    private func followPresses() { pressHold.isOn = hold.held != nil || state.field.cursor != nil && clearsCursor }
+    /// Clears the block cursor before a press that may take the focus.
+    private lazy var pressHold = PressHold { [weak self] due in AX.until(due) { self?.clearCursor(press: true) } }
 
     /// The last snapshot's, to convert the drawn cursor at unbind.
     private var fieldBreaks: ParagraphBreaks?
@@ -111,6 +96,15 @@ public final class Controller {
         tracker.onPointerAction = { [weak self] in self?.pointerActed() }
         // Force the recorder's one store read off the tap callback's first command.
         _ = Diag.recordsText
+    }
+
+    /// Takes its keys from the hub, once.
+    public func listen() {
+        hubToken = InputHub.shared.register(.editor, onGiveBack: { [weak self] held in
+            MainActor.assumeIsolated { self?.gaveBack(held.key) }
+        }, { [weak self] event in
+            MainActor.assumeIsolated { self?.handle(event) ?? .pass }
+        })
     }
 
     /// Starts focus tracking, once. Only with Accessibility granted: its click monitor costs a process without it its tap.
@@ -245,31 +239,43 @@ public final class Controller {
         }
     }
 
-    /// The `InputHub` handler: returns the consume verdict. Zero AX on the
+    /// The `InputHub` handler: returns its verdict. Zero AX on the
     /// steady paths (insert typing but for a mapping's keys, unbound apps, ⌘-chords); one bounded
     /// resolve on Esc and one verify before running a completed command.
-    public func handle(_ event: KeyEvent) -> Bool {
-        let consumed = route(event)
+    private func handle(_ event: KeyEvent) -> KeyVerdict {
+        let verdict = route(event)
         // A key the app gets can move the caret or change the text a pending landing was read from.
-        if !consumed, event.kind == .keyDown {
+        if verdict == .pass, event.kind == .keyDown {
             loop.pendingUndo = nil
             if event.keyCode == 48, event.mods == .shift, !tracker.menuOpen { clearCursor() }  // ⇧⇥, as ⇥ alone is Vim's
             loop.drawn?.clicks = nil
         }
-        return consumed
+        return verdict
     }
 
-    private func route(_ event: KeyEvent) -> Bool {
+    private func route(_ event: KeyEvent) -> KeyVerdict {
         // The user's own paste reads the pasteboard, so it ends a register paste's loan first, even while disabled.
         if event.kind == .keyDown, event.mods.contains(.command), event.characters.lowercased() == "v" || event.keyCode == 9 {
             PasteboardLoan.shared.restore()
         }
-        guard enabled, event.kind == .keyDown else { return false }
+        guard enabled, event.kind == .keyDown else { return .pass }
         // Keys typed while uvim's own menu is open navigate the menu, not the field behind it.
-        guard !tracker.menuOpen else { return false }
+        guard !tracker.menuOpen else { return .pass }
         // ⌃f/⌃b always tokenize; the field a command runs on may hand them back below.
-        let token = gate(event, profile: Self.readsAppKeys)
-        if let taken = mapped(event, token) { return taken }
+        let token = gate(event)
+        let mapped = mapped(event, token)
+        if case .completes(let to) = mapped?.step {
+            if take(to, reverifies: false) {
+                if let hubToken { InputHub.shared.drop(hubToken) }
+                return .take
+            }
+            giveBackHeld()
+        } else if let token, Self.engageTokens.contains(token) {
+            giveBackHeldAndWait()
+        } else {
+            giveBackHeld(.inOrder)
+        }
+        if case .begins(let until) = mapped?.step, let pid = mapped?.pid { return .hold(for: pid, until: until) }
         guard let token else {
             // The app gets this key, so a half-typed command must not outlive
             // it: the app may move the caret, and a later key would complete
@@ -277,66 +283,60 @@ public final class Controller {
             // ⌥←, `w` would delete a word somewhere else entirely).
             monitor.cancelPending()
             if state.field.mode.isInserting { monitor.markInsertLogLossy() }
-            return false
+            return .pass
         }
-        return take(token) { self.gate(event, profile: $0) != nil }
+        return take(token) { self.gate(event, profile: $0) != nil } ? .take : .pass
     }
 
-    /// Settles the key held before this one, and holds this one where it may begin a mapping; nil where the key is as any other.
-    private func mapped(_ event: KeyEvent, _ token: String?) -> Bool? {
-        let next = token.map { KeyMap.Key(token: $0, time: event.time) }
-        var key: HeldKey?
-        if let next, KeyMap.step(pending: hold.held?.key, next: next, isRepeat: event.isRepeat, in: mappings) != .none {
-            key = mappingField().flatMap { InputHub.shared.holdKey(for: $0.pid) }
+    /// The step the key in hand makes in the mappings, and the process it is typed in; nil where it is as any other key.
+    private func mapped(_ event: KeyEvent, _ token: String?) -> (step: KeyMap.Step, pid: pid_t)? {
+        guard let token, state.field.mode.isInserting else { return nil }
+        func step() -> KeyMap.Step {
+            let pending = held.flatMap { held in gate(held.key).map { KeyMap.Key(token: $0, time: held.key.time) } }
+            return KeyMap.step(pending: pending, next: .init(token: token, time: event.time), isRepeat: event.isRepeat, in: mappings)
         }
-        let (first, step) = hold.key(next, isRepeat: event.isRepeat, event: key, in: mappings)
-        if case .completes(let to) = step, let first {
-            if take(to, reverifies: false) { return true }
-            giveBack(first)
-            return nil
-        }
-        if let first {
-            if token.map(Self.engageTokens.contains) == true {
-                giveBackAndWait(first)
-            } else if Self.keyboardOwner() == first.event.pid {
-                giveBack(first) { InputHub.shared.putBefore($0) }
-            } else {
-                giveBack(first)
-            }
-        }
-        guard case .begins(let until) = step else { return nil }
-        let timer = Timer(timeInterval: Double(until - event.time) / 1e9, repeats: false) { _ in
-            MainActor.assumeIsolated { [weak self] in self?.releaseHeld() }
-        }
-        holdTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
-        return true
+        // Each of a mapping's keys has to ask, as any answer can change between them; and then anew, as asking may give the first back.
+        guard step() != .none, let pid = mappingPID() else { return nil }
+        return (step(), pid)
     }
 
-    /// The field the key in hand is typed in, where a mapping works; each of its keys has to ask, as any answer can change between them.
-    private func mappingField() -> FocusTracker.Binding? {
-        guard state.field.mode.isInserting else { return nil }
+    /// The process of the field the key in hand is typed in, where a mapping works.
+    private func mappingPID() -> pid_t? {
         // While the first key is still held, so that a focus found elsewhere gives it back to its own app.
-        if hold.held != nil { tracker.reverify(force: true) }
+        if held != nil { tracker.reverify(force: true) }
         // An input method's syllables may begin with the key.
         guard let binding = boundField(), state.field.mode.isInserting, InputSource.selectedMethod() == nil else { return nil }
         // An app that tells Accessibility nothing names no owner, which Force allows for.
-        let owner = Self.keyboardOwner()
+        let owner = AX.keyboardOwner()
         guard owner == binding.pid || owner == nil && binding.isForced else {
             tracker.scheduleReverify()
             return nil
         }
-        return binding
+        return binding.pid
     }
 
-    /// The process keys go to, read anew: a panel such as Raycast's takes them unannounced, whatever the binding says.
-    private static func keyboardOwner() -> pid_t? { AX.focusedElement().flatMap(AX.ownerPID) }
+    /// The first key of a mapping, which the hub keeps from the app.
+    private var held: HeldKey? { hubToken.flatMap(InputHub.shared.held) }
 
-    private func giveBack(_ held: (key: KeyMap.Key, event: HeldKey), by give: (HeldKey) -> Void = { $0.post() }) {
-        give(held.event)
-        if state.field.mode.isInserting {
-            _ = monitor.feed(held.key.token, mode: .insert)
-            appGotTyping(held.key.token)
+    private func giveBackHeld(_ route: GiveBack = .direct) {
+        if let hubToken { InputHub.shared.giveBack(hubToken, route) }
+    }
+
+    /// For Esc and ⌃[, whose command reads the field next: waits up to 100 ms for the key to show in it.
+    private func giveBackHeldAndWait() {
+        guard held != nil else { return }
+        let field = binding?.element, before = field.flatMap(AX.value)
+        giveBackHeld()
+        guard let field, let before else { return }
+        let due = Date(timeIntervalSinceNow: 0.1)
+        while AX.value(of: field) == before, Date() < due { Thread.sleep(forTimeInterval: 0.003) }
+    }
+
+    /// The app got a held key after all, which the Insert log has to say before any later key.
+    private func gaveBack(_ key: KeyEvent) {
+        if state.field.mode.isInserting, let token = gate(key) {
+            _ = monitor.feed(token, mode: .insert)
+            appGotTyping(token)
         }
         loop.pendingUndo = nil
         loop.drawn?.clicks = nil
@@ -348,20 +348,6 @@ public final class Controller {
         }
         // An input method turns these keys into text the log cannot say, so `.` must not replay them.
         if InputSource.selectedMethod() != nil { monitor.markInsertLogLossy() }
-    }
-
-    /// For Esc and ⌃[, whose command reads the field next: waits up to 100 ms for the letter to show in it.
-    private func giveBackAndWait(_ held: (key: KeyMap.Key, event: HeldKey)) {
-        let field = binding?.element, before = field.flatMap(AX.value)
-        giveBack(held)
-        guard let field, let before else { return }
-        let due = Date(timeIntervalSinceNow: 0.1)
-        while AX.value(of: field) == before, Date() < due { Thread.sleep(forTimeInterval: 0.003) }
-    }
-
-    /// The held letter is the app's: its time is up, or something other than a key came first.
-    private func releaseHeld() {
-        if let held = hold.release() { giveBack(held) }
     }
 
     /// The binding for the key in hand, unless its app is no longer in front.
@@ -470,7 +456,7 @@ public final class Controller {
     private static let normalKey = "<C-[>"
     private static let engageTokens: Set<String> = [normalKey, "<Esc>"]
 
-    private func gate(_ event: KeyEvent, profile: CapabilityProfile) -> String? {
+    private func gate(_ event: KeyEvent, profile: CapabilityProfile = readsAppKeys) -> String? {
         KeyNotation.token(for: event, profile: profile, escapeEngages: escapeEngages, navigationKey: navigationKey)
     }
 
@@ -491,7 +477,7 @@ public final class Controller {
     /// `FocusTransition`. A block crossing keeps the mode it was in, because
     /// a vim motion causing it is not the user going somewhere new.
     private func rebind(to new: FocusTracker.Binding?, transition: FocusTransition) {
-        if transition != .sameElement { releaseHeld() }
+        if transition != .sameElement { giveBackHeld() }
         if !transition.preservesDrawnCursor, let old = binding, let cursor = state.field.cursor,
            let release = PhysicalPlanner.releaseCursor(cursor, breaks: fieldBreaks, profile: old.capabilities) {
             // Through the executor, which owns all field writes; a dead element rejects it harmlessly (and bounded).

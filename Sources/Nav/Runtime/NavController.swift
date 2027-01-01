@@ -67,7 +67,7 @@ public final class NavController {
         self.onInsert = onInsert
         self.beforeClick = beforeClick
         token = InputHub.shared.register(.trigger) { [weak self] event in
-            MainActor.assumeIsolated { self?.handle(event) ?? false }
+            MainActor.assumeIsolated { self?.handle(event) == true ? .take : .pass }
         }
         observe(NSMenu.didBeginTrackingNotification, in: .default) { $0.leave("menu") }
         observe(NSWorkspace.activeSpaceDidChangeNotification, in: NSWorkspace.shared.notificationCenter) {

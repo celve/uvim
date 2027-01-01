@@ -1,24 +1,44 @@
 import CoreGraphics
 
-/// A key-down uvim keeps from the app of `pid`, to give back as it came.
+/// What a handler says of the key in hand.
+public enum KeyVerdict: Equatable, Sendable {
+    /// The app gets it.
+    case pass
+    /// uvim keeps it.
+    case take
+    /// Undecided: kept from the app of `pid` until its holder settles it, the next key comes, or `until` passes on `KeyEvent.time`'s clock.
+    case hold(for: pid_t, until: UInt64)
+}
+
+/// A key the hub keeps from an app, to give back as it came.
 public struct HeldKey {
-    let down: CGEvent
+    public let key: KeyEvent
     public let pid: pid_t
+    public let until: UInt64
 
     /// A key let go meanwhile needs a key-up after it, as the app got the real one before.
-    func events(isDown: Bool) -> [CGEvent] {
+    static func events(_ down: CGEvent, isDown: Bool) -> [CGEvent] {
         guard !isDown, let up = down.copy() else { return [down] }
         up.type = .keyUp
         return [down, up]
     }
+}
 
-    var isDown: Bool {
-        let key = CGKeyCode(down.getIntegerValueField(.keyboardEventKeycode))
-        return [CGEventSourceStateID.hidSystemState, .combinedSessionState].contains { CGEventSource.keyState($0, key: key) }
-    }
+/// How a held key goes back to its app.
+public enum GiveBack: Sendable {
+    /// Before the key in hand and through the other taps, while the app of `pid` still has the keyboard; else as `direct`.
+    case inOrder
+    /// Straight to `pid` past every tap, at once: for a holder that reads the field next, inside the same callback.
+    case direct
+}
 
-    /// Past every tap, since a post at the session stage can land behind a key typed after it (LIN-4743).
-    public func post() {
-        for event in events(isDown: isDown) { Synth.post(event, to: pid) }
-    }
+/// The system's side of a hold, which a test stands in for.
+@MainActor
+protocol KeyKeeper: AnyObject {
+    /// Read at each call, nil where nobody can tell.
+    var keyboardOwner: pid_t? { get }
+    /// Keeps the event in hand, to call `giveBackHeld` when its time is up or a mouse button goes down; false where it cannot.
+    func keep(_ key: HeldKey) -> Bool
+    /// Stops keeping it, and posts it unless `route` is nil.
+    func settle(_ key: HeldKey, _ route: GiveBack?)
 }

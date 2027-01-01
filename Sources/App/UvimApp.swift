@@ -337,7 +337,6 @@ final class AppModel: ObservableObject {
     }
 
     private let controller: Controller
-    private var token: InputHub.Token?
     /// Nil while Keyboard Navigation is off, so that nothing of it runs.
     private var navigation: NavController?
     private var workspaceToken: NSObjectProtocol?
@@ -385,9 +384,7 @@ final class AppModel: ObservableObject {
         controller.onModelGapsChange = { [weak self] in
             self?.refreshCapabilityRows()
         }
-        token = InputHub.shared.register(.editor) { event in
-            MainActor.assumeIsolated { controller.handle(event) }
-        }
+        controller.listen()
         if navigationEnabled { startNavigation() }
         // The menu's "Vim in <app>" row must be current BEFORE the menu is
         // built — MenuBarExtra builds content eagerly, so .onAppear cannot

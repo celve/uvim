@@ -40,46 +40,49 @@ func testKeyMap() {
     precondition(KeyMap.step(pending: .init(token: "j", time: 2), next: .init(token: "k", time: 1), isRepeat: false, in: [.jk]) == .none)
 }
 
-/// A field typed in as `Controller` has it: each key settles the one held before it, and the clock gives a held one back.
+/// A field typed in as `Controller` has it, over a stand-in for the hub that holds its key until the next one or the clock.
 private struct Typist {
     var sim: Sim
-    var hold = KeyHold<String>()
+    var held: KeyMap.Key?
+    var due: UInt64?
     var mappings: [Mapping] = [.jk]
     /// The field has the keyboard and no input method is selected.
     var works = true
     var now: UInt64 = 1_000_000_000
-    var due: UInt64?
 
     init(_ text: String = "", _ keys: String = "i") {
         sim = Sim(text: text, caret: 0, profile: axProfile)
         sim.type(keys)
     }
 
-    var held: String? { hold.held?.event }
-
     /// `key` comes `ms` after the last one; `<Nop>` is one the gate leaves to the app.
     mutating func press(_ key: String, after ms: UInt64 = 50, isRepeat: Bool = false) {
         wait(ms)
-        let token = key == "<Nop>" ? nil : key
-        let (first, step) = hold.key(
-            token.map { KeyMap.Key(token: $0, time: now) }, isRepeat: isRepeat,
-            event: works && sim.state.field.mode.isInserting ? key : nil, in: mappings
-        )
-        if case .completes(let to) = step { return sim.feed(to) }
-        if let first { sim.feed(first.event) }
-        if case .begins(let until) = step { due = until } else if let token { sim.feed(token) }
+        let next = KeyMap.Key(token: key, time: now)
+        let maps = key != "<Nop>" && works && sim.state.field.mode.isInserting
+        switch maps ? KeyMap.step(pending: held, next: next, isRepeat: isRepeat, in: mappings) : .none {
+        case .completes(let to):
+            (held, due) = (nil, nil)
+            sim.feed(to)
+        case .begins(let until):
+            giveBack()
+            (held, due) = (next, until)
+        case .none:
+            giveBack()
+            if key != "<Nop>" { sim.feed(key) }
+        }
     }
 
     mutating func type(_ keys: String, every ms: UInt64 = 50) { for key in keys { press(String(key), after: ms) } }
 
     mutating func wait(_ ms: UInt64) {
         now += ms * 1_000_000
-        if let due, due < now { release() }
+        if let due, due < now { giveBack() }
     }
 
-    mutating func release() {
-        if let first = hold.release() { sim.feed(first.event) }
-        due = nil
+    mutating func giveBack() {
+        if let held { sim.feed(held.token) }
+        (held, due) = (nil, nil)
     }
 
     var isNormal: Bool { sim.state.field.mode == .normal }
@@ -88,7 +91,7 @@ private struct Typist {
 func testTypedMapping() {
     var enters = Typist()
     enters.type("abj")
-    precondition(enters.sim.text == "ab" && enters.held == "j", "the app has not seen the letter")
+    precondition(enters.sim.text == "ab" && enters.held?.token == "j", "the app has not seen the letter")
     enters.type("k")
     precondition(enters.sim.text == "ab" && enters.isNormal && enters.held == nil && enters.sim.bells == 0)
     enters.type("jk")

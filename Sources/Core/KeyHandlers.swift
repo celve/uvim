@@ -1,6 +1,6 @@
 import Foundation
 
-/// `InputHub`'s handlers in order and the grab one of them may hold, apart from the tap so tests need no grant.
+/// `InputHub`'s handlers in order, the grab one of them may have and the key one may hold, apart from the tap so tests need no grant.
 @MainActor
 public final class KeyHandlers {
     /// Higher priority observes (and so its deferred side effects fire) first.
@@ -17,7 +17,12 @@ public final class KeyHandlers {
         var secureInput = false
     }
 
-    private struct Entry { let token: Token; let priority: Priority; let handler: (KeyEvent) -> Bool }
+    private struct Entry {
+        let token: Token
+        let priority: Priority
+        let onGiveBack: ((HeldKey) -> Void)?
+        let handler: (KeyEvent) -> KeyVerdict
+    }
     private struct Grab { let token: Token; let app: pid_t?; let onLoss: (GrabLoss) -> Void }
 
     private var entries: [Entry] = []           // kept sorted by priority, descending
@@ -25,18 +30,24 @@ public final class KeyHandlers {
     private var grab: Grab?
     /// The key a holder last took, whose repeats stay taken when it is still down as the grab ends.
     private var takenKey: Int?
+    private var hold: (key: HeldKey, holder: Entry)?
+    private var isInHand = false
+    weak var keeper: KeyKeeper?
 
     var isEmpty: Bool { entries.isEmpty }
     var isGrabbed: Bool { grab != nil }
 
-    func register(_ priority: Priority, _ handler: @escaping (KeyEvent) -> Bool) -> Token {
+    func register(
+        _ priority: Priority, onGiveBack: ((HeldKey) -> Void)? = nil, _ handler: @escaping (KeyEvent) -> KeyVerdict
+    ) -> Token {
         let token = Token(id: nextID); nextID &+= 1
-        entries.append(Entry(token: token, priority: priority, handler: handler))
+        entries.append(Entry(token: token, priority: priority, onGiveBack: onGiveBack, handler: handler))
         entries.sort { $0.priority.rawValue > $1.priority.rawValue }
         return token
     }
 
     func unregister(_ token: Token) {
+        giveBack(token, .direct)
         entries.removeAll { $0.token == token }
         release(token)
     }
@@ -69,11 +80,47 @@ public final class KeyHandlers {
         if grab != nil { recheck(now()) }
         let holder = grab?.token
         if holder == nil, event.isRepeat, event.keyCode == takenKey { return true }
-        var consume = false
-        for entry in entries where holder == nil || entry.token == holder {
-            if entry.handler(event) { consume = true }   // do NOT short-circuit
+        isInHand = true
+        defer { isInHand = false }
+        var isTaken = false
+        var held: (key: HeldKey, holder: Entry)?
+        for entry in entries where holder == nil || entry.token == holder {   // do NOT short-circuit
+            switch entry.handler(event) {
+            case .pass: break
+            case .take: isTaken = true
+            case .hold(let pid, let until): held = held ?? (HeldKey(key: event, pid: pid, until: until), entry)
+            }
         }
-        takenKey = holder != nil && consume ? event.keyCode : nil
-        return consume
+        if let hold { giveBack(hold.holder.token) }
+        takenKey = holder != nil && isTaken ? event.keyCode : nil
+        guard !isTaken, let held, entries.contains(where: { $0.token == held.holder.token }), keeper?.keep(held.key) == true else {
+            return isTaken
+        }
+        hold = held
+        return true
+    }
+
+    // MARK: - The held key
+
+    func held(by token: Token) -> HeldKey? { hold?.holder.token == token ? hold?.key : nil }
+
+    func giveBack(_ token: Token, _ route: GiveBack = .inOrder) {
+        guard let hold, hold.holder.token == token else { return }
+        self.hold = nil
+        // At the tap it would reach whichever app has the keyboard by now.
+        let isInOrder = route == .inOrder && isInHand && keeper?.keyboardOwner == hold.key.pid
+        keeper?.settle(hold.key, isInOrder ? .inOrder : .direct)
+        hold.holder.onGiveBack?(hold.key)
+    }
+
+    func drop(_ token: Token) {
+        guard let hold, hold.holder.token == token else { return }
+        self.hold = nil
+        keeper?.settle(hold.key, nil)
+    }
+
+    /// For what no key brings: the time is up, a mouse button goes down, or the tap was off.
+    func giveBackHeld() {
+        if let hold { giveBack(hold.holder.token, .direct) }
     }
 }

@@ -613,7 +613,7 @@ uvim/
 │   ├── VimEngineTests/         # `make test`: the engine driven through Sim, as preconditions
 │   ├── ClickablesTests/        # `make test-clickables`: the walk and its rules on made-up windows (Fixtures/)
 │   ├── NavTests/               # `make test-nav`: navigation's keys, labels, scroll areas and click points
-│   ├── KeyHandlersTests/       # `make test-hub`: which handler sees a key, what ends a grab, and a held key's events
+│   ├── KeyHandlersTests/       # `make test-hub`: which handler sees a key, what ends a grab, and where a held key goes
 │   ├── PointerTests/           # `make test-pointer`: a click's events, and when an accessibility action stands in
 │   ├── OverlayTests/           # `make test-overlay`: where labels go, across screens and over each other, and their fades
 │   ├── PasteboardTests/        # `make test-pasteboard`: the paste's loan on a private pasteboard
@@ -635,7 +635,9 @@ uvim/
 <summary><h3>Modules</h3></summary>
 
 `uvim (app) → Vim → Core` and `uvim (app) → Nav → Clickables → Core`, one-way and compiler-enforced; the app also
-imports Core directly, and Nav and Vim know nothing of each other. Vim's
+imports Core directly, and Nav and Vim know nothing of each other. `InputHub` hands each key to both, and each answers
+that the app gets it, that uvim keeps it, or that it is held until the next key or a time limit, as `KeyMap` in Vim has
+the `j` of `jk` held. The hub then gives a held key back to its app, or drops it. Vim's
 pure engine (everything under `Sources/Vim` except `Runtime/`) has no AppKit/AX dependency and is
 unit-tested standalone via `make test`, with the pure Core files the Makefile lists. Only the app
 links [Sparkle](https://sparkle-project.org), pinned to an exact version in `project.yml`.
