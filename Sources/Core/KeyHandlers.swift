@@ -93,9 +93,8 @@ public final class KeyHandlers {
         }
         if let hold { giveBack(hold.holder.token) }
         takenKey = holder != nil && isTaken ? event.keyCode : nil
-        guard !isTaken, let held, entries.contains(where: { $0.token == held.holder.token }), keeper?.keep(held.key) == true else {
-            return isTaken
-        }
+        guard !isTaken, let held, entries.contains(where: { $0.token == held.holder.token }), let keeper,
+              keeper.keep(held.key, for: held.key.until - min(held.key.until, keeper.uptime)) else { return isTaken }
         hold = held
         return true
     }

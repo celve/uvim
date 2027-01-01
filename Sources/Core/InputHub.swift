@@ -146,11 +146,12 @@ public final class InputHub {
 extension InputHub: KeyKeeper {
     var keyboardOwner: pid_t? { AX.keyboardOwner() }
 
-    func keep(_ key: HeldKey) -> Bool {
+    var uptime: UInt64 { DispatchTime.now().uptimeNanoseconds }
+
+    func keep(_ key: HeldKey, for wait: UInt64) -> Bool {
         guard let event = inHand?.event.copy() else { return false }
         held = event
-        // From now, as the next key reaches the tap as late after its press as this one did.
-        let timer = Timer(timeInterval: Double(key.until - min(key.key.time, key.until)) / 1e9, repeats: false) { _ in
+        let timer = Timer(timeInterval: Double(wait) / 1e9, repeats: false) { _ in
             MainActor.assumeIsolated { [weak self] in self?.handlers.giveBackHeld() }
         }
         holdTimer = timer

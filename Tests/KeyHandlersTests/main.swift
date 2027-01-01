@@ -1,14 +1,13 @@
 import CoreGraphics
 
-func press(_ code: CGKeyCode, repeats: Bool = false) -> KeyEvent { keyEvent(code, repeats: repeats) }
-
-func keyEvent(_ code: CGKeyCode, repeats: Bool = false) -> KeyEvent {
+func keyEvent(_ code: CGKeyCode, repeats: Bool = false, at time: UInt64 = 0) -> KeyEvent {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
     event.setIntegerValueField(.keyboardEventAutorepeat, value: repeats ? 1 : 0)
+    event.timestamp = time
     return KeyEvent(cgType: .keyDown, cgEvent: event)!
 }
 
-let key = press(3)
+let key = keyEvent(3)
 /// `precondition` cannot read the main actor's state in its autoclosure.
 func expect(_ holds: Bool, _ what: String = "", line: UInt = #line) { precondition(holds, what, line: line) }
 
@@ -91,18 +90,18 @@ let everyone = ["editor", "navigation"]
     expect(first.handlers.grab(ending, in: app) { _ in } && first.press().isEmpty, "nor do later handlers see it")
 
     let held = Bench()
-    expect(held.press() == everyone && held.press(app, press(3, repeats: true)) == everyone, "with no grab a consumed key repeats as ever")
+    expect(held.press() == everyone && held.press(app, keyEvent(3, repeats: true)) == everyone, "with no grab a consumed key repeats as ever")
     held.duringKey = { held.handlers.release(held.navigation) }
     expect(held.grab() && held.press() == ["navigation"])
     held.consumes = false
-    expect(held.handlers.dispatch(press(3, repeats: true)) { app } && held.press(app, press(3, repeats: true)).isEmpty,
+    expect(held.handlers.dispatch(keyEvent(3, repeats: true)) { app } && held.press(app, keyEvent(3, repeats: true)).isEmpty,
            "a key still down when it ended the grab repeats for nobody")
-    expect(held.press(app, press(4, repeats: true)) == everyone, "another key's repeats are everyone's")
-    expect(held.press(app, press(3, repeats: true)) == everyone, "and end the wait for the first")
+    expect(held.press(app, keyEvent(4, repeats: true)) == everyone, "another key's repeats are everyone's")
+    expect(held.press(app, keyEvent(3, repeats: true)) == everyone, "and end the wait for the first")
     held.consumes = true
     expect(held.grab() && held.press() == ["navigation"] && held.press() == everyone, "pressed anew, the key is everyone's")
     held.consumes = false
-    expect(held.grab() && held.press() == ["navigation"] && held.press(app, press(3, repeats: true)) == everyone,
+    expect(held.grab() && held.press() == ["navigation"] && held.press(app, keyEvent(3, repeats: true)) == everyone,
            "a key the holder let through goes on repeating")
 
     let again = Bench()
@@ -117,8 +116,10 @@ let everyone = ["editor", "navigation"]
     var happened: [String] = []
     var keyboardOwner: pid_t? = 7
     var canKeep = true
-    /// What the clock and the press tap go by.
+    var uptime: UInt64 = 1_000
+    /// What the press tap goes by, and the time the clock has to run.
     var isKeeping = false
+    var wait: UInt64?
     var answer: (KeyEvent) -> KeyVerdict = { .hold(for: 7, until: $0.time + 200) }
     var other = KeyVerdict.pass
     var editor: KeyHandlers.Token!, second: KeyHandlers.Token!
@@ -135,8 +136,9 @@ let everyone = ["editor", "navigation"]
         })
     }
 
-    func keep(_ key: HeldKey) -> Bool {
+    func keep(_ key: HeldKey, for wait: UInt64) -> Bool {
         isKeeping = canKeep
+        self.wait = wait
         return canKeep
     }
 
@@ -150,7 +152,7 @@ let everyone = ["editor", "navigation"]
     /// What a key made happen, `app` last where the app gets the key itself.
     func press(_ code: CGKeyCode) -> [String] {
         happened = []
-        let isKept = handlers.dispatch(keyEvent(code)) { app }
+        let isKept = handlers.dispatch(keyEvent(code, at: 1_000)) { app }
         return happened + (isKept ? [] : ["app"])
     }
 
@@ -212,6 +214,13 @@ let everyone = ["editor", "navigation"]
     let others = holding()
     expect(others.after { others.handlers.giveBack(others.second); others.handlers.drop(others.second) } == [] && others.held == 38,
            "only its holder settles it")
+
+    for (age, wait) in [(0, 200), (21, 179), (180, 20), (200, 0), (225, 0)] as [(UInt64, UInt64)] {
+        let aged = Holder()
+        aged.uptime += age
+        expect(aged.press(38) == ["saw 38", "second"] && aged.wait == wait, "a key \(age) old is held for what is left, not \(aged.wait ?? 0)")
+        expect(aged.after(aged.handlers.giveBackHeld) == ["38 to 7", "heard 38"], "and then given back once, as its holder hears")
+    }
 
     let outvoted = Holder()
     outvoted.other = .take

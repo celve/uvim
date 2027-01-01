@@ -37,8 +37,10 @@ public enum GiveBack: Sendable {
 protocol KeyKeeper: AnyObject {
     /// Read at each call, nil where nobody can tell.
     var keyboardOwner: pid_t? { get }
-    /// Keeps the event in hand, to call `giveBackHeld` when its time is up or a mouse button goes down; false where it cannot.
-    func keep(_ key: HeldKey) -> Bool
+    /// The clock of `KeyEvent.time`.
+    var uptime: UInt64 { get }
+    /// Keeps the event in hand, to call `giveBackHeld` after `wait` nanoseconds or when a mouse button goes down; false where it cannot.
+    func keep(_ key: HeldKey, for wait: UInt64) -> Bool
     /// Stops keeping it, and posts it unless `route` is nil.
     func settle(_ key: HeldKey, _ route: GiveBack?)
 }
