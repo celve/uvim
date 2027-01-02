@@ -400,8 +400,8 @@ it, and **On …** and **Off …** override it, kept in [a file you can edit](#t
 - `j` and `k` count the lines Linear shows: a list's markers and to-do boxes are not lines, and a table's cells
   are lines in reading order.
 - In a popup list such as Linear's ⌘K menu, pick the row from Insert mode.
-- These apps keep their pages from Accessibility until something asks. uvim asks when you come to the app, unless
-  Vim is Off there, and the app's accessibility support then stays on until it quits.
+- These apps keep their pages from Accessibility until something asks. uvim asks when you come to the app, if
+  Vim or navigation is on there, and the app's accessibility support then stays on until it quits.
 
 [How uvim presses keys there](#native-keys) is under Development.
 
@@ -648,9 +648,9 @@ links [Sparkle](https://sparkle-project.org), pinned to an exact version in `pro
 along with Core's scan deadline checks, and scans the windows in `Tests/ClickablesTests/Fixtures`,
 one JSON file each, in the format `Fixture.swift` describes. `ClickableScanner`, in `Runtime/`, runs the
 same walk on live AX reads and logs one line of counts and timings per scan under the `clickables` category.
-Its first scan of a Chromium browser or an Electron app switches the app's full accessibility tree on, which stays
-on until the app quits; where Vim or navigation is on, `FocusTracker` has already switched on the basic one. It asks
-their pages for what a click could reach rather than reading every element.
+`FocusTracker` has by then switched on the accessibility tree of a Chromium browser or an Electron app, which stays on
+until the app quits; the first scan asks an Electron app for its full tree too. A scan asks their pages for
+what a click could reach rather than reading every element.
 
 `Overlay` depends on none of the others. `LabelOverlay`
 draws a short text on each rectangle it is given, in Accessibility's screen coordinates, on one transparent

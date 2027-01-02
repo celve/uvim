@@ -466,6 +466,8 @@ public final class FocusTracker {
         guard let app = NSWorkspace.shared.frontmostApplication,
               policy(for: app.bundleIdentifier) != .off || navigates?(app.bundleIdentifier) == true,
               focused.flatMap(AX.ownerPID) != app.processIdentifier else { return }
+        // Before the read, as the app tells of its focus once its page's tree is there.
+        if focused == nil { retargetObserver(to: app.processIdentifier) }
         _ = AX.role(of: AXUIElementCreateApplication(app.processIdentifier))
     }
 

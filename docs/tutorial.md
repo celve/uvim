@@ -252,12 +252,12 @@ What you have learned works in the text fields of most native Mac apps, where uv
 directly. Elsewhere:
 
 - **Chromium browsers and Electron apps**, such as Chrome, Dia and Linear, show uvim a page's fields only once
-  their accessibility support is on. uvim switches it on when you come to the app, unless **Vim in _App_** is
-  Off there. Where a field takes no edits, uvim runs the same commands by pressing keys, with no block cursor,
-  and checks the field after each step. When the field does not answer as planned, it beeps and stops rather
-  than edit the wrong text, and it learns what each kind of field supports. `o` and `O` paste their new line
-  there, because ⏎ could send a message. See
-  [Browsers and Electron apps](../README.md#browsers-and-electron-apps).
+  their accessibility support is on. uvim switches it on when you come to the app, if Vim or Keyboard
+  Navigation is on there. Where a field takes no edits, uvim runs the same commands by pressing keys, with no
+  block cursor, and checks the field after each step. When the field does not answer as planned, it beeps and
+  stops rather than edit the wrong text, and it learns what each kind of field supports. `o` and `O` paste
+  their new line there, because ⏎ could send a message. See [Browsers and Electron
+  apps](../README.md#browsers-and-electron-apps).
 - **Terminals and code editors**, such as Terminal, Visual Studio Code and Xcode, start Off, and **password
   fields** are never uvim's.
 
