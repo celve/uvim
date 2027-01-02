@@ -85,6 +85,7 @@ extension Sim {
         if EditorFacts.isSlackComposer(editor: Surface.editor(classes: fieldClasses), origin: learner?.origin) {
             reads.editor.insert(.slackComposer)
         }
+        if completes { reads.editor.insert(.spotlight) }
         let field = reads.field
         var observed = Learning.Observation(before: current, source: source)
         if var learner {

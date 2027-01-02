@@ -284,5 +284,6 @@ extension Sim {
         let caretAfter = selection.lowerBound + replacement.utf16.count
         selection = caretAfter..<caretAfter
         backward = false
+        showsCompletion = completes
     }
 }

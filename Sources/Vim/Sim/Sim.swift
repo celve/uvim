@@ -48,6 +48,9 @@ public struct Sim {
     var lateArrows: [Chord] = []
     /// Slack's composer at times (LIN-3846): the first ← or ⇧← after a selection write does nothing.
     public var writesHoldNextArrow = false
+    /// Spotlight's field (LIN-4783): each edit brings a completion, which hides any selection until ← moves or collapses it.
+    public var completes = false { didSet { showsCompletion = completes } }
+    public internal(set) var showsCompletion = false
     private var arrowHeld = false
     private var selectionWritten = false
     private var trimmed = false
@@ -843,6 +846,8 @@ extension Sim: StepHost {
                 || !press(reboundChords[chord] ?? chord) {
                 unsupportedSteps += 1
                 pressUnsupported = true
+            } else if completes, chord == .left, selection != before {
+                showsCompletion = false
             } else if lineKeysFromLastRead, !Self.editorLineKeys.contains(chord) {
                 editorCaret = stop == nil && inListGap == nil && before.isEmpty ? editorCaret ?? before.lowerBound : nil
             }

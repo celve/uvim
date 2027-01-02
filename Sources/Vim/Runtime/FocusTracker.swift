@@ -52,7 +52,8 @@ public final class FocusTracker {
 
         /// Editor facts the bound surface gives, which the field's classes alone cannot.
         var facts: EditorFacts {
-            EditorFacts.isSlackComposer(editor: surface.editor, origin: surface.origin) ? .slackComposer : []
+            if EditorFacts.isSlackComposer(editor: surface.editor, origin: surface.origin) { return .slackComposer }
+            return EditorFacts.isSpotlight(engine: surface.engine, identifier: surface.identifier) ? .spotlight : []
         }
 
         /// An app update reopens every trial, an engine update the read model.
