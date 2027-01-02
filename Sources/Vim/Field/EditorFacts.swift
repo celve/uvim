@@ -18,6 +18,8 @@ public struct EditorFacts: OptionSet, Hashable, Sendable {
     public static let editorKit = EditorFacts(rawValue: 4)
     /// Slack's composer, from the bound surface (`isSlackComposer`), never from classes alone.
     public static let slackComposer = EditorFacts(rawValue: 8)
+    /// Spotlight's search field, from the bound surface (`isSpotlight`).
+    public static let spotlight = EditorFacts(rawValue: 16)
 
     /// The facts a field's own DOM classes give; ProseMirror's reach the walk by `FieldSnapshot.Reads.proseMirror` instead.
     public init(classes: [String]) {
@@ -28,6 +30,12 @@ public struct EditorFacts: OptionSet, Hashable, Sendable {
     /// in a plain line, a list item, a quote and a code block (softlash/LIN-3922).
     public static func isSlackComposer(editor: String?, origin: String?) -> Bool {
         editor == "quill" && origin == "app.slack.com"
+    }
+
+    /// Spotlight's search field, which shows no selection while it suggests a completion. The suggestion is in no attribute of the
+    /// field, and goes once ← moves the caret or collapses a selection, for as long as the text stays (softlash/LIN-4783).
+    public static func isSpotlight(engine: Surface.Engine?, identifier: String?) -> Bool {
+        engine == .appkit && identifier == "SpotlightSearchField"
     }
 
     /// Notion's table cells and code blocks, where a selection write reads back as written but the keys after it act from

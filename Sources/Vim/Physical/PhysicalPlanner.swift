@@ -387,9 +387,16 @@ private extension PhysicalPlanner {
         guard end > gap, gap < model.lineEnd(of: gap), !context.isAtom(gap) else {
             return [.commit(.setCursor(nil))]   // end of line/text: nothing to cover
         }
+        let block = write(gap..<end, from: gap, context: context)
+        var steps = block
+        if context.editor.contains(.spotlight), profile.has(.readCaret) {
+            // ← over the block drops the suggestion that hides it, from any caret; the wait keeps the key from landing on the second write.
+            context.selection = gap..<gap
+            steps += [.press(.left, count: 1)] + settle(context, profile: profile, hard: false) + block
+        }
         context.selection = gap..<end
         context.drawnCursor = gap..<end
-        return write(gap..<end, from: gap, context: context) + [.commit(.setCursor(gap..<end))]
+        return steps + [.commit(.setCursor(gap..<end))]
     }
 }
 
