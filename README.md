@@ -191,10 +191,9 @@ a change of app.
 
 **With an input method** such as Shuangpin, letters still underlined with candidates are the input method's:
 Esc goes to it, which cancels them, and you stay in Insert mode; a second Esc enters Normal mode if it is your
-**Normal Mode Key**. ⌃[ keeps
-the letters as typed and enters Normal mode at once. While letters are pending, Normal-mode commands beep,
-except `i`, and `.` does not repeat an insert typed with an input method. This was measured with Apple's
-Shuangpin in Chrome and in native fields, and native fields work the same with any input method that marks its
+**Normal Mode Key**. ⌃[ keeps the letters as typed and enters Normal mode at once. While letters are pending,
+Normal-mode commands beep, except `i`, and `.` does not repeat an insert typed with an input method. This was
+measured with Apple's Shuangpin in Chrome and in native fields, and native fields work the same with any input method that marks its
 letters, as Apple's do. Elsewhere, such as Sogou, WeType or Rime in Chrome, Dia or an Electron app, Esc and ⌃[
 work as they do without an input method.
 
