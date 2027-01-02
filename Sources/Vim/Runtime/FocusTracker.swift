@@ -100,7 +100,7 @@ public final class FocusTracker {
     /// Exact (element, notification) pairs successfully registered — torn
     /// down pair-for-pair so retargets never leak run-loop work.
     private var registrations: [(AXUIElement, String)] = []
-    private var workspaceToken: NSObjectProtocol?
+    private var workspaceTokens: [NSObjectProtocol] = []
     private var mouseMonitor: Any?
     /// Shared stamp: the negative-cache window and the reverify rate limit.
     private var lastResolveAt: CFAbsoluteTime = 0
@@ -131,11 +131,12 @@ public final class FocusTracker {
     public func start() {
         guard !started else { return }
         started = true
-        workspaceToken = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification,
-            object: nil, queue: .main
-        ) { note in
-            MainActor.assumeIsolated { [weak self] in self?.appActivated(note) }
+        workspaceTokens = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didLaunchApplicationNotification].map { name in
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { note in
+                MainActor.assumeIsolated { [weak self] in
+                    name == NSWorkspace.didLaunchApplicationNotification ? self?.appLaunched(note) : self?.appActivated(note)
+                }
+            }
         }
         // Synchronous (no queue), so tracking is known before any AX notification the menu causes is handled.
         menuTokens = [NSMenu.didBeginTrackingNotification, NSMenu.didEndTrackingNotification].map { name in
@@ -363,7 +364,7 @@ public final class FocusTracker {
 
     // MARK: - The resolve (the moved rebind body)
 
-    /// `inKeyPath` leaves out what only navigation reads, so a key costs Vim's lookup what it did.
+    /// `inKeyPath` leaves out waking the app and what only navigation reads, so a key costs Vim's lookup what it did.
     private func resolveAndPublish(revalidateGate: Bool, inKeyPath: Bool = false) {
         // A menu choice can ask before `start`, which waits for Accessibility.
         guard started else { return }
@@ -387,7 +388,7 @@ public final class FocusTracker {
             return
         }
         let focused = AX.focusedElement()
-        if readsKind { wakeFrontApp(unlessNamed: focused) }
+        if !inKeyPath { wakeFrontApp(unlessNamed: focused) }
         guard let reported = focused, let pid = AX.ownerPID(of: reported) else {
             publishForcedOrNil()   // nothing resolves — the forced fallback's home turf
             return
@@ -462,8 +463,11 @@ public final class FocusTracker {
 
     /// Chromium and Electron name no focus until something reads their application's role; an overlay's may be read instead.
     private func wakeFrontApp(unlessNamed focused: AXUIElement?) {
-        guard let navigates, let app = NSWorkspace.shared.frontmostApplication, navigates(app.bundleIdentifier),
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              policy(for: app.bundleIdentifier) != .off || navigates?(app.bundleIdentifier) == true,
               focused.flatMap(AX.ownerPID) != app.processIdentifier else { return }
+        // Before the read, as the app tells of its focus once its page's tree is there.
+        if focused == nil { retargetObserver(to: app.processIdentifier) }
         _ = AX.role(of: AXUIElementCreateApplication(app.processIdentifier))
     }
 
@@ -654,6 +658,14 @@ public final class FocusTracker {
         // the fresh observer catches it when it does.
         retargetObserver(to: app.processIdentifier)
         resolveAndPublish(revalidateGate: false)
+    }
+
+    /// Chrome comes to the front before it has launched, when it refuses both the read that wakes it and the observer.
+    private func appLaunched(_ note: Notification) {
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        if registrations.isEmpty { teardownObserver() }
+        appActivated(note)
     }
 
     fileprivate func handleAXNotification(_ notification: String, element: AXUIElement) {
