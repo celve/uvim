@@ -19,8 +19,8 @@ struct UvimApp: App {
             Picker("Normal Mode Key", selection: $model.normalModeKey) {
                 Text("Esc").tag(NormalModeKey.escape)
                 Text("⌃[").tag(NormalModeKey.controlBracket)
+                Text("jk while typing, ⌃[ anywhere").tag(NormalModeKey.jk)
             }
-            Toggle("jk Enters Normal Mode", isOn: $model.jkEntersNormalMode)
             if let front = model.frontApp {
                 Picker("Vim in \(front.name)", selection: Binding(
                     get: { model.frontAppPolicy },
@@ -307,14 +307,8 @@ final class AppModel: ObservableObject {
     @Published var normalModeKey = Prefs.normalModeKey {
         didSet {
             Prefs.normalModeKey = normalModeKey
-            controller.escapeEngages = normalModeKey == .escape
+            applyNormalModeKey()
             syncHelp()
-        }
-    }
-    @Published var jkEntersNormalMode = Prefs.jkEntersNormalMode {
-        didSet {
-            Prefs.jkEntersNormalMode = jkEntersNormalMode
-            controller.mappings = jkEntersNormalMode ? [.jk] : []
         }
     }
     @Published var navigationEnabled = Prefs.navigationEnabled {
@@ -362,8 +356,7 @@ final class AppModel: ObservableObject {
             vimEnabled = false
             controller.enabled = false
         }
-        controller.escapeEngages = normalModeKey == .escape
-        controller.mappings = jkEntersNormalMode ? [.jk] : []
+        applyNormalModeKey()
         controller.navigationKey = navigationEnabled
         controller.onModeChange = { [weak self] mode in
             self?.mode = mode
@@ -404,6 +397,11 @@ final class AppModel: ObservableObject {
         if HelpGuide.opensAtLaunch(trusted: trustedAtLaunch, handedOver: handedOver) {
             DispatchQueue.main.async { HelpWindow.shared.show() }
         }
+    }
+
+    private func applyNormalModeKey() {
+        controller.escapeEngages = normalModeKey == .escape
+        controller.mappings = normalModeKey == .jk ? [.jk] : []
     }
 
     /// Starts navigation, or stops it, as the switch now says.
@@ -451,7 +449,7 @@ final class AppModel: ObservableObject {
                 trusted: accessibilityTrusted, tap: tap, startedTrusted: startedTrusted,
                 handoverFailed: handoverFailed, firstCommandDone: Prefs.firstCommandDone
             ),
-            normalKey: normalModeKey == .escape ? "Esc" : "⌃[",
+            normalKey: normalModeKey,
             icon: icon(mode: controller.practiceFieldBound ? mode : nil)
         )
     }

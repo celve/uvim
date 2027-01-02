@@ -10,7 +10,7 @@ final class HelpWindow: ObservableObject {
 
     @Published var tab = HelpTab.getStarted
     @Published private(set) var step = SetupStep.accessibility(.notGranted)
-    @Published private(set) var normalKey = "Esc"
+    @Published private(set) var normalKey = NormalModeKey.escape
     /// The practice text's own mode as an icon: idle while the menu bar shows another app's field.
     @Published private(set) var icon = MenuBarIcon.idle
     /// Set at launch, so the practice field can tell the engine what nothing else reports of uvim's own window.
@@ -19,7 +19,7 @@ final class HelpWindow: ObservableObject {
 
     private init() {}
 
-    func update(step: SetupStep, normalKey: String, icon: MenuBarIcon) {
+    func update(step: SetupStep, normalKey: NormalModeKey, icon: MenuBarIcon) {
         if step != self.step { self.step = step }
         if normalKey != self.normalKey { self.normalKey = normalKey }
         if icon != self.icon { self.icon = icon }
@@ -86,7 +86,7 @@ private struct HelpRoot: View {
 
 struct HelpView: View {
     let step: SetupStep
-    let normalKey: String
+    let normalKey: NormalModeKey
     let icon: MenuBarIcon
     @Binding var tab: HelpTab
     let actions: HelpActions
@@ -129,7 +129,7 @@ struct HelpView: View {
 
 private struct ChecklistView: View {
     let step: SetupStep
-    let normalKey: String
+    let normalKey: NormalModeKey
     let icon: MenuBarIcon
     let actions: HelpActions
     let showKeys: () -> Void
@@ -171,7 +171,7 @@ private struct ChecklistView: View {
 }
 
 private struct PracticeStep: View {
-    let normalKey: String
+    let normalKey: NormalModeKey
     let icon: MenuBarIcon
     let acted: () -> Void
 
@@ -191,20 +191,25 @@ private struct PracticeStep: View {
         }
     }
 
+    /// Names ⌃[ beside `jk`, which does nothing while an input method is selected.
+    private var typingKey: Text {
+        normalKey == .jk ? Text("\(keyText(normalKey.name)) or \(keyText(normalKey.nameInAnyMode))") : keyText(normalKey.name)
+    }
+
     private var instruction: Text {
         icon == .off
             ? Text("First switch on **Vim Mode** in uvim's menu. Then click in the text below to try your first command.")
-            : Text("Click in the text below and press \(keyText(normalKey)). Keys become commands, and the menu-bar icon turns to **n**.")
+            : Text("Click in the text below and press \(typingKey). Keys become commands, and the menu-bar icon turns to **n**.")
     }
 
     private var prompt: Text {
         switch icon {
         case .off: Text("Vim Mode is switched off, so keys only type.")
         case .permissionMissing, .idle, .navigation: Text("Waiting for a click in the text.")
-        case .insert: Text("Insert mode: keys type. Press \(keyText(normalKey)) for Normal mode.")
+        case .insert: Text("Insert mode: keys type. Press \(typingKey) for Normal mode.")
         case .normal: Text("Normal mode: try \(keyText("w")) to move, \(keyText("x")) or \(keyText("dd")) to delete, \(keyText("u")) to undo. \(keyText("i")) types again.")
-        case .visual: Text("Visual mode: move to select, then \(keyText("d")) deletes. \(keyText(normalKey)) goes back.")
-        case .replace: Text("Replace mode: keys type over the text. \(keyText(normalKey)) goes back.")
+        case .visual: Text("Visual mode: move to select, then \(keyText("d")) deletes. \(keyText(normalKey.nameInAnyMode)) goes back.")
+        case .replace: Text("Replace mode: keys type over the text. \(typingKey) goes back.")
         }
     }
 }
@@ -339,19 +344,25 @@ private struct Waiting: View {
 }
 
 private struct KeysView: View {
-    let normalKey: String
+    let normalKey: NormalModeKey
 
     private var groups: [(String, [(String, String)])] { [
-        ("Modes", [(normalKey, "commands"), ("i a", "type before / after"), ("o O", "new line below / above"), ("v", "select")]),
+        ("Modes", [(normalKey.name, "commands"), ("i a", "type before / after"), ("o O", "new line below / above"), ("v", "select")]),
         ("Move", [("h j k l", "← ↓ ↑ →"), ("w b e", "word on / back / end"), ("0 $", "line start / end"), ("gg G", "first / last line"), ("f x", "jump to next x")]),
         ("Edit", [("x", "delete a letter"), ("dd dw", "delete line / word"), ("ciw", "change word"), ("yy p", "copy line, paste"), ("u ⌃R", "undo, redo"), (".", "repeat last change")]),
         ("Search", [("/text ⏎", "find text"), ("n N", "next / previous")]),
     ] }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 24) {
-            column(groups[0...1])
-            column(groups[2...3])
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 24) {
+                column(groups[0...1])
+                column(groups[2...3])
+            }
+            if normalKey == .jk {
+                Text("Type \(keyText("jk")) quickly in Insert or Replace mode. \(keyText("⌃[")) works there too, and is the key in Visual mode, for a half-typed command, and with an input method. Esc is the app's.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
         }
     }
 

@@ -14,14 +14,10 @@ precondition(normalModeKey(stored: "controlBracket") == .controlBracket, "a stor
 precondition(normalModeKey(stored: "escape") == .escape)
 precondition(normalModeKey(stored: "meta") == .escape, "a value no build wrote reads as the default")
 
-func jkEntersNormalMode(stored value: Bool?) -> Bool {
-    UserDefaults.standard.setVolatileDomain(
-        value.map { [Prefs.jkEntersNormalModeKey: $0] } ?? [:], forName: UserDefaults.argumentDomain
-    )
-    return Prefs.jkEntersNormalMode
-}
+precondition(normalModeKey(stored: "jk") == .jk)
 
-precondition(!jkEntersNormalMode(stored: nil) && jkEntersNormalMode(stored: true), "jk waits for the user to opt in")
+precondition(NormalModeKey.allCases.map(\.name) == ["⌃[", "Esc", "jk"])
+precondition(NormalModeKey.allCases.map(\.nameInAnyMode) == ["⌃[", "Esc", "⌃["], "jk is two motions in Visual mode")
 
 func updateChannels(stored value: Bool?) -> Set<String> {
     UserDefaults.standard.setVolatileDomain(
@@ -47,7 +43,25 @@ precondition(firstCommandDone(stored: true))
 UserDefaults.standard.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
 let terminal = "com.apple.Terminal", jetBrains = "com.jetbrains.intellij", figma = "com.figma.Desktop"
 
+func testJKSwitch() {
+    let stored = UserDefaults.standard
+    for key in [nil, "escape", "controlBracket"] {
+        stored.set(key, forKey: Prefs.normalModeKeyKey)
+        stored.set(false, forKey: Prefs.jkSwitchKey)
+        precondition(Prefs.normalModeKey == (key == "controlBracket" ? .controlBracket : .escape), "the switch was off")
+        stored.set(true, forKey: Prefs.jkSwitchKey)
+        precondition(Prefs.normalModeKey == .jk, "the switch was on, beside \(key ?? "no key")")
+    }
+    for key in NormalModeKey.allCases {
+        stored.set(true, forKey: Prefs.jkSwitchKey)
+        Prefs.normalModeKey = key
+        precondition(Prefs.normalModeKey == key, "a choice outranks the old switch")
+    }
+    stored.removeObject(forKey: Prefs.normalModeKeyKey)
+}
+
 func testFirstLaunch() {
+    testJKSwitch()
     Prefs.registerDefaults()
 
     precondition(!Prefs.navigationEnabled && !Prefs.navigates(in: "com.apple.Safari"), "navigation is off until the user opts in")
