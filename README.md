@@ -147,8 +147,8 @@ and copy the app again; the permissions carry over while the same identity signs
 ## Using it
 
 Press **Esc** for Normal mode and `i`, `a` or `o` to type again. In Normal mode with nothing half-typed, Esc
-still reaches the app, so press it twice to close a dialog; **⌃[** works like Esc and can take its place under
-**Normal Mode Key**. The menu-bar icon shows the mode, and **Vim in _App_** sets each app to **Auto**, **Off**
+still reaches the app, so press it twice to close a dialog; **⌃[** works like Esc, and it or **jk** can take
+Esc's place under **Normal Mode Key**. The menu-bar icon shows the mode, and **Vim in _App_** sets each app to **Auto**, **Off**
 or **Force**.
 
 <details>
@@ -175,10 +175,11 @@ half-typed it still goes to the app: press Esc twice to close a dialog, a popup 
 
 **⌃[** does the same, except that uvim keeps it in Normal mode too. It is Control and the key to the right of
 P, whatever the keyboard layout, and it works whichever key you choose. To leave Esc to the apps, for their own
-cancels and dialogs, choose **⌃[** under **Normal Mode Key**.
+cancels and dialogs, choose **⌃[** or **jk** under **Normal Mode Key**.
 
-**jk** enters Normal mode too, once you turn on **jk Enters Normal Mode**: type `j`, then `k` within 200 ms, while
-typing in a field. Neither letter reaches the app. To tell `jk` from a word, uvim holds each `j` back until your next
+**jk** enters Normal mode once you choose it under **Normal Mode Key**: type `j`, then `k` within 200 ms, in Insert or
+Replace mode. Neither letter reaches the app, and Esc is left to the apps. Press ⌃[ where `jk` does not work: to leave
+Visual mode, to cancel a half-typed command, and while an input method is selected. To tell `jk` from a word, uvim holds each `j` back until your next
 key, or for 200 ms, so a `j` shows up that much later. It gives the `j` back at once before any other key, a click or
 a change of app.
 
@@ -210,8 +211,8 @@ Where uvim can set the selection, Normal mode also draws a block cursor. Nothing
 or a `/` search as you type it. A click cancels either, and so does a key the app keeps. A command's keys go
 only to its own app, and a click, or another app coming to the front, while it runs stops it there.
 
-In Insert mode uvim takes only Esc and ⌃[, or only ⌃[ if you chose it, and `jk` if you turned it on. In Normal and Visual mode apps still
-keep every ⌘ and ⌥ combination, Esc if you chose ⌃[, Home, End, Page Up and Page Down, the function keys, and
+In Insert mode uvim takes only ⌃[ and the **Normal Mode Key** you chose. In Normal and Visual mode apps still
+keep every ⌘ and ⌥ combination, Esc unless it is your Normal Mode Key, Home, End, Page Up and Page Down, the function keys, and
 every ⌃ combination but ⌃[, ⌃R and ⌃V, and ⌃F and ⌃B while
 [the app's own page keys](#native-word-paragraph-and-page-keys) are on. So ⌃A, ⌃E and ⌃K work
 as in any Mac text field, and a key uvim does not know beeps instead of typing.
@@ -219,8 +220,7 @@ as in any Mac text field, and a key uvim does not know beeps instead of typing.
 The menu is uvim's whole interface:
 
 - **Vim Mode** turns uvim off everywhere until you turn it back on or uvim starts again.
-- **Normal Mode Key** is Esc until you choose ⌃[, and applies to every app.
-- **jk Enters Normal Mode** adds `jk` to whichever key you chose. It is off until you turn it on.
+- **Normal Mode Key** is Esc until you choose ⌃[ or `jk`, and applies to every app. ⌃[ works whichever you choose.
 - **Vim in _App_** chooses, per app:
   - **Auto**: uvim works in text fields, text areas and combo boxes, but never in password fields.
   - **Off**: uvim leaves the app alone. Terminals and code editors start Off: Terminal, iTerm2, kitty,
@@ -527,7 +527,7 @@ The Xcode project is generated from [`project.yml`](project.yml) by XcodeGen and
 | `make test-overlay` | Run the tests of where labels go on screens of any arrangement, and of how they fade: no permissions |
 | `make test-pasteboard` | Run the pasteboard loan's tests on a private pasteboard: no permissions |
 | `make test-beliefs` | Run the beliefs file's tests in a temporary directory: no permissions |
-| `make test-prefs` | Run the Normal Mode Key's, `jk`'s, update channels' and first command's tests, which store nothing: no permissions |
+| `make test-prefs` | Run the Normal Mode Key's, update channels' and first command's tests, which store nothing: no permissions |
 | `make test-press` | Run the tests of how long a mouse press is held, which post none: no permissions |
 | `make test-tap` | Run the tests of when the keyboard tap may be created, which create none: no permissions |
 | `make test-help` | Run the tests of the Help window's Get Started steps and when it opens, with no window: no permissions |
@@ -618,7 +618,7 @@ uvim/
 │   ├── OverlayTests/           # `make test-overlay`: where labels go, across screens and over each other, and their fades
 │   ├── PasteboardTests/        # `make test-pasteboard`: the paste's loan on a private pasteboard
 │   ├── BeliefsTests/           # `make test-beliefs`: the beliefs file in a temporary directory
-│   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key, `jk`, update channels and first command
+│   ├── PrefsTests/             # `make test-prefs`: the Normal Mode Key, update channels and first command
 │   ├── PressHoldTests/         # `make test-press`: how long a mouse press is held
 │   ├── TapStandingTests/       # `make test-tap`: when the keyboard tap may be attempted
 │   ├── HelpGuideTests/         # `make test-help`: the Help window's steps, and when and where it opens

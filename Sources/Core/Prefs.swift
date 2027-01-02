@@ -7,9 +7,20 @@ public enum VimPolicy: String, CaseIterable, Sendable {
     case auto, off, forced
 }
 
-/// The key that enters Normal mode: ⌃[ always does, and `escape` adds Esc.
+/// The key that enters Normal mode: ⌃[ always does, `escape` adds Esc, and `jk` adds those letters in Insert and Replace mode.
 public enum NormalModeKey: String, CaseIterable, Sendable {
-    case controlBracket, escape
+    case controlBracket, escape, jk
+
+    public var name: String {
+        switch self {
+        case .controlBracket: "⌃["
+        case .escape: "Esc"
+        case .jk: "jk"
+        }
+    }
+
+    /// The key that also leaves Visual mode and cancels a half-typed command, where `jk` is two motions.
+    public var nameInAnyMode: String { self == .jk ? Self.controlBracket.name : name }
 }
 
 /// The neutral Prefs store — Core's UserDefaults-backed configuration
@@ -26,7 +37,8 @@ public enum Prefs {
     static let navigationEnabledKey = "navigationEnabled"
     static let forcedIDsKey = "forcedBundleIDs"
     static let normalModeKeyKey = "normalModeKey"
-    static let jkEntersNormalModeKey = "jkEntersNormalMode"
+    /// The switch 1.1.6-beta.2 had for `jk`, before it was a Normal Mode Key.
+    static let jkSwitchKey = "jkEntersNormalMode"
     static let receivesBetaUpdatesKey = "receivesBetaUpdates"
     static let firstCommandDoneKey = "firstCommandDone"
 
@@ -78,16 +90,14 @@ public enum Prefs {
 
     public static var normalModeKey: NormalModeKey {
         get {
-            UserDefaults.standard.string(forKey: normalModeKeyKey).flatMap(NormalModeKey.init(rawValue:))
+            if UserDefaults.standard.bool(forKey: jkSwitchKey) { return .jk }
+            return UserDefaults.standard.string(forKey: normalModeKeyKey).flatMap(NormalModeKey.init(rawValue:))
                 ?? .escape
         }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: normalModeKeyKey) }
-    }
-
-    /// Off until the user opts in, as `jk` holds each `j` back for a moment.
-    public static var jkEntersNormalMode: Bool {
-        get { UserDefaults.standard.bool(forKey: jkEntersNormalModeKey) }
-        set { UserDefaults.standard.set(newValue, forKey: jkEntersNormalModeKey) }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: normalModeKeyKey)
+            UserDefaults.standard.removeObject(forKey: jkSwitchKey)
+        }
     }
 
     /// Off until the user opts in from the menu's Receive Beta Updates.

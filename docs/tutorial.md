@@ -268,10 +268,12 @@ The menu sets where uvim works:
   it leaves the app alone; or **Force**, for an app that shows uvim no text field: uvim then drives its front
   window by keys, without reading it.
 - **Vim Mode** turns uvim off everywhere until you turn it back on, or uvim starts again.
-- **Normal Mode Key** chooses ⌃[ instead of Esc, which leaves Esc to the apps. ⌃[ enters Normal mode
+- **Normal Mode Key** chooses ⌃[ or `jk` instead of Esc, which leaves Esc to the apps. ⌃[ works like Esc
   whichever key you choose.
-- **jk Enters Normal Mode** lets you type `jk` quickly instead, as many Vim users do. Each `j` you type then shows up
-  a moment late, as uvim waits to see whether a `k` follows.
+
+  With `jk`, as many Vim users have it, type the two letters quickly in Insert or Replace mode. Press ⌃[ where `jk`
+  does not work: to leave Visual mode, to cancel a half-typed command, and while an input method is selected. Each `j`
+  you type shows up a moment late, as uvim waits to see whether a `k` follows.
 
 ## 12. When uvim beeps
 
