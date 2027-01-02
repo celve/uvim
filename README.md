@@ -185,12 +185,13 @@ a change of app.
 
 - To type the letters `jk` themselves, as in Dutch *gelijk*, pause after the `j`.
 - It is off while an input method is selected, whose syllables can begin with `j`, and in apps where Vim is **Off**. In an
-  app set to **Force** it works in the whole window, as Esc does there.
-- A text expander or another app that watches your keys does not see a `j` that you paused after, or that Esc or ⌃[
+  app set to **Force** it works in the whole window, as ⌃[ does there.
+- A text expander or another app that watches your keys does not see a `j` that you paused after, or that ⌃[
   followed.
 
 **With an input method** such as Shuangpin, letters still underlined with candidates are the input method's:
-Esc goes to it, which cancels them, and you stay in Insert mode, so a second Esc enters Normal mode. ⌃[ keeps
+Esc goes to it, which cancels them, and you stay in Insert mode; a second Esc enters Normal mode if it is your
+**Normal Mode Key**. ⌃[ keeps
 the letters as typed and enters Normal mode at once. While letters are pending, Normal-mode commands beep,
 except `i`, and `.` does not repeat an insert typed with an input method. This was measured with Apple's
 Shuangpin in Chrome and in native fields, and native fields work the same with any input method that marks its

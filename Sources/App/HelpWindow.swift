@@ -191,20 +191,25 @@ private struct PracticeStep: View {
         }
     }
 
+    /// Names ⌃[ beside `jk`, which does nothing while an input method is selected.
+    private var typingKey: Text {
+        normalKey == .jk ? Text("\(keyText(normalKey.name)) or \(keyText(normalKey.nameInAnyMode))") : keyText(normalKey.name)
+    }
+
     private var instruction: Text {
         icon == .off
             ? Text("First switch on **Vim Mode** in uvim's menu. Then click in the text below to try your first command.")
-            : Text("Click in the text below and press \(keyText(normalKey.name)). Keys become commands, and the menu-bar icon turns to **n**.")
+            : Text("Click in the text below and press \(typingKey). Keys become commands, and the menu-bar icon turns to **n**.")
     }
 
     private var prompt: Text {
         switch icon {
         case .off: Text("Vim Mode is switched off, so keys only type.")
         case .permissionMissing, .idle, .navigation: Text("Waiting for a click in the text.")
-        case .insert: Text("Insert mode: keys type. Press \(keyText(normalKey.name)) for Normal mode.")
+        case .insert: Text("Insert mode: keys type. Press \(typingKey) for Normal mode.")
         case .normal: Text("Normal mode: try \(keyText("w")) to move, \(keyText("x")) or \(keyText("dd")) to delete, \(keyText("u")) to undo. \(keyText("i")) types again.")
         case .visual: Text("Visual mode: move to select, then \(keyText("d")) deletes. \(keyText(normalKey.nameInAnyMode)) goes back.")
-        case .replace: Text("Replace mode: keys type over the text. \(keyText(normalKey.name)) goes back.")
+        case .replace: Text("Replace mode: keys type over the text. \(typingKey) goes back.")
         }
     }
 }
