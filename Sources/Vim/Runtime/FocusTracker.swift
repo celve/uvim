@@ -363,7 +363,7 @@ public final class FocusTracker {
 
     // MARK: - The resolve (the moved rebind body)
 
-    /// `inKeyPath` leaves out what only navigation reads, so a key costs Vim's lookup what it did.
+    /// `inKeyPath` leaves out waking the app and what only navigation reads, so a key costs Vim's lookup what it did.
     private func resolveAndPublish(revalidateGate: Bool, inKeyPath: Bool = false) {
         // A menu choice can ask before `start`, which waits for Accessibility.
         guard started else { return }
@@ -387,7 +387,7 @@ public final class FocusTracker {
             return
         }
         let focused = AX.focusedElement()
-        if readsKind { wakeFrontApp(unlessNamed: focused) }
+        if !inKeyPath { wakeFrontApp(unlessNamed: focused) }
         guard let reported = focused, let pid = AX.ownerPID(of: reported) else {
             publishForcedOrNil()   // nothing resolves — the forced fallback's home turf
             return
@@ -462,7 +462,8 @@ public final class FocusTracker {
 
     /// Chromium and Electron name no focus until something reads their application's role; an overlay's may be read instead.
     private func wakeFrontApp(unlessNamed focused: AXUIElement?) {
-        guard let navigates, let app = NSWorkspace.shared.frontmostApplication, navigates(app.bundleIdentifier),
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              policy(for: app.bundleIdentifier) != .off || navigates?(app.bundleIdentifier) == true,
               focused.flatMap(AX.ownerPID) != app.processIdentifier else { return }
         _ = AX.role(of: AXUIElementCreateApplication(app.processIdentifier))
     }

@@ -335,7 +335,7 @@ in the menu bar turns into a filled **f** for as long as it lasts.
   and where it takes over a second or never tells, NAV goes on; press `i` to type there.
 - In a full-screen app that hides the menu bar, nothing shows that NAV is on.
 - While navigation is on, uvim takes ⌃\ before an app that has it as a shortcut of its own.
-- The first labels in a Chromium browser or an Electron app switch on its accessibility tree, until it quits.
+- In a Chromium browser or an Electron app set to **Off** for Vim, navigation switches on its accessibility tree, until it quits.
 
 </details>
 
@@ -400,6 +400,9 @@ it, and **On …** and **Off …** override it, kept in [a file you can edit](#t
 - `j` and `k` count the lines Linear shows: a list's markers and to-do boxes are not lines, and a table's cells
   are lines in reading order.
 - In a popup list such as Linear's ⌘K menu, pick the row from Insert mode.
+
+- These apps keep their pages from Accessibility until something asks. uvim asks when you come to the app, unless
+  Vim is Off there, and the app's accessibility support then stays on until it quits.
 
 [How uvim presses keys there](#native-keys) is under Development.
 
@@ -646,8 +649,8 @@ links [Sparkle](https://sparkle-project.org), pinned to an exact version in `pro
 along with Core's scan deadline checks, and scans the windows in `Tests/ClickablesTests/Fixtures`,
 one JSON file each, in the format `Fixture.swift` describes. `ClickableScanner`, in `Runtime/`, runs the
 same walk on live AX reads and logs one line of counts and timings per scan under the `clickables` category.
-Its first scan of a Chromium browser or an Electron app switches the app's accessibility tree on, which stays
-on until the app quits. It asks their pages for what a click could reach rather than reading every element.
+Its first scan of a Chromium browser or an Electron app switches the app's full accessibility tree on, which stays
+on until the app quits; `FocusTracker` has switched on the basic one by then, in any app where Vim or navigation is on. It asks their pages for what a click could reach rather than reading every element.
 
 `Overlay` depends on none of the others. `LabelOverlay`
 draws a short text on each rectangle it is given, in Accessibility's screen coordinates, on one transparent
